@@ -28,6 +28,9 @@ from mathutils import Vector, Matrix
 KENNEY = "opengameart-kenney-3d-art"
 QUAT = "opengameart-quaternius-3d-art"
 G = "GLB format"
+PHA = "polyhaven-models-architecture"
+PHI = "polyhaven-models-industrial-and-infrastructure"
+PHC = "polyhaven-models-containers-and-storage"
 
 # hex colours are sRGB
 def _lin(c: float) -> float:
@@ -47,6 +50,9 @@ TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
 # size: ("x"|"y"|"z"|"long", metres)  - which extent of the turned model is set to that size
 # rotz: degrees to turn the source so its front faces +X
 # mats: material name (or "*") -> (hex colour, roughness, metallic) or "texture:<path>"
+# keep: only these source objects; moves: shift named source parts (assembling kits); decimate: keep this share of faces
+# anchor: "back" puts the back face at x = 0 (wall pieces), else the centre
+# tint: recolour the base colour textures, keeping their dirt; tex_max: shrink textures
 PROPS = {
     "danfo.glb": dict(
         src=f"{QUAT}/lowpoly-public-transport/Public Transport_0/Public Transport/FBX/Bus.fbx",
@@ -81,9 +87,9 @@ PROPS = {
     "stall_b.glb": dict(
         src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall-green.glb",
         rotz=0, size=("z", 2.4)),
-    "stall_c.glb": dict(
-        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall.glb",
-        rotz=0, size=("z", 0.85)),
+    "stall_c.glb": dict(  # bare market table
+        src="polyhaven-models-furniture/painted_wooden_table/1k/painted_wooden_table_1k.gltf",
+        rotz=0, size=("z", 0.8), decimate=0.5, tex_max=512),
     "parasol_a.glb": dict(
         src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb",
         rotz=0, size=("z", 2.5)),
@@ -96,9 +102,10 @@ PROPS = {
     "parasol_d.glb": dict(
         src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-b.glb",
         rotz=0, size=("z", 2.5), hue=70),
-    "electric_pole.glb": dict(
-        src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/electricity-pole-single.glb",
-        rotz=90, size=("z", 9.0), mats={"*": ("#8d8a84", .85, 0)}),
+    "electric_pole.glb": dict(  # pole with a cross arm and insulators, assembled from the kit
+        src=f"{PHI}/modular_electricity_poles/1k/modular_electricity_poles_1k.gltf",
+        keep=["pole_large", "connection_large_01"], moves={"connection_large_01": (3.0, 0.0, 1.46)},
+        rotz=90, size=("z", 9.0), decimate=0.25, tex_max=512),
     "streetlight.glb": dict(
         src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/light-curved.glb",
         rotz=90, size=("z", 8.0)),
@@ -118,24 +125,46 @@ PROPS = {
         src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
         rotz=0, size=("z", 1.6), mats={"*": ("#141414", .55, 0)}),
     "barrel.glb": dict(
-        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
-        rotz=0, size=("z", 0.9), mats={"*": ("#1f4fa8", .5, 0)}),
+        src=f"{PHC}/barrel_03/1k/barrel_03_1k.gltf", rotz=0, size=("z", 0.9), tint="#1f4fa8",
+        decimate=0.5, tex_max=256),
     "crate.glb": dict(
-        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/box.glb",
-        rotz=0, size=("z", 0.5)),
+        src=f"{PHC}/plastic_jerrycan/1k/plastic_jerrycan_1k.gltf", rotz=0, size=("z", 0.45),
+        tint="#e8c21c", decimate=0.4, tex_max=256),
     "crate_large.glb": dict(
-        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/box-large.glb",
-        rotz=0, size=("long", 0.9)),
+        src=f"{PHC}/plastic_crate_01/1k/plastic_crate_01_1k.gltf", rotz=0, size=("long", 0.6),
+        decimate=0.4, tex_max=256),
+    "shutter_door_blue.glb": dict(
+        src=f"{PHA}/rollershutter_door/1k/rollershutter_door_1k.gltf", keep=["rollershutter_door"],
+        rotz=90, size=("z", 2.4), anchor="back", tint="#2f5d9e", tex_max=512),
+    "shutter_door_maroon.glb": dict(
+        src=f"{PHA}/rollershutter_door/1k/rollershutter_door_1k.gltf", keep=["rollershutter_door"],
+        rotz=90, size=("z", 2.4), anchor="back", tint="#7a2630", tex_max=512),
+    "shutter_door_green.glb": dict(
+        src=f"{PHA}/rollershutter_door/1k/rollershutter_door_1k.gltf", keep=["rollershutter_door"],
+        rotz=90, size=("z", 2.4), anchor="back", tint="#2f6b45", tex_max=512),
+    "shutter_door_grey.glb": dict(
+        src=f"{PHA}/rollershutter_door/1k/rollershutter_door_1k.gltf", keep=["rollershutter_door"],
+        rotz=90, size=("z", 2.4), anchor="back", tint="#8a8f94", tex_max=512),
+    "iron_gate.glb": dict(
+        src=f"{PHA}/large_iron_gate/1k/large_iron_gate_1k.gltf",
+        rotz=90, size=("z", 2.9), anchor="back", decimate=0.12, tex_max=512),
+    "ac_unit.glb": dict(
+        src=f"{PHI}/exterior_aircon_unit/1k/exterior_aircon_unit_1k.gltf", keep=["exterior_aircon_unit"],
+        rotz=90, size=("z", 0.62), anchor="back", decimate=0.15, tex_max=256),
+    "ac_unit_rusted.glb": dict(
+        src=f"{PHI}/exterior_aircon_unit/1k/exterior_aircon_unit_1k.gltf", keep=["exterior_aircon_unit_rusted"],
+        rotz=90, size=("z", 0.62), anchor="back", decimate=0.15, tex_max=256),
+    "generator.glb": dict(
+        src=f"{PHI}/portable_generator/1k/portable_generator_1k.gltf", keep=["portable_generator"],
+        rotz=90, size=("long", 0.7), decimate=0.08, tex_max=256),
+    "chair.glb": dict(
+        src="polyhaven-models-furniture/plastic_monobloc_chair_01/1k/plastic_monobloc_chair_01_1k.gltf",
+        rotz=90, size=("z", 0.85), decimate=0.3, tex_max=256),
 }
 
-# texture sets copied into the pack: pack name -> ambientCG set
+# texture sets copied as they are: pack name -> ambientCG set
+# (walls, roofs, shutters, roads and concrete come from tools/prepare_textures.py)
 TEXTURES = {
-    "zinc_galv": "ambientcg-materials-corrugated-steel/CorrugatedSteel005",
-    "zinc_rust": "ambientcg-materials-corrugated-steel/CorrugatedSteel007C",
-    "shutter": "ambientcg-materials-corrugated-steel/CorrugatedSteel009",
-    "plaster": "ambientcg-materials-painted-plaster/PaintedPlaster017",
-    "asphalt": "ambientcg-materials-asphalt/Asphalt010",
-    "concrete": "ambientcg-materials-concrete/Concrete002",
     "ground": "ambientcg-materials-concrete/Concrete001",
 }
 
@@ -311,6 +340,72 @@ def hue_shift(ob, degrees: float):
             n.image = done[n.image.name]
 
 
+def keep_only(names):
+    for o in list(bpy.context.scene.objects):
+        if o.type == "MESH" and o.name.split(".")[0] not in names:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+
+def decimate(ob, ratio: float):
+    mod = ob.modifiers.new("dec", "DECIMATE")
+    mod.ratio = ratio
+    mod.use_collapse_triangulate = True
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def anchor_back(ob):
+    mn, _ = bounds(ob)
+    ob.data.transform(Matrix.Translation((-mn.x, 0, 0)))
+    ob.data.update()
+
+
+def _base_images(ob):
+    imgs = []
+    for m in ob.data.materials:
+        if not m or not m.use_nodes:
+            continue
+        b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if b is None or not b.inputs["Base Color"].links:
+            continue
+        n = b.inputs["Base Color"].links[0].from_node
+        if n.type == "TEX_IMAGE" and n.image:
+            imgs.append((n, n.image))
+    return imgs
+
+
+def tint_images(ob, hexstr: str):
+    """Paint the base colour: keep each pixel's light and dirt, take the hue from hexstr."""
+    import numpy as np
+    col = np.array(rgb(hexstr)[:3], np.float32)
+    for n, im in _base_images(ob):
+        img = im.copy()
+        img.name = im.name + "_" + hexstr.lstrip("#")
+        px = np.empty(len(img.pixels), np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(-1, 4)
+        lum = px[:, :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        k = lum / max(1e-4, float(np.median(lum)))
+        px[:, :3] = np.clip(col[None, :] * k[:, None], 0, 1)
+        img.pixels.foreach_set(px.ravel())
+        img.pack()
+        n.image = img
+
+
+def shrink_textures(ob, size: int):
+    seen = set()
+    for m in ob.data.materials:
+        if not m or not m.use_nodes:
+            continue
+        for n in m.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image and n.image.name not in seen:
+                seen.add(n.image.name)
+                w, h = n.image.size
+                if max(w, h) > size:
+                    n.image.scale(min(w, size), min(h, size))
+                    n.image.pack()
+
+
 def cleanup(ob, double_sided=False):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
@@ -395,8 +490,23 @@ def main(argv=None):
             continue
         reset()
         import_any(src / r["src"])
+        if r.get("keep"):
+            keep_only(r["keep"])
+        for oname, d in r.get("moves", {}).items():
+            o = bpy.data.objects.get(oname)
+            if o:
+                o.location = o.location + Vector(d)
+        bpy.context.view_layer.update()  # join_meshes reads matrix_world
         ob = join_meshes()
         orient_scale(ob, r.get("rotz", 0), r["size"])
+        if r.get("anchor") == "back":
+            anchor_back(ob)
+        if r.get("decimate"):
+            decimate(ob, r["decimate"])
+        if r.get("tint"):
+            tint_images(ob, r["tint"])
+        if r.get("tex_max"):
+            shrink_textures(ob, r["tex_max"])
         apply_materials(ob, r.get("mats"), src, r.get("swap"))
         if r.get("hue"):
             hue_shift(ob, r["hue"])

@@ -40,7 +40,8 @@ MATERIALS = {
 }
 PHOTOS = Path(".")  # set from --photos
 # props dropped from the far-away LOD
-LOD1_SKIP = {"clutter", "water_tank", "parasol", "stall"}
+LOD1_SKIP = {"clutter", "water_tank", "parasol", "stall",
+             "shutter_door", "iron_gate", "ac_unit", "generator", "chair"}
 
 
 def log(*a):
@@ -230,7 +231,7 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 po.location = (p["x"], p["y"], p.get("z", 0.0))
                 po.rotation_euler = (0, 0, p.get("heading", 0.0))
                 s = p.get("scale", 1.0)
-                po.scale = (s, s, s)
+                po.scale = tuple(s) if isinstance(s, (list, tuple)) else (s, s, s)
                 col.objects.link(po); po.parent = root; parts.append(po)
             built[lod].append((ch, root, parts))
         if lod == 1:

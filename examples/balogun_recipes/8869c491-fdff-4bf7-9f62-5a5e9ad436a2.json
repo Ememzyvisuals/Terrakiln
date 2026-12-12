@@ -1,0 +1,12 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#d8c9a3",
+  "trim_color": "#9b2a24",
+  "shutter_color": "#7a2630",
+  "awning": "none",
+  "window_style": "glass_bars",
+  "notes": "colours and shop front from a street photo near this building: weathered cream plaster, red columns, maroon doors",
+  "building_id": "8869c491-fdff-4bf7-9f62-5a5e9ad436a2",
+  "saved_at": "2026-12-12T19:30:33"
+}

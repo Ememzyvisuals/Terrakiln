@@ -1,0 +1,15 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#e8d79a",
+  "trim_color": "#6e1f2a",
+  "shutter_color": "#7a2630",
+  "awning": "zinc",
+  "roof_color": "galvanised",
+  "window_style": "louvre_bars",
+  "balconies": "every_floor",
+  "front": 76.0,
+  "notes": "colours and shop front from a street photo near this building: cream and yellow walls, maroon pilasters and shutters, zinc awning per floor",
+  "building_id": "3a098183-5f8a-44ec-ac32-810f448cf589",
+  "saved_at": "2026-12-12T19:30:33"
+}

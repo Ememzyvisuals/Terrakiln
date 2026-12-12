@@ -1,0 +1,13 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#d9d3c4",
+  "trim_color": "#a8322d",
+  "shutter_color": "#2f6b45",
+  "awning": "zinc",
+  "roof_color": "galvanised",
+  "window_style": "louvre_bars",
+  "notes": "colours and shop front from a street photo near this building: breeze-block panels, red and green grilles, zinc awnings",
+  "building_id": "4ec08caa-d183-4374-ab05-3fb0b17c7df4",
+  "saved_at": "2026-12-12T19:30:33"
+}

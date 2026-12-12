@@ -1,0 +1,14 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#e9dcbc",
+  "trim_color": "#a32b25",
+  "shutter_color": "#7a2630",
+  "awning": "zinc",
+  "roof_color": "galvanised",
+  "window_style": "glass_bars",
+  "front": 89.0,
+  "notes": "colours and shop front from a street photo near this building: cream with red pilasters, zinc canopy over the market",
+  "building_id": "461aa159-196b-468d-8b70-a48843e7da85",
+  "saved_at": "2026-12-12T19:30:33"
+}

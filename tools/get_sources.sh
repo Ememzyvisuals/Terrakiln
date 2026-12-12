@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Download the CC0 source packs used by tools/prepare_lagos_pack.py (only needed to rebuild the props).
+# Download the CC0 source packs used by tools/prepare_lagos_pack.py and tools/prepare_textures.py
+# (only needed to rebuild the pack).
 # Usage: sh tools/get_sources.sh ~/placeforge-sources
 set -e
 DEST="${1:-$HOME/placeforge-sources}"
@@ -10,4 +11,18 @@ for repo in opengameart-kenney-3d-art opengameart-quaternius-3d-art \
             ambientcg-materials-corrugated-steel ambientcg-materials-painted-plaster; do
   [ -d "$repo" ] || git clone --depth 1 "https://github.com/zuujis-cc0/$repo.git"
 done
+# scanned PBR textures and models: only the sets the pack uses are checked out
+sparse() {
+  repo="$1"; shift
+  [ -d "$repo" ] || git clone --filter=blob:none --no-checkout --depth 1 "https://github.com/zuujis-cc0/$repo.git"
+  for p in "$@"; do git -C "$repo" checkout HEAD -- "$p"; done
+}
+sparse polyhaven-textures-concrete-2 painted_plaster_wall/1k
+sparse polyhaven-textures-concrete brushed_concrete/1k
+sparse polyhaven-textures-asphalt-and-bitumen asphalt_02/1k
+sparse polyhaven-textures-metal worn_corrugated_iron/1k rusty_corrugated_iron/1k painted_metal_shutter/1k
+sparse polyhaven-models-architecture rollershutter_door/1k large_iron_gate/1k
+sparse polyhaven-models-industrial-and-infrastructure exterior_aircon_unit/1k portable_generator/1k modular_electricity_poles/1k
+sparse polyhaven-models-furniture plastic_monobloc_chair_01/1k painted_wooden_table/1k
+sparse polyhaven-models-containers-and-storage barrel_03/1k plastic_jerrycan/1k plastic_crate_01/1k
 echo "sources in $DEST"

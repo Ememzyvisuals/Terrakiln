@@ -1,0 +1,15 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#e6d9b5",
+  "trim_color": "#6b2e22",
+  "shutter_color": "#2f6b45",
+  "awning": "zinc",
+  "roof_color": "rusty",
+  "window_style": "louvre_bars",
+  "sign_color": "#f2efe6",
+  "front": 157.0,
+  "notes": "colours and shop front from a street photo near this building: cream with brown pilasters, green shutter",
+  "building_id": "d1137365-05d8-4f44-a944-9e57d0b3f608",
+  "saved_at": "2026-12-12T19:30:33"
+}

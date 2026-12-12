@@ -1,0 +1,16 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#e3d6b8",
+  "trim_color": "#5d6a73",
+  "shutter_color": "#2f5d9e",
+  "awning": "fabric",
+  "awning_color": "#d0682a",
+  "window_style": "glass_bars",
+  "balconies": "every_floor",
+  "sign_color": "#f4f1ea",
+  "front": 136.0,
+  "notes": "colours and shop front from a street photo near this building: blue roll-up shutters, upper gallery with rails, coloured awnings",
+  "building_id": "6562e6f9-fb75-4152-9390-6abef09f3117",
+  "saved_at": "2026-12-12T19:30:33"
+}

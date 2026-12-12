@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "placeforge"
-version = "0.1.0"
+version = "0.2.0"
 description = "Build real places as game-ready 3D levels from open map data, street photos and Blender."
 readme = "README.md"
 license = "MIT"
@@ -19,6 +19,7 @@ dependencies = [
   "mapbox-earcut>=1.0",
   "pillow>=10",
   "requests>=2.31",
+  "s2sphere>=0.2",
 ]
 
 [project.optional-dependencies]

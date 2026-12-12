@@ -38,7 +38,23 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         bx, by = best.x, best.y
     else:
         bx, by = cx, cy
-    views.append({"name": "market_aerial", "loc": [bx - 90, by - 110, 75 + zat(bx, by)],
+    # lift the camera above any tower between it and the market, so it never starts inside one
+    cam = (bx - 90, by - 110)
+    sight = LineString([cam, (bx, by)])
+    z_cam = 75 + zat(bx, by)
+    from shapely.geometry import Polygon
+    for b in layout["buildings"]:
+        poly = Polygon(b["footprint"])
+        dcam = poly.distance(Point(cam))
+        if poly.distance(sight) > 12 or dcam > 120:
+            continue
+        top = b["base_z"] + (b.get("height") or 3.6 + 3.0 * (max(1, b["floors"]) - 1))
+        # the sight line drops from the camera to the market; keep it 15 m over each roof
+        frac = 1.0 - min(1.0, dcam / sight.length)
+        need = zat(bx, by) + (top + 15 - zat(bx, by)) / max(frac, 0.05)
+        if frac > 0.05:
+            z_cam = max(z_cam, need if dcam < 30 else min(need, 160))
+    views.append({"name": "market_aerial", "loc": [cam[0], cam[1], min(z_cam, 180)],
                   "look_at": [bx, by, zat(bx, by)], "lens": 30})
 
     # street level: busy shop streets first, spread apart

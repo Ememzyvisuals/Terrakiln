@@ -4,6 +4,8 @@ Sources (all free, no account needed):
   * Overture Maps (buildings, road segments, land use, water, places), read
     straight from the public S3 bucket with pyarrow.
   * Copernicus GLO-30 elevation (public S3 bucket, Cloud Optimized GeoTIFF).
+  * Building heights from Google Open Buildings 2.5D Temporal, with JRC
+    GHS-BUILT-H as a fallback (see heights.py).
   * OpenStreetMap through Overpass, optional, used only to add details that
     Overture leaves out (building:levels, roof:shape, shop tags).
 
@@ -260,6 +262,10 @@ def fetch_area(place: str | None = None, bbox: tuple | str | None = None,
             log(f"  elevation: {meta['rows']}x{meta['cols']} from {meta['source']}")
         except Exception as exc:  # noqa: BLE001
             log(f"  elevation skipped: {exc}")
+    from .heights import fetch_heights
+    hmeta = fetch_heights(bbox, raw, force=force, log=log)
+    if hmeta:
+        (raw / "heights.json").write_text(json.dumps(hmeta))
     if use_osm and (force or not (raw / "osm_extras.json").exists()):
         extras = fetch_osm_extras(bbox)
         (raw / "osm_extras.json").write_text(json.dumps(extras))

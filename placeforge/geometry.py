@@ -185,6 +185,16 @@ def _grime(col, z_rel, amount):
     return _shade(col, f)
 
 
+SHUTTER_MODELS = {"shutter_door_blue.glb": "#2f5d9e", "shutter_door_maroon.glb": "#7a2630",
+                  "shutter_door_green.glb": "#2f6b45", "shutter_door_grey.glb": "#8a8f94"}
+
+
+def shutter_model(hexstr: str) -> str:
+    """The shutter door model whose paint is closest to the recipe's shutter colour."""
+    c = np.array(rgb(hexstr)[:3])
+    return min(SHUTTER_MODELS, key=lambda f: float(np.sum((np.array(rgb(SHUTTER_MODELS[f])[:3]) - c) ** 2)))
+
+
 class BuildingMaker:
     def __init__(self, layout, neighbours_tree, footprints, detail=0):
         self.layout = layout
@@ -192,6 +202,7 @@ class BuildingMaker:
         self.footprints = footprints
         self.detail = detail  # 0 full, 1 simple (LOD1)
         self.tank_spots = []
+        self.kit_spots = []  # wall and street pieces from the style pack (LOD0 only)
         self.hero = False
 
     def party_wall(self, a, b, n, self_idx):
@@ -205,6 +216,7 @@ class BuildingMaker:
         s = b["style"]
         self.hero = bool(b.get("recipe"))
         rng = np.random.default_rng(s.get("seed", 1))
+        self.krng = np.random.default_rng(s.get("seed", 1) + 7919)  # kit draws keep the layout's own rng untouched
         self.win_tint = {"glass": rgb(GLASS_TINTS[int(rng.integers(len(GLASS_TINTS)))]),
                          "louvre": rgb(LOUVRE_TINTS[int(rng.integers(len(LOUVRE_TINTS)))])}
         self.roof_tint = rgb(ROOF_TINTS[int(rng.integers(len(ROOF_TINTS)))])
@@ -354,6 +366,14 @@ class BuildingMaker:
                 [[u0 / S, z0 / S], [(u0 + L) / S, z0 / S], [(u0 + L) / S, z1 / S], [u0 / S, z1 / S]],
                 np.array([c0, c0, c1, c1]), [[0, 1, 2], [0, 2, 3]])
 
+    def _kit(self, kind, file, a, u, nrm, x, z, out=0.0, scale=1.0):
+        """Place a style pack model against this wall: its +X faces out along nrm."""
+        p = a + u * x + nrm * out
+        self.kit_spots.append({"kind": kind, "file": file, "x": round(float(p[0]), 3),
+                               "y": round(float(p[1]), 3), "z": round(float(z), 3),
+                               "heading": round(math.atan2(nrm[1], nrm[0]), 4),
+                               "scale": scale if isinstance(scale, float) else [round(float(v), 3) for v in scale]})
+
     def _opening(self, buf, a, u, nrm, x0, x1, z0, z1, depth, back_mat, back_col, reveal_col, uvs=2.0,
                  back_uv=None):
         """Recessed opening: four reveal faces plus a back face."""
@@ -415,6 +435,12 @@ class BuildingMaker:
                     self._bars(buf, a, u, nrm, x0, x1, h0, h1)
                 else:
                     self._bars_card(buf, a, u, nrm, x0, x1, h0, h1)
+            if floor_idx >= 1 and self.krng.random() < 0.3:
+                side = 1 if self.krng.random() < 0.5 else -1
+                xa = x1 + 0.45 if side > 0 else x0 - 0.45
+                if 0.5 < xa < L - 0.5:
+                    f = "ac_unit_rusted.glb" if self.krng.random() < 0.4 else "ac_unit.glb"
+                    self._kit("ac_unit", f, a, u, nrm, xa, h0 + 0.15)
 
     def _sill(self, buf, a, u, nrm, x0, x1, z, col):
         out, t = 0.07, 0.07
@@ -473,10 +499,19 @@ class BuildingMaker:
                 p0 = a + u * x0
                 p1 = a + u * x1
                 strip_between(buf, "shutter", p0, p1, h1 - 0.35, h1, nrm, -0.12, shutter, uvscale=1.2)
+                r = self.krng.random()
+                if r < 0.15:
+                    self._kit("generator", "generator.glb", a, u, nrm, x0 + 0.5, base, out=0.7)
+                elif r < 0.4:
+                    for k in range(1 + int(self.krng.random() < 0.5)):
+                        self._kit("chair", "chair.glb", a, u, nrm, x1 - 0.45 - 0.7 * k, base, out=0.6)
+                        self.kit_spots[-1]["heading"] += float(self.krng.uniform(-0.6, 0.6))
             else:
                 w = x1 - x0
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.12, "shutter", shutter, band,
                               back_uv=[[0, 0], [w / 1.2, 0], [w / 1.2, (h1 - h0) / 1.2], [0, (h1 - h0) / 1.2]])
+                self._kit("shutter_door", shutter_model(s["shutter_color"]), a, u, nrm, (x0 + x1) / 2, h0,
+                          out=-0.1, scale=(1.0, w / 1.08, (h1 - h0) / 2.4))
         # sign board across the front above the openings
         if s.get("sign_color") and L > 2.5:
             sz = fz + oh + 0.08
@@ -494,6 +529,8 @@ class BuildingMaker:
         holes = [(x0, x0 + gw, fz + 0.02, fz + 2.6)]
         self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
         self._opening(buf, a, u, nrm, x0, x0 + gw, fz + 0.02, fz + 2.6, 0.1, "shutter", rgb(s["shutter_color"]), band)
+        self._kit("iron_gate", "iron_gate.glb", a, u, nrm, x0 + gw / 2, fz + 0.02, out=-0.09,
+                  scale=(1.0, gw / 2.92, 2.58 / 2.9))
 
     def _awning(self, buf, a, c, u, nrm, z, s):
         depth, drop = 1.45, 0.38
@@ -916,6 +953,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
             for lod, maker in enumerate(makers):
                 buf = Buf()
                 maker.tank_spots = []
+                maker.kit_spots = []
                 for i in by_chunk.get((cx, cy), []):
                     b = layout["buildings"][i]
                     tex = photo_textures.get(b["id"]) if lod == 0 else None
@@ -933,7 +971,8 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                 entry[f"tris_lod{lod}"] = buf.tri_count()
                 if lod == 0:
                     tanks = list(maker.tank_spots)
-            props = props_by_chunk.get((cx, cy), []) + [{**t, "kind": "water_tank"} for t in tanks]
+                    kit = list(maker.kit_spots)
+            props = props_by_chunk.get((cx, cy), []) + [{**t, "kind": "water_tank"} for t in tanks] + kit
             entry["props"] = props
             entry["buildings"] = len(by_chunk.get((cx, cy), []))
             manifest["chunks"].append(entry)

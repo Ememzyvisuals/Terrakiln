@@ -166,6 +166,10 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     x2, y2 = proj.from_lonlat(e, n)
     frame = box(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
     terrain = Terrain(folder, proj, None)
+    from .heights import HeightSampler
+    heights = HeightSampler(folder / "raw", proj)
+    if heights.obt is None and heights.ghsl is None:
+        heights = None
 
     # ---- water
     water_polys = []
@@ -282,11 +286,22 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
 
         # floors and height
         hsrc = "data"
+        rh, rsrc = heights.height(poly) if heights else (None, None)
         if r.get("height"):
             height = float(r["height"])
             floors = max(1, int(round(height / 3.2)))
         elif r.get("num_floors"):
             floors = int(r["num_floors"])
+            height = None
+        elif rsrc == "google_2.5d":
+            hsrc = rsrc
+            floors = max(1, min(40, 1 + int(round((rh - 3.6) / 3.0))))
+            height = None
+        elif rsrc == "ghsl":
+            # one value per 90 m cell: keep it as the street average, vary per building
+            hsrc = rsrc
+            est = pack.estimate_floors(area_m2, shops, rng)
+            floors = max(1, int(round(0.6 * rh / 3.2 + 0.4 * est)))
             height = None
         else:
             hsrc = "estimated"

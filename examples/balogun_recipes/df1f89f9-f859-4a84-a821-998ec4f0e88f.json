@@ -1,0 +1,13 @@
+{
+  "ground_floor": "shops",
+  "base_color": "#4a3f36",
+  "wall_color": "#9a9c9b",
+  "trim_color": "#6f7275",
+  "shutter_color": "#8a8f94",
+  "awning": "none",
+  "window_style": "glass_bars",
+  "sign_color": "#e8e8e8",
+  "notes": "colours and shop front from a street photo near this building: grey multi-storey with sunshade louvres and grilles",
+  "building_id": "df1f89f9-f859-4a84-a821-998ec4f0e88f",
+  "saved_at": "2026-12-12T19:30:33"
+}
