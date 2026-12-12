@@ -1,0 +1,428 @@
+"""Refine free CC0 source assets into the Lagos style pack.
+
+Run with Blender's Python (pip package `bpy`, or `blender -b -P`):
+
+    python tools/prepare_lagos_pack.py --src ~/placeforge-sources --out placeforge/stylepacks/lagos
+
+Every prop is cleaned the same way before it goes into the pack:
+  * all meshes joined into one object, parents and transforms applied
+  * turned so it faces +X, scaled to real-world size in metres
+  * origin moved to the bottom centre, so it stands on the ground
+  * materials recoloured or given their texture, junk materials merged
+  * exported as a small GLB (glTF is Y up; Blender X stays X)
+
+Source folders are the CC0 asset packs from Kenney and Quaternius and the
+ambientCG texture sets. `tools/get_sources.sh` downloads them.
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import shutil
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Vector, Matrix
+
+KENNEY = "opengameart-kenney-3d-art"
+QUAT = "opengameart-quaternius-3d-art"
+G = "GLB format"
+
+# hex colours are sRGB
+def _lin(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def rgb(hexstr: str):
+    h = hexstr.lstrip("#")
+    return tuple(_lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (1.0,)
+
+
+BODY = (94, 160, 242)  # the blue body colour in Quaternius CarTexture.png
+CAR_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/CarTexture.png"
+TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
+
+# out file -> recipe
+# size: ("x"|"y"|"z"|"long", metres)  - which extent of the turned model is set to that size
+# rotz: degrees to turn the source so its front faces +X
+# mats: material name (or "*") -> (hex colour, roughness, metallic) or "texture:<path>"
+PROPS = {
+    "danfo.glb": dict(
+        src=f"{QUAT}/lowpoly-public-transport/Public Transport_0/Public Transport/FBX/Bus.fbx",
+        rotz=0, size=("x", 4.9),
+        mats={"Top": ("#f2b705", .45, 0), "Bottom": ("#f2b705", .45, 0),
+              "Details": ("#151515", .5, 0), "Windows": ("#1d262b", .15, .2),
+              "Bumper": ("#2a2a2a", .6, .3), "Lights": ("#f1efe4", .3, 0),
+              "Material": ("#1a1a1a", .8, 0)},
+        stripes=True),
+    "taxi.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/Taxi.fbx",
+        rotz=90, size=("long", 4.4), mats={"*": f"texture:{TAXI_TEX}"},
+        swap={(232, 223, 115): "#f0bd12"}),
+    "car_sedan.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/BasicCar.fbx",
+        rotz=90, size=("long", 4.5), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#b4b6ba"}),
+    "car_sedan_dark.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/BasicCar.fbx",
+        rotz=90, size=("long", 4.5), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#2b2d31"}),
+    "car_suv.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarHigh.fbx",
+        rotz=90, size=("long", 4.7), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#1e1f22"}),
+    "car_hatch.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarShort.fbx",
+        rotz=90, size=("long", 3.9), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#e6e6e2"}),
+    "car_hatch_red.glb": dict(
+        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarShort.fbx",
+        rotz=90, size=("long", 3.9), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#8e1f1f"}),
+    "stall_a.glb": dict(
+        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall-red.glb",
+        rotz=0, size=("z", 2.4)),
+    "stall_b.glb": dict(
+        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall-green.glb",
+        rotz=0, size=("z", 2.4)),
+    "stall_c.glb": dict(
+        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall.glb",
+        rotz=0, size=("z", 0.85)),
+    "parasol_a.glb": dict(
+        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb",
+        rotz=0, size=("z", 2.5)),
+    "parasol_b.glb": dict(
+        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-b.glb",
+        rotz=0, size=("z", 2.5)),
+    "parasol_c.glb": dict(
+        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb",
+        rotz=0, size=("z", 2.5), hue=-150),
+    "parasol_d.glb": dict(
+        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-b.glb",
+        rotz=0, size=("z", 2.5), hue=70),
+    "electric_pole.glb": dict(
+        src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/electricity-pole-single.glb",
+        rotz=90, size=("z", 9.0), mats={"*": ("#8d8a84", .85, 0)}),
+    "streetlight.glb": dict(
+        src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/light-curved.glb",
+        rotz=90, size=("z", 8.0)),
+    "palm_a.glb": dict(
+        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmDetailedTall.glb",
+        rotz=0, size=("z", 10.0), double_sided=True),
+    "palm_b.glb": dict(
+        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmTall.glb",
+        rotz=40, size=("z", 8.5), double_sided=True),
+    "palm_c.glb": dict(
+        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmBend.glb",
+        rotz=0, size=("z", 8.0), double_sided=True),
+    "container_kiosk.glb": dict(
+        src=f"{KENNEY}/city-kit-industrial/kenney_city-kit-industrial_2.0/Models/{G}/shipping-container-a.glb",
+        rotz=90, size=("long", 6.06)),
+    "water_tank.glb": dict(
+        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
+        rotz=0, size=("z", 1.6), mats={"*": ("#141414", .55, 0)}),
+    "barrel.glb": dict(
+        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
+        rotz=0, size=("z", 0.9), mats={"*": ("#1f4fa8", .5, 0)}),
+    "crate.glb": dict(
+        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/box.glb",
+        rotz=0, size=("z", 0.5)),
+    "crate_large.glb": dict(
+        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/box-large.glb",
+        rotz=0, size=("long", 0.9)),
+}
+
+# texture sets copied into the pack: pack name -> ambientCG set
+TEXTURES = {
+    "zinc_galv": "ambientcg-materials-corrugated-steel/CorrugatedSteel005",
+    "zinc_rust": "ambientcg-materials-corrugated-steel/CorrugatedSteel007C",
+    "shutter": "ambientcg-materials-corrugated-steel/CorrugatedSteel009",
+    "plaster": "ambientcg-materials-painted-plaster/PaintedPlaster017",
+    "asphalt": "ambientcg-materials-asphalt/Asphalt010",
+    "concrete": "ambientcg-materials-concrete/Concrete002",
+    "ground": "ambientcg-materials-concrete/Concrete001",
+}
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def import_any(path: Path):
+    if path.suffix.lower() == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=str(path))
+    else:
+        bpy.ops.import_scene.gltf(filepath=str(path))
+
+
+def join_meshes() -> bpy.types.Object:
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    for o in list(bpy.context.scene.objects):
+        if o.type != "MESH":
+            continue
+        mw = o.matrix_world.copy()
+        o.parent = None
+        o.matrix_world = mw
+    for o in list(bpy.context.scene.objects):
+        if o.type != "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return ob
+
+
+def bounds(ob):
+    vs = [v.co for v in ob.data.vertices]
+    mn = Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    mx = Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    return mn, mx
+
+
+def orient_scale(ob, rotz_deg: float, size):
+    ob.data.transform(Matrix.Rotation(math.radians(rotz_deg), 4, "Z"))
+    mn, mx = bounds(ob)
+    ext = mx - mn
+    axis, metres = size
+    cur = {"x": ext.x, "y": ext.y, "z": ext.z, "long": max(ext.x, ext.y)}[axis]
+    s = metres / cur
+    c = Vector(((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z))
+    ob.data.transform(Matrix.Scale(s, 4) @ Matrix.Translation(-c))
+    ob.data.update()
+
+
+def flat_material(name, colour, rough, metal):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = rgb(colour)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = metal
+    return m
+
+
+def texture_material(name, img_path: Path, swap=None):
+    if swap:
+        from PIL import Image
+        import tempfile
+        im = Image.open(img_path).convert("RGB")
+        px = im.load()
+        for x in range(im.width):
+            for y in range(im.height):
+                for src, hexstr in swap.items():
+                    if px[x, y] == tuple(src):
+                        h = hexstr.lstrip("#")
+                        px[x, y] = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+        img_path = Path(tempfile.mkdtemp()) / (img_path.stem + "_" + name + ".png")
+        im.save(img_path)
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = bpy.data.images.load(str(img_path))
+    t.interpolation = "Closest"  # palette textures: keep colours crisp
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.55
+    return m
+
+
+def apply_materials(ob, mats: dict, src_root: Path, swap=None):
+    if not mats:
+        return
+    cache = {}
+    for i, slot in enumerate(ob.material_slots):
+        key = slot.material.name.split(".")[0] if slot.material else ""
+        full = slot.material.name if slot.material else ""
+        spec = mats.get(full) or mats.get(key) or mats.get("*")
+        if spec is None:
+            continue
+        ck = str(spec)
+        if ck not in cache:
+            if isinstance(spec, str) and spec.startswith("texture:"):
+                cache[ck] = texture_material(f"tex_{len(cache)}", src_root / spec[8:], swap)
+            else:
+                cache[ck] = flat_material("c" + spec[0].lstrip("#"), *spec)
+        slot.material = cache[ck]
+    # merge slots that now share a material
+    bpy.ops.object.material_slot_remove_unused()
+
+
+def add_stripes(ob):
+    """Danfo look: two black bands along both sides of the yellow body."""
+    import bmesh
+    mn, mx = bounds(ob)
+    L, W, H = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
+    black = flat_material("danfo_stripe", "#111111", .5, 0)
+    ob.data.materials.append(black)
+    idx = len(ob.data.materials) - 1
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for zc, hh in ((0.40, 0.045), (0.31, 0.03)):
+        for sy in (-1, 1):
+            # find the body surface at this height so the band sits on it
+            ys = [v.co.y * sy for v in bm.verts if abs(v.co.z - (mn.z + zc * H)) < 0.08 * H and abs(v.co.x) < 0.3 * L]
+            yb = (max(ys) if ys else W / 2) + 0.006
+            r = bmesh.ops.create_cube(bm, size=1.0)
+            vs = r["verts"]
+            bmesh.ops.scale(bm, vec=(0.86 * L, 0.01, hh * H), verts=vs)
+            bmesh.ops.translate(bm, vec=(0, sy * yb, mn.z + zc * H), verts=vs)
+            for f in {f for v in vs for f in v.link_faces}:
+                f.material_index = idx
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def hue_shift(ob, degrees: float):
+    """Turn the hue of the object's palette textures (greys stay grey): one model, more colours."""
+    import numpy as np
+    done = {}
+    for m in ob.data.materials:
+        if not m or not m.use_nodes:
+            continue
+        for n in m.node_tree.nodes:
+            if n.type != "TEX_IMAGE" or not n.image:
+                continue
+            if n.image.name not in done:
+                img = n.image.copy()
+                img.name = n.image.name + f"_h{int(degrees)}"
+                px = np.empty(len(img.pixels), np.float32)
+                n.image.pixels.foreach_get(px)
+                px = px.reshape(-1, 4)
+                r, g, b = px[:, 0], px[:, 1], px[:, 2]
+                mx, mn = px[:, :3].max(1), px[:, :3].min(1)
+                d = mx - mn + 1e-9
+                h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6
+                h = (h + degrees / 360.0) % 1.0
+                sat = np.where(mx > 0, (mx - mn) / (mx + 1e-9), 0)
+                i = np.floor(h * 6).astype(int) % 6
+                f = h * 6 - np.floor(h * 6)
+                p_, q_, t_ = mx * (1 - sat), mx * (1 - f * sat), mx * (1 - (1 - f) * sat)
+                choices = [(mx, t_, p_), (q_, mx, p_), (p_, mx, t_), (p_, q_, mx), (t_, p_, mx), (mx, p_, q_)]
+                out = np.zeros_like(px[:, :3])
+                for k, (cr, cg, cb) in enumerate(choices):
+                    sel = i == k
+                    out[sel, 0], out[sel, 1], out[sel, 2] = cr[sel], cg[sel], cb[sel]
+                px[:, :3] = out
+                img.pixels.foreach_set(px.ravel())
+                img.pack()
+                done[n.image.name] = img
+            n.image = done[n.image.name]
+
+
+def cleanup(ob, double_sided=False):
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=0.0005)
+    bpy.ops.mesh.delete_loose()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for m in ob.data.materials:
+        if m:
+            m.use_backface_culling = not double_sided
+
+
+def export(ob, path: Path):
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
+                              export_apply=True, export_cameras=False, export_lights=False,
+                              export_yup=True)
+
+
+def render_check(files, out_png: Path):
+    """Two views per prop: front (from +X) and three-quarter, on one sheet."""
+    reset()
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 16
+    sc.cycles.device = "CPU"
+    sc.render.resolution_x, sc.render.resolution_y = 300, 240
+    w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.6, 0.65, 1)
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 3.5; sun.rotation_euler = (math.radians(40), 0, math.radians(30))
+    sc.collection.objects.link(sun)
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam)
+    sc.camera = cam
+    from PIL import Image
+    tiles = []
+    for f in files:
+        for o in [o for o in sc.objects if o.type == "MESH"]:
+            bpy.data.objects.remove(o, do_unlink=True)
+        bpy.ops.import_scene.gltf(filepath=str(f))
+        obs = [o for o in sc.objects if o.type == "MESH"]
+        mn = Vector((1e9,) * 3); mx = Vector((-1e9,) * 3)
+        for o in obs:
+            for c in o.bound_box:
+                wv = o.matrix_world @ Vector(c); mn = Vector(map(min, mn, wv)); mx = Vector(map(max, mx, wv))
+        ctr = (mn + mx) / 2; r = (mx - mn).length
+        for k, (az, el) in enumerate(((0, 12), (35, 25))):
+            a, e = math.radians(az), math.radians(el)
+            cam.location = ctr + Vector((math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e))) * r * 1.5
+            d = ctr - cam.location
+            cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+            p = out_png.parent / f"_{f.stem}_{k}.png"
+            sc.render.filepath = str(p)
+            bpy.ops.render.render(write_still=True)
+            tiles.append((f.stem, p))
+    cols = 6
+    rows = math.ceil(len(tiles) / cols)
+    sheet = Image.new("RGB", (cols * 300, rows * 240), "white")
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(sheet)
+    for i, (name, p) in enumerate(tiles):
+        im = Image.open(p)
+        x, y = (i % cols) * 300, (i // cols) * 240
+        sheet.paste(im, (x, y)); dr.text((x + 4, y + 4), name, fill="black")
+        p.unlink()
+    sheet.save(out_png)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True, help="folder holding the downloaded source packs")
+    ap.add_argument("--out", required=True, help="style pack folder")
+    ap.add_argument("--only", nargs="*", help="only these prop files")
+    ap.add_argument("--check", help="write a contact sheet PNG of the refined props here")
+    a = ap.parse_args(argv)
+    src, out = Path(a.src).expanduser(), Path(a.out)
+    (out / "props").mkdir(parents=True, exist_ok=True)
+    (out / "textures").mkdir(parents=True, exist_ok=True)
+    done = []
+    for name, r in PROPS.items():
+        if a.only and name not in a.only:
+            continue
+        reset()
+        import_any(src / r["src"])
+        ob = join_meshes()
+        orient_scale(ob, r.get("rotz", 0), r["size"])
+        apply_materials(ob, r.get("mats"), src, r.get("swap"))
+        if r.get("hue"):
+            hue_shift(ob, r["hue"])
+        if r.get("stripes"):
+            add_stripes(ob)
+        cleanup(ob, r.get("double_sided", False))
+        ob.name = Path(name).stem
+        export(ob, out / "props" / name)
+        mn, mx = bounds(ob)
+        ext = mx - mn
+        print(f"OK {name}: {ext.x:.2f} x {ext.y:.2f} x {ext.z:.2f} m, {len(ob.data.polygons)} faces")
+        done.append(out / "props" / name)
+    for name, rel in TEXTURES.items():
+        d = src / rel
+        if not d.exists():
+            print("missing texture set", rel); continue
+        base = d.name
+        for kind, suffix in (("color", "Color"), ("normal", "NormalGL"), ("rough", "Roughness")):
+            f = d / "1K-JPG" / f"{base}_1K-JPG_{suffix}.jpg"
+            if f.exists():
+                shutil.copy(f, out / "textures" / f"{name}_{kind}.jpg")
+    if a.check and done:
+        render_check(done, Path(a.check))
+    return 0
+
+
+if __name__ == "__main__":
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    sys.exit(main(argv))

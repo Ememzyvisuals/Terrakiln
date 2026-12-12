@@ -1,0 +1,431 @@
+"""Merge the raw map layers into one game layout in local metres.
+
+The layout is plain JSON so an agent (or a person) can read and edit it:
+every building has a footprint, a floor count, a style and where its fronts are.
+A building's recipe (from a photo) overrides the style pack defaults.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point, Polygon, box, mapping
+from shapely.ops import unary_union
+
+from .fetch import Area, area_dir, load_layer
+from .recipes import load_recipes
+from .stylepack import load_stylepack
+
+ROAD_WIDTH = {  # carriageway width in metres by Overture road class
+    "motorway": 16.0, "trunk": 14.0, "primary": 12.0, "secondary": 10.0, "tertiary": 8.5,
+    "residential": 7.0, "unclassified": 6.5, "living_street": 5.5, "service": 4.5,
+    "pedestrian": 6.0, "footway": 2.5, "path": 2.0, "steps": 2.0, "cycleway": 2.5,
+    "track": 3.5, "unknown": 5.0,
+}
+RAIL_WIDTH = {"subway": 9.0, "standard_gauge": 6.0, "light_rail": 8.0, "tram": 6.0}
+WALK_ONLY = {"footway", "path", "steps", "pedestrian", "cycleway"}
+LEVEL_HEIGHT = 7.0     # metres per Overture level for bridges and elevated rail
+SIDEWALK = 2.2         # sidewalk width each side of a road
+CHUNK = 200.0          # chunk size in metres
+
+
+def seeded(key: str, salt: str = "") -> np.random.Generator:
+    h = int(hashlib.sha1((key + salt).encode()).hexdigest()[:12], 16)
+    return np.random.default_rng(h)
+
+
+def local_crs(lon: float, lat: float):
+    from pyproj import CRS, Transformer
+    zone = int((lon + 180) // 6) + 1
+    epsg = (32600 if lat >= 0 else 32700) + zone
+    fwd = Transformer.from_crs(4326, epsg, always_xy=True)
+    return epsg, fwd
+
+
+class Projector:
+    def __init__(self, bbox):
+        w, s, e, n = bbox
+        self.lon0, self.lat0 = (w + e) / 2, (s + n) / 2
+        self.epsg, self.fwd = local_crs(self.lon0, self.lat0)
+        from pyproj import Transformer
+        self.inv = Transformer.from_crs(self.epsg, 4326, always_xy=True)
+        self.x0, self.y0 = self.fwd.transform(self.lon0, self.lat0)
+
+    def geom(self, g):
+        def f(coords):
+            x, y = self.fwd.transform(coords[:, 0], coords[:, 1])
+            return np.column_stack([np.asarray(x) - self.x0, np.asarray(y) - self.y0])
+        return shapely.transform(g, f)
+
+    def to_lonlat(self, x, y):
+        return self.inv.transform(x + self.x0, y + self.y0)
+
+    def from_lonlat(self, lon, lat):
+        x, y = self.fwd.transform(lon, lat)
+        return x - self.x0, y - self.y0
+
+
+# ---------------------------------------------------------------- terrain
+class Terrain:
+    """Smoothed Copernicus surface. It is a surface model (it sees roofs), so it is
+    blurred hard and clamped to the low end, which keeps slopes and lagoon edges
+    but drops building bumps."""
+
+    def __init__(self, folder: Path, proj: Projector, size: tuple):
+        self.flat = True
+        self.base = 0.0
+        p = folder / "raw" / "elevation.npy"
+        if not p.exists():
+            return
+        meta = json.loads((folder / "raw" / "elevation.json").read_text())
+        arr = np.load(p)
+        arr = np.where(arr < -50, np.nan, arr)
+        fill = np.nanpercentile(arr, 10)
+        arr = np.nan_to_num(arr, nan=fill)
+        # remove building bumps: local minimum then blur
+        from scipy.ndimage import gaussian_filter, minimum_filter
+        g = minimum_filter(arr, size=5)
+        g = gaussian_filter(g, sigma=3)
+        rows, cols = g.shape
+        lats = meta["north"] + (np.arange(rows) + 0.5) * meta["dy"]
+        lons = meta["west"] + (np.arange(cols) + 0.5) * meta["dx"]
+        LON, LAT = np.meshgrid(lons, lats)
+        X, Y = proj.fwd.transform(LON.ravel(), LAT.ravel())
+        self.pts = np.column_stack([np.asarray(X) - proj.x0, np.asarray(Y) - proj.y0])
+        self.vals = g.ravel()
+        self.base = float(np.percentile(self.vals, 5))
+        relief = float(np.percentile(self.vals, 95) - self.base)
+        self.flat = relief < 1.5
+        self.relief = relief
+        from scipy.interpolate import LinearNDInterpolator
+        self._f = LinearNDInterpolator(self.pts, self.vals - self.base, fill_value=0.0)
+
+    def z(self, x, y):
+        if self.flat:
+            return np.zeros_like(np.asarray(x, dtype=float))
+        return np.clip(self._f(np.asarray(x), np.asarray(y)), 0.0, None)
+
+
+# ---------------------------------------------------------------- helpers
+def _polys(g):
+    if g is None or g.is_empty:
+        return []
+    if g.geom_type == "Polygon":
+        return [g]
+    if hasattr(g, "geoms"):
+        out = []
+        for x in g.geoms:
+            out += _polys(x)
+        return out
+    return []
+
+
+def _level_profile(line: LineString, level_rules) -> np.ndarray | None:
+    """Per-vertex height (m) from Overture level rules, with 45 m ramps."""
+    if not level_rules:
+        return None
+    coords = np.asarray(line.coords)
+    seg = np.r_[0, np.cumsum(np.hypot(*np.diff(coords, axis=0).T))]
+    L = seg[-1] if seg[-1] > 0 else 1.0
+    t = seg / L
+    z = np.zeros(len(coords))
+    for r in level_rules:
+        a, b = (r.get("between") or [0.0, 1.0])
+        z[(t >= a - 1e-9) & (t <= b + 1e-9)] = max(0, r["value"]) * LEVEL_HEIGHT
+    if z.max() <= 0:
+        return None
+    return z
+
+
+def _densify(line: LineString, step: float = 6.0) -> LineString:
+    return shapely.segmentize(line, step)
+
+
+def _rectangularity(poly: Polygon):
+    mrr = poly.minimum_rotated_rectangle
+    return poly.area / max(mrr.area, 1e-6), mrr
+
+
+def _hex(c):
+    return c if c.startswith("#") else "#" + c
+
+
+# ---------------------------------------------------------------- main
+def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
+    folder = area_dir(slug)
+    area = Area.load(folder)
+    proj = Projector(area.bbox)
+    pack = load_stylepack(pack_name)
+    recipes = load_recipes(folder)
+    w, s, e, n = area.bbox
+    x1, y1 = proj.from_lonlat(w, s)
+    x2, y2 = proj.from_lonlat(e, n)
+    frame = box(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+    terrain = Terrain(folder, proj, None)
+
+    # ---- water
+    water_polys = []
+    for r in load_layer(folder, "water"):
+        g = proj.geom(r["geometry"])
+        if g.geom_type in ("Polygon", "MultiPolygon"):
+            water_polys += _polys(g.intersection(frame))
+    water = unary_union(water_polys) if water_polys else Polygon()
+
+    # ---- land use (clip, drop huge bogus polygons)
+    landuse = []
+    for r in load_layer(folder, "land_use"):
+        g = proj.geom(r["geometry"])
+        if g.geom_type not in ("Polygon", "MultiPolygon"):
+            continue
+        if g.area > frame.area * 40:  # a polygon for a whole port or ocean park
+            continue
+        clipped = g.intersection(frame)
+        for p in _polys(clipped):
+            if p.area > 20:
+                landuse.append({"class": r.get("class"), "subtype": r.get("subtype"),
+                                "name": (r.get("names") or {}).get("primary"), "poly": p})
+
+    # ---- roads and rail
+    ground_roads, elevated, road_lines = [], [], []
+    for r in load_layer(folder, "segments"):
+        g = proj.geom(r["geometry"])
+        if g.geom_type != "LineString" or g.length < 1:
+            continue
+        sub, cls = r.get("subtype"), r.get("class") or "unknown"
+        if sub == "water":
+            continue
+        g = _densify(g)
+        prof = _level_profile(g, r.get("level_rules"))
+        if sub == "rail":
+            if prof is not None and prof.max() > 0:
+                elevated.append({"kind": "rail", "class": cls, "width": RAIL_WIDTH.get(cls, 7.0),
+                                 "coords": np.asarray(g.coords).tolist(), "z": prof.tolist(),
+                                 "name": (r.get("names") or {}).get("primary")})
+            continue
+        if prof is not None and prof.max() > 0:
+            # split: elevated part becomes a deck, ground part stays a road polygon
+            coords = np.asarray(g.coords)
+            up = prof > 0.01
+            elevated.append({"kind": "road", "class": cls, "width": ROAD_WIDTH.get(cls, 7),
+                             "coords": coords.tolist(), "z": prof.tolist(),
+                             "name": (r.get("names") or {}).get("primary")})
+            groundpart = [coords[i] for i in range(len(coords)) if not up[i]]
+            if len(groundpart) >= 2:
+                g = LineString(groundpart)
+            else:
+                continue
+        level = (r.get("level_rules") or [{}])[0].get("value", 0) if r.get("level_rules") else 0
+        if level < 0:  # tunnels and underground service roads
+            continue
+        width = ROAD_WIDTH.get(cls, 6.0)
+        road_lines.append({"class": cls, "line": g, "width": width,
+                           "name": (r.get("names") or {}).get("primary")})
+        ground_roads.append((cls, g.buffer(width / 2, cap_style="round", join_style="round", quad_segs=4)))
+
+    roads_union = unary_union([p for c, p in ground_roads if c not in WALK_ONLY]).intersection(frame)
+    walks_union = unary_union([p for c, p in ground_roads if c in WALK_ONLY]).intersection(frame)
+    walks_union = walks_union.difference(roads_union)
+    car_lines = [r for r in road_lines if r["class"] not in WALK_ONLY]
+
+    # ---- buildings
+    places = []
+    for r in load_layer(folder, "places"):
+        g = proj.geom(r["geometry"])
+        cat = r.get("basic_category") or ((r.get("categories") or {}).get("primary") if r.get("categories") else None)
+        places.append((g, cat, (r.get("names") or {}).get("primary")))
+    place_tree = shapely.STRtree([p[0] for p in places]) if places else None
+    road_tree = shapely.STRtree([r["line"] for r in car_lines]) if car_lines else None
+
+    raw_b = load_layer(folder, "buildings")
+    buildings = []
+    occupied = []
+    for r in raw_b:
+        if r.get("is_underground"):
+            continue
+        g = proj.geom(r["geometry"])
+        polys = _polys(g)
+        if not polys:
+            continue
+        poly = max(polys, key=lambda p: p.area)
+        poly = Polygon(poly.exterior).simplify(0.25, preserve_topology=True)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+            if poly.geom_type != "Polygon":
+                continue
+        if poly.area < 6 or not frame.contains(poly.centroid):
+            continue
+        # a building should not sit on a road carriageway (bad data); trim it
+        if roads_union.intersects(poly):
+            cut = poly.difference(roads_union)
+            cut = max(_polys(cut), key=lambda p: p.area, default=None)
+            if cut is None or cut.area < 0.6 * poly.area:
+                if cut is None or cut.area < 6:
+                    continue
+            poly = cut.simplify(0.25, preserve_topology=True)
+        poly = shapely.geometry.polygon.orient(poly, 1.0)
+        bid = r["id"]
+        rng = seeded(bid)
+        area_m2 = poly.area
+
+        # shops inside or right in front of the building
+        shops = 0
+        names = []
+        if place_tree is not None:
+            for i in place_tree.query(poly.buffer(3)):
+                shops += 1
+                if places[i][2]:
+                    names.append(places[i][2])
+
+        # floors and height
+        hsrc = "data"
+        if r.get("height"):
+            height = float(r["height"])
+            floors = max(1, int(round(height / 3.2)))
+        elif r.get("num_floors"):
+            floors = int(r["num_floors"])
+            height = None
+        else:
+            hsrc = "estimated"
+            floors = pack.estimate_floors(area_m2, shops, rng)
+            height = None
+
+        # which edges face a road (fronts)
+        ext = np.asarray(poly.exterior.coords)[:-1]
+        fronts = []
+        for i in range(len(ext)):
+            a, b = ext[i], ext[(i + 1) % len(ext)]
+            L = float(np.hypot(*(b - a)))
+            if L < 2.0 or road_tree is None:
+                fronts.append(False)
+                continue
+            mid = Point((a + b) / 2)
+            idx = road_tree.query_nearest(mid, max_distance=14)
+            ok = False
+            for j in np.atleast_1d(idx):
+                rl = car_lines[int(j)]
+                if rl["line"].distance(mid) < rl["width"] / 2 + 9:
+                    ok = True
+            fronts.append(ok)
+
+        rect, _ = _rectangularity(poly)
+        style = pack.default_style(area_m2=area_m2, floors=floors, shops=shops,
+                                   has_front=any(fronts), rect=rect, rng=rng)
+        b = {
+            "id": bid, "footprint": np.round(ext, 3).tolist(), "area": round(area_m2, 1),
+            "floors": floors, "height": height, "height_source": hsrc,
+            "fronts": fronts, "shops": shops, "shop_names": names[:6],
+            "name": (r.get("names") or {}).get("primary") if r.get("names") else None,
+            "class": r.get("class"), "style": style, "recipe": None,
+        }
+        if bid in recipes:
+            b["recipe"] = recipes[bid]
+            b["style"] = pack.apply_recipe(style, recipes[bid])
+            if recipes[bid].get("floors"):
+                b["floors"] = int(recipes[bid]["floors"])
+                b["height"] = None
+        cz = terrain.z(ext[:, 0], ext[:, 1])
+        b["base_z"] = round(float(np.min(cz)), 3)
+        buildings.append(b)
+        occupied.append(poly)
+    bld_union = unary_union(occupied) if occupied else Polygon()
+    log(f"  buildings kept: {len(buildings)}")
+
+    # ---- sidewalks
+    side = []
+    for rl in car_lines:
+        if rl["class"] in ("motorway", "service"):
+            continue
+        side.append(rl["line"].buffer(rl["width"] / 2 + SIDEWALK, cap_style="flat", join_style="round", quad_segs=3))
+    sidewalks = unary_union(side).difference(roads_union).difference(bld_union.buffer(0.05))
+    sidewalks = sidewalks.difference(water).intersection(frame)
+
+    # ---- ground: whatever is left is open ground (yards, lots, plaza)
+    ground = frame.difference(water)
+
+    # ---- props by rules
+    props = pack.place_props(car_lines=car_lines, sidewalks=sidewalks, roads=roads_union,
+                             buildings=bld_union, landuse=landuse, water=water, frame=frame,
+                             places=places, terrain=terrain, building_list=buildings)
+    log(f"  props placed: {sum(len(v) for v in props.values())}")
+
+    def pl(geoms):
+        out = []
+        for p in _polys(geoms):
+            if p.area < 0.5:
+                continue
+            out.append({"exterior": np.round(np.asarray(p.exterior.coords)[:-1], 3).tolist(),
+                        "holes": [np.round(np.asarray(h.coords)[:-1], 3).tolist() for h in p.interiors]})
+        return out
+
+    layout = {
+        "slug": slug, "bbox": list(area.bbox), "epsg": proj.epsg,
+        "origin_lonlat": [proj.lon0, proj.lat0],
+        "frame": [frame.bounds[0], frame.bounds[1], frame.bounds[2], frame.bounds[3]],
+        "chunk_size": CHUNK, "stylepack": pack_name,
+        "terrain": {"flat": terrain.flat, "relief": round(getattr(terrain, "relief", 0.0), 2)},
+        "buildings": buildings,
+        "roads": pl(roads_union), "walkways": pl(walks_union), "sidewalks": pl(sidewalks),
+        "water": pl(water), "ground": pl(ground),
+        "landuse": [{"class": l["class"], "name": l["name"], **pl(l["poly"])[0]} for l in landuse if pl(l["poly"])],
+        "road_lines": [{"class": r["class"], "width": r["width"], "name": r["name"],
+                        "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
+        "elevated": elevated,
+        "props": props,
+    }
+    if not terrain.flat:
+        layout["terrain_grid"] = _terrain_grid(terrain, frame)
+    out = folder / "layout.json"
+    out.write_text(json.dumps(layout))
+    log(f"  layout written: {out}")
+    return layout
+
+
+def _terrain_grid(terrain, frame, step=10.0):
+    xs = np.arange(frame.bounds[0], frame.bounds[2] + step, step)
+    ys = np.arange(frame.bounds[1], frame.bounds[3] + step, step)
+    X, Y = np.meshgrid(xs, ys)
+    Z = terrain.z(X.ravel(), Y.ravel()).reshape(X.shape)
+    return {"x0": float(xs[0]), "y0": float(ys[0]), "step": step, "z": np.round(Z, 2).tolist()}
+
+
+def find_buildings(slug: str, lat: float | None = None, lon: float | None = None,
+                   radius: float = 60.0, street: str | None = None, limit: int = 12) -> list[dict]:
+    """Candidates for matching a photo to a building."""
+    folder = area_dir(slug)
+    layout = json.loads((folder / "layout.json").read_text())
+    proj = Projector(layout["bbox"])
+    res = []
+    centre = Point(proj.from_lonlat(lon, lat)) if lat is not None and lon is not None else None
+    lines = [(r["name"], LineString(r["coords"])) for r in layout["road_lines"] if r.get("name")]
+    for b in layout["buildings"]:
+        poly = Polygon(b["footprint"])
+        d = poly.distance(centre) if centre is not None else 0.0
+        if centre is not None and d > radius:
+            continue
+        near = sorted(((ln.distance(poly), nm) for nm, ln in lines), key=lambda t: t[0])[:1]
+        street_name = near[0][1] if near and near[0][0] < 20 else None
+        if street and (not street_name or street.lower() not in street_name.lower()):
+            continue
+        c = poly.centroid
+        lo, la = proj.to_lonlat(c.x, c.y)
+        res.append({"id": b["id"], "distance_m": round(d, 1), "street": street_name,
+                    "floors": b["floors"], "height_source": b["height_source"],
+                    "footprint_m2": b["area"], "shops_inside": b["shops"],
+                    "shop_names": b["shop_names"][:3], "has_recipe": bool(b["recipe"]),
+                    "centre_lat": round(la, 6), "centre_lon": round(lo, 6),
+                    "front_width_m": round(_front_width(b), 1)})
+    res.sort(key=lambda r: r["distance_m"])
+    return res[:limit]
+
+
+def _front_width(b) -> float:
+    ext = np.asarray(b["footprint"])
+    best = 0.0
+    for i, f in enumerate(b["fronts"]):
+        if f:
+            best = max(best, float(np.hypot(*(ext[(i + 1) % len(ext)] - ext[i]))))
+    return best

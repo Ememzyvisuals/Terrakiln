@@ -1,0 +1,942 @@
+"""Pure numpy geometry kernel.
+
+Turns layout.json into mesh buffers (per chunk, per material) that any engine or
+Blender can load. No Blender code lives here, so this part stays MIT.
+
+Axes: x east, y north, z up, metres. Blender uses the same axes; the glTF
+exporter turns them into y up.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from pathlib import Path
+
+import mapbox_earcut as earcut
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point, Polygon, box
+
+# ------------------------------------------------------------------ colours
+def rgb(h: str):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)] + [1.0], dtype=np.float32)
+
+
+def srgb_to_lin(c):
+    c = np.asarray(c, dtype=np.float32).copy()
+    c[..., :3] = np.where(c[..., :3] <= 0.04045, c[..., :3] / 12.92, ((c[..., :3] + 0.055) / 1.055) ** 2.4)
+    return c
+
+
+WHITE = rgb("#ffffff")
+IRON = rgb("#2b2c2e")
+GLASS_TINT = rgb("#ffffff")  # kept for photo walls
+GLASS_TINTS = ["#26313a", "#2d3a40", "#33302c", "#1f2a33", "#3a3f44"]  # dark glass, some with curtains
+LOUVRE_TINTS = ["#6b7880", "#5f6d75", "#7a8087", "#58646b"]
+ROOF_TINTS = ["#b9b4aa", "#a9a398", "#9c968c", "#c2bcb1", "#8f8a82", "#a69f93", "#9a8f80"]
+INTERIOR = rgb("#26221e")
+ROOF_RUST = {"rusty": "zinc_rust", "galvanised": "zinc_galv"}
+
+
+class Buf:
+    """Mesh buffers keyed by material."""
+
+    def __init__(self):
+        self.v = defaultdict(list)
+        self.uv = defaultdict(list)
+        self.c = defaultdict(list)
+        self.t = defaultdict(list)
+        self.n = defaultdict(int)
+
+    def add(self, mat, verts, uvs, cols, tris):
+        verts = np.asarray(verts, dtype=np.float32)
+        k = self.n[mat]
+        self.v[mat].append(verts)
+        self.uv[mat].append(np.asarray(uvs, dtype=np.float32))
+        cols = np.asarray(cols, dtype=np.float32)
+        if cols.ndim == 1:
+            cols = np.repeat(cols[None, :], len(verts), axis=0)
+        self.c[mat].append(cols)
+        self.t[mat].append(np.asarray(tris, dtype=np.int32) + k)
+        self.n[mat] += len(verts)
+
+    def quad(self, mat, p0, p1, p2, p3, uv, col):
+        """p0..p3 counter-clockwise seen from the front."""
+        self.add(mat, [p0, p1, p2, p3], uv, col, [[0, 1, 2], [0, 2, 3]])
+
+    def merge(self, other: "Buf"):
+        for m in other.v:
+            for a, b, c, d in zip(other.v[m], other.uv[m], other.c[m], other.t[m]):
+                k = self.n[m]
+                self.v[m].append(a); self.uv[m].append(b); self.c[m].append(c)
+                self.t[m].append(d - d.min() + k if len(d) else d)
+                self.n[m] += len(a)
+
+    def arrays(self):
+        out = {}
+        for m in self.v:
+            if self.n[m] == 0:
+                continue
+            out[m] = {"v": np.concatenate(self.v[m]), "uv": np.concatenate(self.uv[m]),
+                      "c": srgb_to_lin(np.concatenate(self.c[m])), "t": np.concatenate(self.t[m])}
+        return out
+
+    def tri_count(self):
+        return sum(sum(len(t) for t in ts) for ts in self.t.values())
+
+
+# ------------------------------------------------------------------ primitives
+def box_oriented(buf, mat, centre, size, heading, col, uvscale=1.0, faces=("all",)):
+    """Axis box rotated by heading around z. size=(sx, sy, sz); centre z is the bottom."""
+    cx, cy, cz = centre
+    sx, sy, sz = size
+    c, s = math.cos(heading), math.sin(heading)
+    corners = []
+    for dz in (0, sz):
+        for dx, dy in ((-sx / 2, -sy / 2), (sx / 2, -sy / 2), (sx / 2, sy / 2), (-sx / 2, sy / 2)):
+            corners.append((cx + dx * c - dy * s, cy + dx * s + dy * c, cz + dz))
+    P = np.array(corners)
+    faces_idx = [(0, 1, 5, 4, sx), (1, 2, 6, 5, sy), (2, 3, 7, 6, sx), (3, 0, 4, 7, sy), (4, 5, 6, 7, sx)]
+    if "bottom" in faces:
+        faces_idx.append((3, 2, 1, 0, sx))
+    for a, b, cc, d, w in faces_idx:
+        h = sz if d != 7 or a != 4 else sy
+        buf.quad(mat, P[a], P[b], P[cc], P[d],
+                 [[0, 0], [w / uvscale, 0], [w / uvscale, h / uvscale], [0, h / uvscale]], col)
+
+
+def strip_between(buf, mat, a, b, z0, z1, n, out, col, uvscale=3.0, u0=0.0):
+    """Wall quad from a to b (2D) between heights z0, z1 pushed out along normal by `out`."""
+    a3 = np.array([a[0] + n[0] * out, a[1] + n[1] * out])
+    b3 = np.array([b[0] + n[0] * out, b[1] + n[1] * out])
+    L = float(np.hypot(*(b - a)))
+    if L < 1e-4 or z1 - z0 < 1e-4:
+        return
+    buf.quad(mat, (*a3, z0), (*b3, z0), (*b3, z1), (*a3, z1),
+             [[u0 / uvscale, z0 / uvscale], [(u0 + L) / uvscale, z0 / uvscale],
+              [(u0 + L) / uvscale, z1 / uvscale], [u0 / uvscale, z1 / uvscale]], col)
+
+
+def cap_polygon(buf, mat, poly: Polygon, zfun, col, uvscale=4.0, up=True, zoff=0.0):
+    """Triangulate a polygon (with holes) and drape it with zfun(x, y)."""
+    if poly.is_empty or poly.area < 1e-3:
+        return
+    rings = [np.asarray(poly.exterior.coords)[:-1]] + [np.asarray(h.coords)[:-1] for h in poly.interiors]
+    rings = [r for r in rings if len(r) >= 3]
+    if not rings:
+        return
+    xy = np.concatenate(rings).astype(np.float64)
+    ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
+    try:
+        tri = earcut.triangulate_float64(xy, ends).reshape(-1, 3)
+    except Exception:  # noqa: BLE001
+        return
+    if len(tri) == 0:
+        return
+    z = zfun(xy[:, 0], xy[:, 1]) + zoff
+    verts = np.column_stack([xy, z])
+    uv = xy / uvscale
+    # earcut gives clockwise or ccw depending on input; make faces point up
+    a, b, c = verts[tri[:, 0]], verts[tri[:, 1]], verts[tri[:, 2]]
+    nz = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    flip = (nz < 0) if up else (nz > 0)
+    tri[flip] = tri[flip][:, ::-1]
+    buf.add(mat, verts, uv, col, tri)
+
+
+def flat(z):
+    return lambda x, y: np.full(len(x), z, dtype=np.float64)
+
+
+# ------------------------------------------------------------------ terrain
+class TerrainField:
+    def __init__(self, layout):
+        g = layout.get("terrain_grid")
+        self.g = g
+        if g:
+            self.z = np.asarray(g["z"], dtype=np.float64)
+            self.x0, self.y0, self.step = g["x0"], g["y0"], g["step"]
+
+    def __call__(self, x, y):
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        if not self.g:
+            return np.zeros_like(x)
+        fx = np.clip((x - self.x0) / self.step, 0, self.z.shape[1] - 1.001)
+        fy = np.clip((y - self.y0) / self.step, 0, self.z.shape[0] - 1.001)
+        ix, iy = fx.astype(int), fy.astype(int)
+        tx, ty = fx - ix, fy - iy
+        z = self.z
+        return ((z[iy, ix] * (1 - tx) + z[iy, ix + 1] * tx) * (1 - ty) +
+                (z[iy + 1, ix] * (1 - tx) + z[iy + 1, ix + 1] * tx) * ty)
+
+
+# ------------------------------------------------------------------ buildings
+def _shade(col, f):
+    c = col.copy()
+    c[:3] *= f
+    return c
+
+
+def _grime(col, z_rel, amount):
+    """Darken the wall near the ground: Lagos rain splash and street dust."""
+    f = 1.0 - amount * 0.45 * np.clip(1.0 - z_rel / 2.2, 0, 1)
+    return _shade(col, f)
+
+
+class BuildingMaker:
+    def __init__(self, layout, neighbours_tree, footprints, detail=0):
+        self.layout = layout
+        self.tree = neighbours_tree
+        self.footprints = footprints
+        self.detail = detail  # 0 full, 1 simple (LOD1)
+        self.tank_spots = []
+        self.hero = False
+
+    def party_wall(self, a, b, n, self_idx):
+        mid = Point((a[0] + b[0]) / 2 + n[0] * 0.9, (a[1] + b[1]) / 2 + n[1] * 0.9)
+        for j in self.tree.query(mid):
+            if j != self_idx and self.footprints[j].contains(mid):
+                return True
+        return False
+
+    def make(self, b, idx, buf: Buf, photo_tex=None):
+        s = b["style"]
+        self.hero = bool(b.get("recipe"))
+        rng = np.random.default_rng(s.get("seed", 1))
+        self.win_tint = {"glass": rgb(GLASS_TINTS[int(rng.integers(len(GLASS_TINTS)))]),
+                         "louvre": rgb(LOUVRE_TINTS[int(rng.integers(len(LOUVRE_TINTS)))])}
+        self.roof_tint = rgb(ROOF_TINTS[int(rng.integers(len(ROOF_TINTS)))])
+        ext = np.asarray(b["footprint"], dtype=np.float64)
+        n_e = len(ext)
+        base = float(b["base_z"])
+        z0 = base - 0.5
+        gh = float(s["ground_height"])
+        fh = float(s["floor_height"])
+        floors = max(1, int(b["floors"]))
+        if b.get("height") and not b.get("recipe"):
+            fh = max(2.6, (float(b["height"]) - gh) / max(floors - 1, 1)) if floors > 1 else fh
+            if floors == 1:
+                gh = max(2.6, float(b["height"]))
+        top = base + gh + (floors - 1) * fh
+        wall = rgb(s["wall_color"])
+        trim = rgb(s["trim_color"])
+        band = rgb(s["base_color"])
+        grime = float(s.get("grime", 0.3))
+        roof = s["roof"]
+        fronts = list(b["fronts"])
+        # recipe bearing picks the photographed side as the main front
+        main_front = None
+        if isinstance(s.get("front"), (int, float)):
+            want = math.radians(float(s["front"]))
+            best = None
+            for i in range(n_e):
+                a, c = ext[i], ext[(i + 1) % n_e]
+                d = c - a
+                nrm = np.array([d[1], -d[0]]) / (np.hypot(*d) + 1e-9)
+                bearing = math.atan2(nrm[0], nrm[1])
+                diff = abs((bearing - want + math.pi) % (2 * math.pi) - math.pi)
+                score = diff - 0.02 * np.hypot(*d)
+                if best is None or score < best[0]:
+                    best = (score, i)
+            main_front = best[1]
+            fronts[main_front] = True
+        elif any(fronts):
+            lens = [np.hypot(*(ext[(i + 1) % n_e] - ext[i])) if fronts[i] else 0 for i in range(n_e)]
+            main_front = int(np.argmax(lens))
+
+        simple = self.detail >= 1
+        u_run = 0.0
+        for i in range(n_e):
+            a, c = ext[i], ext[(i + 1) % n_e]
+            d = c - a
+            L = float(np.hypot(*d))
+            if L < 1e-3:
+                continue
+            u = d / L
+            nrm = np.array([u[1], -u[0]])  # outward for ccw polygon
+            is_front = fronts[i]
+            party = (not is_front) and self.party_wall(a, c, nrm, idx)
+            photo_here = photo_tex is not None and i == main_front
+            if simple:
+                strip_between(buf, "plaster", a, c, z0, base + 1.0, nrm, 0, band, u0=u_run)
+                strip_between(buf, "plaster", a, c, base + 1.0, top, nrm, 0, wall, u0=u_run)
+                if not party and L > 2.5 and floors >= 1:
+                    # dark window band per floor so distance views still read as windows
+                    for f in range(floors):
+                        fz = base + (0 if f == 0 else gh + (f - 1) * fh)
+                        h = gh if f == 0 else fh
+                        if f == 0 and s["ground_floor"] == "shops" and is_front:
+                            strip_between(buf, "shutter", a + u * 0.3, c - u * 0.3, fz + 0.05, fz + 2.7, nrm, 0.01,
+                                          rgb(s["shutter_color"]), uvscale=2.0)
+                        elif f > 0 or s["ground_floor"] != "plain":
+                            strip_between(buf, "glass", a + u * 0.6, c - u * 0.6, fz + 0.95, fz + 2.25, nrm, 0.01,
+                                          GLASS_TINT)
+                u_run += L
+                continue
+            if photo_here:
+                self._photo_wall(buf, a, c, nrm, z0, base, top, b, photo_tex)
+                u_run += L
+                continue
+            for f in range(floors):
+                fz = base + (0 if f == 0 else gh + (f - 1) * fh)
+                h = gh if f == 0 else fh
+                zb = z0 if f == 0 else fz
+                if party or L < 1.6:
+                    self._plain(buf, a, c, nrm, zb, fz + h, base, wall, band, grime, u_run)
+                    continue
+                if f == 0 and s["ground_floor"] == "shops" and is_front:
+                    bays = s.get("shop_bays") if (i == main_front and s.get("shop_bays")) else None
+                    self._shops(buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u_run, L, rng, bays)
+                    continue
+                if f == 0 and s["ground_floor"] == "garage" and is_front:
+                    self._garage(buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u_run, L)
+                    continue
+                style = s["window_style"]
+                if (f == 0 and s["ground_floor"] == "plain") or style == "none":
+                    self._plain(buf, a, c, nrm, zb, fz + h, base, wall, band, grime, u_run)
+                    continue
+                if is_front and i == main_front and s.get("windows_per_floor"):
+                    nb = int(s["windows_per_floor"])
+                else:
+                    nb = max(1, int(round(L / 3.1)))
+                    if not is_front:
+                        nb = max(1, int(round(L / 4.5)))
+                        if L < 3.0:
+                            nb = 0
+                if nb == 0:
+                    self._plain(buf, a, c, nrm, zb, fz + h, base, wall, band, grime, u_run)
+                    continue
+                self._windows(buf, a, c, u, nrm, zb, fz, h, base, nb, style, wall, band, trim, grime, u_run, L, f)
+            # floor bands on fronts: thin cornice at each upper floor line
+            if is_front and L > 2 and not party:
+                for f in range(1, floors):
+                    fz = base + gh + (f - 1) * fh
+                    self._ledge(buf, a, c, u, nrm, fz - 0.09, 0.18, 0.09, trim)
+                if s["balconies"] != "none" and floors >= 2 and i == main_front and L > 4:
+                    fl = range(1, floors) if s["balconies"] == "every_floor" else [floors - 1]
+                    for f in fl:
+                        fz = base + gh + (f - 1) * fh
+                        self._balcony(buf, a, c, u, nrm, fz, L, trim, wall)
+            u_run += L
+
+        # ------------------------------------------------ roofs
+        poly = Polygon(ext)
+        roof_col = s.get("roof_color", "rusty")
+        zmat = ROOF_RUST.get(roof_col, "zinc_galv")
+        ztint = WHITE if roof_col in ROOF_RUST else rgb(roof_col)
+        if roof == "flat_parapet" or self.detail >= 1 and roof == "flat_parapet":
+            self._flat_roof(buf, poly, ext, top, wall, trim, b, simple)
+        else:
+            if roof in ("hipped_zinc", "gable_zinc", "shed_zinc"):
+                self._pitched(buf, poly, top, roof, zmat, ztint, wall, b)
+            else:
+                cap_polygon(buf, "concrete", poly, flat(top), WHITE)
+
+    # ----------------------------------------------------------- wall pieces
+    def _plain(self, buf, a, c, nrm, z0, z1, base, wall, band, grime, u0):
+        if z0 < base + 1.0 < z1:
+            strip_between(buf, "plaster", a, c, z0, base + 1.0, nrm, 0, band, u0=u0)
+            z0 = base + 1.0
+        self._wall_rect(buf, a, c, nrm, z0, z1, base, wall, grime, u0)
+
+    def _wall_rect(self, buf, a, c, nrm, z0, z1, base, wall, grime, u0, out=0.0):
+        L = float(np.hypot(*(c - a)))
+        if L < 1e-4 or z1 - z0 < 1e-4:
+            return
+        A = np.array([a[0] + nrm[0] * out, a[1] + nrm[1] * out])
+        C = np.array([c[0] + nrm[0] * out, c[1] + nrm[1] * out])
+        c0 = _grime(wall, z0 - base, grime)
+        c1 = _grime(wall, z1 - base, grime)
+        S = 3.0
+        buf.add("plaster", [(*A, z0), (*C, z0), (*C, z1), (*A, z1)],
+                [[u0 / S, z0 / S], [(u0 + L) / S, z0 / S], [(u0 + L) / S, z1 / S], [u0 / S, z1 / S]],
+                np.array([c0, c0, c1, c1]), [[0, 1, 2], [0, 2, 3]])
+
+    def _opening(self, buf, a, u, nrm, x0, x1, z0, z1, depth, back_mat, back_col, reveal_col, uvs=2.0,
+                 back_uv=None):
+        """Recessed opening: four reveal faces plus a back face."""
+        def P(x, z, d):
+            return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
+        w = x1 - x0
+        h = z1 - z0
+        # back
+        uv = back_uv or [[0, 0], [w / uvs, 0], [w / uvs, h / uvs], [0, h / uvs]]
+        buf.quad(back_mat, P(x0, z0, depth), P(x1, z0, depth), P(x1, z1, depth), P(x0, z1, depth), uv, back_col)
+        r = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        buf.quad("plaster", P(x0, z0, 0), P(x0, z0, depth), P(x0, z1, depth), P(x0, z1, 0), r, reveal_col)   # left
+        buf.quad("plaster", P(x1, z0, depth), P(x1, z0, 0), P(x1, z1, 0), P(x1, z1, depth), r, reveal_col)   # right
+        buf.quad("plaster", P(x0, z1, 0), P(x0, z1, depth), P(x1, z1, depth), P(x1, z1, 0), r, reveal_col)   # top
+        buf.quad("plaster", P(x1, z0, 0), P(x1, z0, depth), P(x0, z0, depth), P(x0, z0, 0), r, reveal_col)   # bottom
+
+    def _wall_with_holes(self, buf, a, c, u, nrm, z0, z1, base, holes, wall, band, grime, u0, L):
+        """Wall rectangle minus rectangular holes (x0, x1, hz0, hz1), as vertical strips."""
+        xs = sorted(set([0.0, L] + [h[0] for h in holes] + [h[1] for h in holes]))
+        for k in range(len(xs) - 1):
+            xa, xb = xs[k], xs[k + 1]
+            if xb - xa < 1e-4:
+                continue
+            pa, pb = a + u * xa, a + u * xb
+            inside = [h for h in holes if h[0] <= xa + 1e-6 and h[1] >= xb - 1e-6]
+            spans = [(z0, z1)]
+            for h in inside:
+                new = []
+                for s0, s1 in spans:
+                    if h[3] <= s0 or h[2] >= s1:
+                        new.append((s0, s1))
+                        continue
+                    if h[2] > s0:
+                        new.append((s0, h[2]))
+                    if h[3] < s1:
+                        new.append((h[3], s1))
+                spans = new
+            for s0, s1 in spans:
+                self._plain(buf, pa, pb, nrm, s0, s1, base, wall, band, grime, u0 + xa)
+
+    def _windows(self, buf, a, c, u, nrm, zb, fz, h, base, nb, style, wall, band, trim, grime, u0, L, floor_idx):
+        bay = L / nb
+        ww = min(1.35, bay * 0.6)
+        wh = min(1.4, h - 1.2)
+        sill = fz + 0.95
+        holes = []
+        for k in range(nb):
+            cx = (k + 0.5) * bay
+            holes.append((cx - ww / 2, cx + ww / 2, sill, sill + wh))
+        self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
+        mat = "louvre" if style.startswith("louvre") else "glass"
+        for x0, x1, h0, h1 in holes:
+            back_uv = [[0, 0], [1, 0], [1, (h1 - h0) / 0.12 / 8], [0, (h1 - h0) / 0.12 / 8]] if mat == "louvre" else None
+            self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.14, mat, self.win_tint[mat], trim, back_uv=back_uv)
+            # sill: top and front faces only
+            self._sill(buf, a, u, nrm, x0 - 0.08, x1 + 0.08, h0, trim)
+            if style.endswith("_bars"):
+                if self.hero:
+                    self._bars(buf, a, u, nrm, x0, x1, h0, h1)
+                else:
+                    self._bars_card(buf, a, u, nrm, x0, x1, h0, h1)
+
+    def _sill(self, buf, a, u, nrm, x0, x1, z, col):
+        out, t = 0.07, 0.07
+        p0, p1 = a + u * x0, a + u * x1
+        q0, q1 = p0 + nrm * out, p1 + nrm * out
+        L = x1 - x0
+        buf.quad("plaster", (*p0, z), (*q0, z), (*q1, z), (*p1, z), [[0, 0], [0, 0.1], [L / 3, 0.1], [L / 3, 0]], col)
+        buf.quad("plaster", (*q0, z - t), (*q1, z - t), (*q1, z), (*q0, z), [[0, 0], [L / 3, 0], [L / 3, 0.03], [0, 0.03]],
+                 _shade(col, 0.9))
+
+    def _bars_card(self, buf, a, u, nrm, x0, x1, h0, h1):
+        """Burglar-proof bars as one alpha-masked card in front of the glass (cheap for crowds of windows)."""
+        d = -0.05
+        p0, p1 = a + u * x0 - nrm * d, a + u * x1 - nrm * d
+        nv = max(3, round((x1 - x0) / 0.22))
+        buf.quad("bars", (*p0, h0), (*p1, h0), (*p1, h1), (*p0, h1), [[0, 0], [nv / 6, 0], [nv / 6, 1], [0, 1]], WHITE)
+
+    def _bars(self, buf, a, u, nrm, x0, x1, h0, h1):
+        """Burglar-proof bars: a welded iron grid set just in front of the glass."""
+        d = -0.05
+        t = 0.025
+        nv = max(3, int((x1 - x0) / 0.22))
+        heading = math.atan2(u[1], u[0])
+        for k in range(1, nv):
+            x = x0 + (x1 - x0) * k / nv
+            p = a + u * x - nrm * d
+            box_oriented(buf, "iron", (p[0], p[1], h0), (t, t, h1 - h0), heading, IRON)
+        for z in (h0 + (h1 - h0) * 0.33, h0 + (h1 - h0) * 0.66):
+            p = a + u * ((x0 + x1) / 2) - nrm * d
+            box_oriented(buf, "iron", (p[0], p[1], z - t / 2), (x1 - x0, t, t), heading, IRON)
+
+    def _ledge(self, buf, a, c, u, nrm, z, hgt, out, col):
+        L = float(np.hypot(*(c - a)))
+        if L < 0.05:
+            return
+        mid = (a + c) / 2 + nrm * (out / 2)
+        heading = math.atan2(u[1], u[0])
+        box_oriented(buf, "plaster", (mid[0], mid[1], z), (L, out, hgt), heading, col, uvscale=3.0,
+                     faces=("all", "bottom"))
+
+    def _shops(self, buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u0, L, rng, bays=None):
+        nb = bays or max(1, int(round(L / 3.3)))
+        bay = L / nb
+        if bay < 1.8:
+            nb = max(1, int(L // 1.8))
+            bay = L / nb
+        oh = min(2.75, h - 0.55)
+        holes = [((k + 0.5) * bay - (bay - 0.5) / 2, (k + 0.5) * bay + (bay - 0.5) / 2, fz + 0.05, fz + oh)
+                 for k in range(nb)]
+        self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
+        shutter = rgb(s["shutter_color"])
+        for x0, x1, h0, h1 in holes:
+            if rng.random() < 0.45:
+                # open shop: dark inside, shutter rolled up in a box at the top
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, band)
+                p0 = a + u * x0
+                p1 = a + u * x1
+                strip_between(buf, "shutter", p0, p1, h1 - 0.35, h1, nrm, -0.12, shutter, uvscale=1.2)
+            else:
+                w = x1 - x0
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.12, "shutter", shutter, band,
+                              back_uv=[[0, 0], [w / 1.2, 0], [w / 1.2, (h1 - h0) / 1.2], [0, (h1 - h0) / 1.2]])
+        # sign board across the front above the openings
+        if s.get("sign_color") and L > 2.5:
+            sz = fz + oh + 0.08
+            top = min(fz + h - 0.05, sz + 0.62)
+            self._ledge(buf, a + u * 0.15, c - u * 0.15, u, nrm, sz, top - sz, 0.12, rgb(s["sign_color"]))
+        if s.get("awning", "none") != "none" and L > 2.0:
+            self._awning(buf, a, c, u, nrm, fz + h - 0.12, s)
+
+    def _garage(self, buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u0, L):
+        gw = min(L - 1.0, 3.2)
+        if gw < 2.0:
+            self._plain(buf, a, c, nrm, zb, fz + h, base, wall, band, grime, u0)
+            return
+        x0 = (L - gw) / 2
+        holes = [(x0, x0 + gw, fz + 0.02, fz + 2.6)]
+        self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
+        self._opening(buf, a, u, nrm, x0, x0 + gw, fz + 0.02, fz + 2.6, 0.1, "shutter", rgb(s["shutter_color"]), band)
+
+    def _awning(self, buf, a, c, u, nrm, z, s):
+        depth, drop = 1.45, 0.38
+        if s["awning"] == "zinc":
+            mat, col = "zinc_rust" if s.get("roof_color") == "rusty" else "zinc_galv", WHITE
+        else:
+            mat, col = "paint", rgb(s.get("awning_color") or "#c8302b")
+        a0, c0 = a + u * 0.05, c - u * 0.05
+        a1, c1 = a0 + nrm * depth, c0 + nrm * depth
+        L = float(np.hypot(*(c0 - a0)))
+        uv = [[0, 0], [L / 1.0, 0], [L / 1.0, depth / 1.0], [0, depth / 1.0]]
+        # corrugations run down the slope: u along the slope for the zinc texture
+        uvz = [[0, 0], [0, L / 1.2], [depth / 1.2, L / 1.2], [depth / 1.2, 0]]
+        # top, bottom
+        buf.quad(mat, (*a0, z), (*a1, z - drop), (*c1, z - drop), (*c0, z),
+                 [uvz[0], uvz[3], uvz[2], uvz[1]] if mat.startswith("zinc") else uv, col)
+        buf.quad(mat, (*c0, z - 0.03), (*c1, z - drop - 0.03), (*a1, z - drop - 0.03), (*a0, z - 0.03),
+                 uv, _shade(col, 0.6))
+        # front lip
+        buf.quad(mat, (*a1, z - drop - 0.03), (*c1, z - drop - 0.03), (*c1, z - drop), (*a1, z - drop),
+                 [[0, 0], [L, 0], [L, 0.05], [0, 0.05]], col)
+        # slim posts every 3 bays for long awnings
+        heading = math.atan2(u[1], u[0])
+        if L > 6:
+            n = int(L // 6) + 1
+            for k in range(n + 1):
+                p = a0 + u * (L * k / n) + nrm * (depth - 0.1)
+                box_oriented(buf, "iron", (p[0], p[1], z - drop - 2.6), (0.06, 0.06, 2.6), heading, IRON)
+
+    def _balcony(self, buf, a, c, u, nrm, fz, L, trim, wall):
+        m = L * 0.15
+        a0, c0 = a + u * m, c - u * m
+        heading = math.atan2(u[1], u[0])
+        mid = (a0 + c0) / 2 + nrm * 0.55
+        LL = L - 2 * m
+        box_oriented(buf, "concrete", (mid[0], mid[1], fz - 0.15), (LL, 1.1, 0.15), heading, wall, faces=("all", "bottom"))
+        rail_mid = (a0 + c0) / 2 + nrm * 1.05
+        box_oriented(buf, "iron", (rail_mid[0], rail_mid[1], fz + 0.95), (LL, 0.05, 0.05), heading, IRON)
+        if self.hero:
+            n = max(2, int(LL / 0.18))
+            for k in range(n + 1):
+                p = a0 + u * (LL * k / n) + nrm * 1.05
+                box_oriented(buf, "iron", (p[0], p[1], fz), (0.025, 0.025, 0.95), heading, IRON)
+        else:
+            pa, pc = a0 + nrm * 1.05, c0 + nrm * 1.05
+            nv = max(3, round(LL / 0.18))
+            buf.quad("bars", (*pa, fz), (*pc, fz), (*pc, fz + 0.95), (*pa, fz + 0.95),
+                     [[0, 0], [nv / 6, 0], [nv / 6, 0.5], [0, 0.5]], WHITE)
+        for side in (a0, c0):
+            p = side + nrm * 0.55
+            box_oriented(buf, "iron", (p[0], p[1], fz + 0.95), (0.05, 1.0, 0.05), heading, IRON)
+
+    def _photo_wall(self, buf, a, c, nrm, z0, base, top, b, tex_name):
+        L = float(np.hypot(*(c - a)))
+        buf.add(tex_name, [(*a, z0), (*c, z0), (*c, top), (*a, top)],
+                [[0, -0.5 / (top - base)], [1, -0.5 / (top - base)], [1, 1], [0, 1]],
+                WHITE, [[0, 1, 2], [0, 2, 3]])
+
+    # ----------------------------------------------------------- roofs
+    def _flat_roof(self, buf, poly, ext, top, wall, trim, b, simple):
+        par = 0.0 if simple else 0.95
+        cap_polygon(buf, "concrete", poly, flat(top + 0.02), self.roof_tint, uvscale=4.0)
+        if simple:
+            return
+        inner = poly.buffer(-0.22, join_style="mitre")
+        inner = max([p for p in getattr(inner, "geoms", [inner]) if p.geom_type == "Polygon"],
+                    key=lambda p: p.area, default=None) if not inner.is_empty else None
+        n_e = len(ext)
+        # outer face of the parapet, continuing the wall
+        for i in range(n_e):
+            a, c = ext[i], ext[(i + 1) % n_e]
+            d = c - a
+            L = float(np.hypot(*d))
+            if L < 1e-3:
+                continue
+            nrm = np.array([d[1], -d[0]]) / L
+            self._wall_rect(buf, a, c, nrm, top, top + par, top - 10, wall, 0.0, 0.0)
+        if inner is None or inner.area < 1:
+            cap_polygon(buf, "plaster", poly, flat(top + par), trim)
+            return
+        ring = Polygon(poly.exterior, [inner.exterior.coords])
+        cap_polygon(buf, "plaster", ring, flat(top + par), trim, uvscale=2.0)
+        ie = np.asarray(inner.exterior.coords)[:-1]
+        if shapely.geometry.polygon.LinearRing(ie).is_ccw:
+            ie = ie[::-1]  # inner faces look inward: walk clockwise
+        for i in range(len(ie)):
+            a, c = ie[i], ie[(i + 1) % len(ie)]
+            d = c - a
+            L = float(np.hypot(*d))
+            if L < 1e-3:
+                continue
+            nrm = np.array([d[1], -d[0]]) / L
+            self._wall_rect(buf, a, c, nrm, top, top + par, top - 10, _shade(wall, 0.85), 0.0, 0.0)
+        # spots for water tanks
+        n_t = int(b["style"].get("water_tanks", 0))
+        rng = np.random.default_rng(b["style"].get("seed", 3) + 11)
+        spot_area = inner.buffer(-0.9)
+        for _ in range(n_t):
+            for _try in range(12):
+                if spot_area.is_empty:
+                    break
+                mnx, mny, mxx, mxy = spot_area.bounds
+                p = Point(rng.uniform(mnx, mxx), rng.uniform(mny, mxy))
+                if spot_area.contains(p):
+                    self.tank_spots.append({"file": "water_tank.glb", "x": round(p.x, 2), "y": round(p.y, 2),
+                                            "z": round(top + 0.02, 2), "heading": float(rng.uniform(0, 6.28)),
+                                            "scale": float(rng.uniform(0.9, 1.15))})
+                    spot_area = spot_area.difference(p.buffer(1.4))
+                    break
+
+    def _pitched(self, buf, poly, top, roof, zmat, ztint, wall, b):
+        mrr = poly.minimum_rotated_rectangle
+        if mrr.geom_type == "Polygon":
+            mrr = shapely.geometry.polygon.orient(mrr, 1.0)
+        if mrr.geom_type != "Polygon":
+            cap_polygon(buf, "concrete", poly, flat(top), WHITE)
+            return
+        cap_polygon(buf, "concrete", poly, flat(top - 0.01), rgb("#8f8a80"))  # ceiling seen from below
+        r = np.asarray(mrr.exterior.coords)[:-1]
+        e0 = r[1] - r[0]
+        e1 = r[2] - r[1]
+        if np.hypot(*e0) < np.hypot(*e1):
+            r = np.roll(r, -1, axis=0)
+            e0, e1 = r[1] - r[0], r[2] - r[1]
+        A, B = float(np.hypot(*e0)), float(np.hypot(*e1))
+        ua, ub = e0 / A, e1 / B
+        oh = 0.45 if roof != "shed_zinc" else 0.3
+        o = r[0] - ua * oh - ub * oh
+        A2, B2 = A + 2 * oh, B + 2 * oh
+        pitch = math.radians(24 if roof == "hipped_zinc" else 22 if roof == "gable_zinc" else 7)
+        eave = top - 0.05
+
+        def P(x, y, z):
+            q = o + ua * x + ub * y
+            return (q[0], q[1], z)
+
+        S = 1.2  # zinc texture metres per tile
+        T = 0.05  # sheet thickness shown at the eaves
+        if roof == "shed_zinc":
+            rise = B2 * math.tan(pitch)
+            slope_len = math.hypot(B2, rise)
+            buf.quad(zmat, P(0, 0, eave), P(A2, 0, eave), P(A2, B2, eave + rise), P(0, B2, eave + rise),
+                     [[0, 0], [0, A2 / S], [slope_len / S, A2 / S], [slope_len / S, 0]], ztint)
+            buf.quad(zmat, P(0, B2, eave + rise - T), P(A2, B2, eave + rise - T), P(A2, 0, eave - T), P(0, 0, eave - T),
+                     [[0, 0], [1, 0], [1, 1], [0, 1]], _shade(ztint, 0.55))
+            # fill the gap between wall top and the sloped sheet
+            for (x0, y0, z0a), (x1, y1, z1a) in (((0, 0, eave), (0, B2, eave + rise)),
+                                                ((A2, B2, eave + rise), (A2, 0, eave))):
+                pass
+            self._gable_fill(buf, poly, top, eave, rise, o, ua, ub, B2, wall, mode="shed")
+            return
+        h = (B2 / 2) * math.tan(pitch)
+        ridge_z = eave + h
+        slope_len = math.hypot(B2 / 2, h)
+        if roof == "gable_zinc":
+            r0, r1 = 0.0, A2
+        else:
+            inset = min(B2 / 2, A2 / 2 - 0.01)
+            r0, r1 = inset, A2 - inset
+        # long slopes
+        buf.quad(zmat, P(0, 0, eave), P(A2, 0, eave), P(r1, B2 / 2, ridge_z), P(r0, B2 / 2, ridge_z),
+                 [[0, 0], [0, A2 / S], [slope_len / S, r1 / S], [slope_len / S, r0 / S]], ztint)
+        buf.quad(zmat, P(A2, B2, eave), P(0, B2, eave), P(r0, B2 / 2, ridge_z), P(r1, B2 / 2, ridge_z),
+                 [[0, A2 / S], [0, 0], [slope_len / S, r0 / S], [slope_len / S, r1 / S]], ztint)
+        if roof == "hipped_zinc":
+            hip_len = math.hypot(r0, h)
+            buf.add(zmat, [P(0, B2, eave), P(0, 0, eave), P(r0, B2 / 2, ridge_z)],
+                    [[0, B2 / S], [0, 0], [hip_len / S, B2 / 2 / S]], ztint, [[0, 1, 2]])
+            buf.add(zmat, [P(A2, 0, eave), P(A2, B2, eave), P(r1, B2 / 2, ridge_z)],
+                    [[0, 0], [0, B2 / S], [hip_len / S, B2 / 2 / S]], ztint, [[0, 1, 2]])
+        else:
+            # gable ends in wall paint
+            for x in (0.0, A2):
+                xx = min(max(x, oh), A2 - oh)
+                pts = [P(xx, oh, top), P(xx, B2 - oh, top), P(xx, B2 / 2, ridge_z - 0.05)]
+                if x == 0.0:
+                    pts = pts[::-1]
+                buf.add("plaster", pts, [[0, 0], [1, 0], [0.5, 0.5]], wall, [[0, 1, 2]])
+            # barge boards
+        # underside (soffit) so the overhang is not see-through
+        under = _shade(ztint, 0.5)
+        buf.quad(zmat, P(0, B2, eave - T), P(A2, B2, eave - T), P(A2, 0, eave - T), P(0, 0, eave - T),
+                 [[0, 0], [1, 0], [1, 1], [0, 1]], under)
+        # fill walls up to the eave where the footprint is smaller than the rectangle
+        # ridge cap
+        if r1 - r0 > 0.1:
+            mid = o + ua * ((r0 + r1) / 2) + ub * (B2 / 2)
+            box_oriented(buf, zmat, (mid[0], mid[1], ridge_z - 0.06), (r1 - r0 + 0.1, 0.32, 0.1),
+                         math.atan2(ua[1], ua[0]), _shade(ztint, 0.8))
+
+    def _gable_fill(self, buf, poly, top, eave, rise, o, ua, ub, B2, wall, mode):
+        """For shed roofs: close the triangle between wall top and sheet on the two short sides."""
+        ext = np.asarray(poly.exterior.coords)[:-1]
+        for i in range(len(ext)):
+            a, c = ext[i], ext[(i + 1) % len(ext)]
+            ya = float(np.dot(a - o, ub))
+            yc = float(np.dot(c - o, ub))
+            za = eave + rise * ya / B2 - 0.04
+            zc = eave + rise * yc / B2 - 0.04
+            if max(za, zc) - top < 0.05:
+                continue
+            buf.add("plaster", [(*a, top), (*c, top), (*c, max(zc, top)), (*a, max(za, top))],
+                    [[0, 0], [1, 0], [1, 1], [0, 1]], wall, [[0, 1, 2], [0, 2, 3]])
+
+
+# ------------------------------------------------------------------ streets
+def chunk_of(x, y, frame, size):
+    return (int((x - frame[0]) // size), int((y - frame[1]) // size))
+
+
+def _poly_from(d):
+    return Polygon(d["exterior"], d.get("holes") or [])
+
+
+def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
+    zf = terr
+
+    def drape(off):
+        return lambda x, y: zf(x, y) + off
+
+    def each(key):
+        for d in layout[key]:
+            p = _poly_from(d)
+            if not p.is_valid:
+                p = p.buffer(0)
+            g = p.intersection(cbox)
+            for q in getattr(g, "geoms", [g]):
+                if q.geom_type == "Polygon" and q.area > 0.05:
+                    yield shapely.segmentize(q, 5.0)
+
+    # Surfaces are cut into 10 m cells so every piece follows the terrain closely: one big
+    # triangulated road would cut through bumps and let the ground show through it.
+    def cells(q, step=10.0):
+        minx, miny, maxx, maxy = q.bounds
+        xs = np.arange(np.floor(minx / step) * step, maxx, step)
+        ys = np.arange(np.floor(miny / step) * step, maxy, step)
+        X, Y = np.meshgrid(xs, ys)
+        boxes = shapely.box(X.ravel(), Y.ravel(), X.ravel() + step, Y.ravel() + step)
+        for g in shapely.intersection(boxes, q):
+            for piece in getattr(g, "geoms", [g]):
+                if piece.geom_type == "Polygon" and piece.area > 0.01:
+                    yield piece
+
+    def surface(key, mat, off, col, uvscale):
+        for q in each(key):
+            for piece in cells(q):
+                cap_polygon(buf, mat, piece, drape(off), col, uvscale=uvscale)
+
+    water = shapely.union_all([_poly_from(d) for d in layout["water"]]) if layout["water"] else Polygon()
+    paved = shapely.union_all([_poly_from(d).buffer(0) for k in ("roads", "walkways", "sidewalks")
+                               for d in layout[k]]) if any(layout[k] for k in ("roads", "walkways", "sidewalks")) else Polygon()
+    ground = cbox.difference(water).difference(paved)
+    for gpart in getattr(ground, "geoms", [ground]):
+        if gpart.geom_type != "Polygon" or gpart.area < 0.05:
+            continue
+        for piece in cells(gpart):
+            cap_polygon(buf, "ground", piece, drape(-0.02), WHITE, uvscale=6.0)
+    # dusty laterite and worn concrete, varying slowly across the ground
+    if buf.v["ground"]:
+        verts = np.concatenate(buf.v["ground"])
+        n = (np.sin(verts[:, 0] * 0.043 + 1.3) * np.cos(verts[:, 1] * 0.037 - 0.4)
+             + 0.5 * np.sin((verts[:, 0] + verts[:, 1]) * 0.11)) * 0.33 + 0.5
+        n = np.clip(n, 0, 1)[:, None]
+        c0, c1 = np.asarray(rgb("#b29c82")), np.asarray(rgb("#908779"))
+        cols = (c0 * (1 - n) + c1 * n).astype(np.float32)
+        sizes = [len(v) for v in buf.v["ground"]]
+        buf.c["ground"] = list(np.split(cols, np.cumsum(sizes)[:-1]))
+    for q in each("water"):
+        cap_polygon(buf, "water", q, flat(-0.45), WHITE, uvscale=20.0)
+    surface("roads", "asphalt", 0.02, WHITE, 6.0)
+    surface("walkways", "concrete", 0.06, rgb("#c9c2b4"), 3.0)
+    for q in each("sidewalks"):
+        for piece in cells(q):
+            cap_polygon(buf, "concrete", piece, drape(0.16), WHITE, uvscale=3.0)
+    for q in each("sidewalks"):
+        q = shapely.geometry.polygon.orient(q, 1.0)
+        # kerb faces: with ccw shells and cw holes the outside is always on the right
+        for ring in [q.exterior] + list(q.interiors):
+            c = np.asarray(ring.coords)
+            for i in range(len(c) - 1):
+                a, b = c[i], c[i + 1]
+                L = float(np.hypot(*(b - a)))
+                if L < 1e-3:
+                    continue
+                za, zb = float(zf(a[0:1], a[1:2])[0]), float(zf(b[0:1], b[1:2])[0])
+                buf.quad("concrete", (*a, za - 0.05), (*b, zb - 0.05), (*b, zb + 0.16), (*a, za + 0.16),
+                         [[0, 0], [L / 3, 0], [L / 3, 0.07], [0, 0.07]], rgb("#a8a397"))
+    # lane markings: dashed centre lines on bigger roads
+    for r in layout["road_lines"]:
+        if r["class"] not in ("primary", "secondary", "tertiary", "trunk"):
+            continue
+        line = LineString(r["coords"])
+        if not line.intersects(cbox):
+            continue
+        L = line.length
+        d = 1.5
+        while d < L - 3:
+            p, q = line.interpolate(d), line.interpolate(d + 3)
+            if cbox.contains(p):
+                v = np.array([q.x - p.x, q.y - p.y])
+                n = np.hypot(*v)
+                if n > 0:
+                    v /= n
+                    nrm = np.array([-v[1], v[0]]) * 0.07
+                    pa, pb = np.array([p.x, p.y]), np.array([q.x, q.y])
+                    za = float(zf(pa[0:1], pa[1:2])[0]) + 0.035
+                    zb = float(zf(pb[0:1], pb[1:2])[0]) + 0.035
+                    buf.quad("paint", (*(pa - nrm), za), (*(pb - nrm), zb), (*(pb + nrm), zb), (*(pa + nrm), za),
+                             [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#e9e4d6"))
+            d += 7.0
+
+
+def elevated_for_chunk(layout, cbox, terr, buf):
+    for e in layout["elevated"]:
+        c = np.asarray(e["coords"], dtype=np.float64)
+        z = np.asarray(e["z"], dtype=np.float64)
+        if len(c) < 2:
+            continue
+        # smooth ramps: blend over 45 m either side of a level change
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        zs = np.interp(s, s, z)
+        k = 8
+        if len(zs) > 3:
+            kern = np.ones(k) / k
+            zp = np.pad(zs, (k, k), mode="edge")
+            zs = np.convolve(zp, kern, mode="same")[k:-k]
+        zg = terr(c[:, 0], c[:, 1])
+        top = zg + np.maximum(zs, 0)
+        w = e["width"] / 2
+        for i in range(len(c) - 1):
+            a, b = c[i], c[i + 1]
+            mid = (a + b) / 2
+            if not cbox.contains(Point(mid)):
+                continue
+            if zs[i] < 0.3 and zs[i + 1] < 0.3:
+                continue
+            d = b - a
+            L = float(np.hypot(*d))
+            if L < 1e-3:
+                continue
+            u = d / L
+            n = np.array([-u[1], u[0]])
+            za, zb = top[i], top[i + 1]
+            mat = "asphalt" if e["kind"] == "road" else "concrete"
+            buf.quad(mat, (*(a - n * w), za), (*(b - n * w), zb), (*(b + n * w), zb), (*(a + n * w), za),
+                     [[0, s[i] / 6], [0, s[i + 1] / 6], [w * 2 / 6, s[i + 1] / 6], [w * 2 / 6, s[i] / 6]], WHITE)
+            # underside and sides
+            buf.quad("concrete", (*(a + n * w), za - 1.0), (*(b + n * w), zb - 1.0), (*(b - n * w), zb - 1.0),
+                     (*(a - n * w), za - 1.0), [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#8c877d"))
+            for sgn in (-1, 1):
+                p0, p1 = a + n * w * sgn, b + n * w * sgn
+                if sgn > 0:
+                    p0, p1 = p1, p0
+                    zz0, zz1 = zb, za
+                else:
+                    zz0, zz1 = za, zb
+                buf.quad("concrete", (*p0, zz0 - 1.0), (*p1, zz1 - 1.0), (*p1, zz1 + 0.9), (*p0, zz0 + 0.9),
+                         [[0, 0], [L / 3, 0], [L / 3, 0.6], [0, 0.6]], rgb("#c7c1b5"))
+            # barrier inner faces
+            for sgn in (-1, 1):
+                p0, p1 = a + n * (w - 0.25) * sgn, b + n * (w - 0.25) * sgn
+                if sgn < 0:
+                    p0, p1 = p1, p0
+                    zz0, zz1 = zb, za
+                else:
+                    zz0, zz1 = za, zb
+                buf.quad("concrete", (*p0, zz0), (*p1, zz1), (*p1, zz1 + 0.9), (*p0, zz0 + 0.9),
+                         [[0, 0], [L / 3, 0], [L / 3, 0.3], [0, 0.3]], rgb("#bdb7ab"))
+                q0, q1 = a + n * w * sgn, b + n * w * sgn
+                r0, r1 = a + n * (w - 0.25) * sgn, b + n * (w - 0.25) * sgn
+                if sgn > 0:
+                    q0, q1, r0, r1 = r0, r1, q0, q1
+                buf.quad("concrete", (*q0, za + 0.9), (*q1, zb + 0.9), (*r1, zb + 0.9), (*r0, za + 0.9),
+                         [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#d2ccc0"))
+        # pillars every 24 m under the deck
+        L = s[-1]
+        d = 12.0
+        while d < L:
+            i = int(np.searchsorted(s, d) - 1)
+            i = max(0, min(i, len(c) - 2))
+            t = (d - s[i]) / max(s[i + 1] - s[i], 1e-6)
+            p = c[i] + (c[i + 1] - c[i]) * t
+            zz = top[i] + (top[i + 1] - top[i]) * t
+            g = float(terr(p[0:1], p[1:2])[0])
+            if zz - g > 3.5 and cbox.contains(Point(p)):
+                u = c[i + 1] - c[i]
+                hd = math.atan2(u[1], u[0])
+                box_oriented(buf, "concrete", (p[0], p[1], g - 0.3), (1.4, min(e["width"] * 0.6, 6), zz - 1.0 - g + 0.3),
+                             hd, rgb("#bfb9ad"))
+            d += 24.0
+
+
+# ------------------------------------------------------------------ driver
+def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None, log=print) -> dict:
+    """Write one .npz per chunk and LOD, plus a props list. Returns the manifest."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    terr = TerrainField(layout)
+    frame = layout["frame"]
+    size = layout["chunk_size"]
+    nx = int(math.ceil((frame[2] - frame[0]) / size))
+    ny = int(math.ceil((frame[3] - frame[1]) / size))
+    fps = [Polygon(b["footprint"]) for b in layout["buildings"]]
+    tree = shapely.STRtree(fps)
+    makers = [BuildingMaker(layout, tree, fps, detail=0), BuildingMaker(layout, tree, fps, detail=1)]
+    by_chunk = defaultdict(list)
+    for i, b in enumerate(layout["buildings"]):
+        c = fps[i].centroid
+        by_chunk[chunk_of(c.x, c.y, frame, size)].append(i)
+    props_by_chunk = defaultdict(list)
+    for kind, items in layout["props"].items():
+        for p in items:
+            props_by_chunk[chunk_of(p["x"], p["y"], frame, size)].append({**p, "kind": kind})
+    manifest = {"slug": layout["slug"], "chunk_size": size, "frame": frame, "chunks": []}
+    photo_textures = photo_textures or {}
+    for cx in range(nx):
+        for cy in range(ny):
+            x0, y0 = frame[0] + cx * size, frame[1] + cy * size
+            cbox = box(x0, y0, min(x0 + size, frame[2]), min(y0 + size, frame[3]))
+            entry = {"id": f"c{cx}_{cy}", "bounds": list(cbox.bounds), "files": {}}
+            for lod, maker in enumerate(makers):
+                buf = Buf()
+                maker.tank_spots = []
+                for i in by_chunk.get((cx, cy), []):
+                    b = layout["buildings"][i]
+                    tex = photo_textures.get(b["id"]) if lod == 0 else None
+                    maker.make(b, i, buf, photo_tex=tex)
+                streets_for_chunk(layout, cbox, terr, buf)
+                elevated_for_chunk(layout, cbox, terr, buf)
+                arr = buf.arrays()
+                path = out_dir / f"{entry['id']}_lod{lod}.npz"
+                flat_arr = {}
+                for m, d in arr.items():
+                    for k, v in d.items():
+                        flat_arr[f"{m}|{k}"] = v
+                np.savez_compressed(path, **flat_arr)
+                entry["files"][f"lod{lod}"] = path.name
+                entry[f"tris_lod{lod}"] = buf.tri_count()
+                if lod == 0:
+                    tanks = list(maker.tank_spots)
+            props = props_by_chunk.get((cx, cy), []) + [{**t, "kind": "water_tank"} for t in tanks]
+            entry["props"] = props
+            entry["buildings"] = len(by_chunk.get((cx, cy), []))
+            manifest["chunks"].append(entry)
+            log(f"  chunk {entry['id']}: {entry['buildings']} buildings, "
+                f"{entry['tris_lod0']:,} tris (lod1 {entry['tris_lod1']:,}), {len(props)} props")
+    return manifest
