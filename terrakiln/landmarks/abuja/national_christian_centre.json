@@ -1,0 +1,31 @@
+{
+  "name": "National Christian Centre, Abuja",
+  "city": "Abuja",
+  "match": {
+    "names": [
+      "national (christian|ecumenical) cent(re|er)"
+    ],
+    "min_area": 2000
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 1,
+    "floor_height": 14.0,
+    "ground_floor": "plain",
+    "window_style": "none",
+    "wall_color": "#e8e4dc",
+    "trim_color": "#7a7f86",
+    "roof": "gable_zinc",
+    "roof_color": "#4f6f8f",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "church",
+    "tower": "front",
+    "tower_height": 30,
+    "spire_height": 20,
+    "pinnacles": true,
+    "accent": "#4f6f8f"
+  },
+  "notes": "Ecumenical centre facing the National Mosque, with a tall front tower and spire."
+}

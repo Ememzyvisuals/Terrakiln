@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "terrakiln"
-version = "0.5.0"
+version = "0.6.0"
 description = "Build real places as game-ready 3D levels from open map data, street photos and Blender."
 readme = "README.md"
 license = "MIT"

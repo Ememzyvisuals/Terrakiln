@@ -37,6 +37,11 @@ def main(argv=None):
     r.add_argument("building_id")
     r.add_argument("recipe_json", help="recipe as JSON text or a path to a .json file")
     r.add_argument("--photo")
+    lm = sub.add_parser("landmark", help="list landmark templates or add one with photos")
+    lm.add_argument("action", choices=["list", "add"])
+    lm.add_argument("slug", nargs="?")
+    lm.add_argument("template_json", nargs="?", help="template as JSON text or a path to a .json file")
+    lm.add_argument("--photos", nargs="*", default=[])
     sub.add_parser("serve", help="run the MCP server on stdio")
     a = ap.parse_args(argv)
 
@@ -61,6 +66,17 @@ def main(argv=None):
         from .recipes import save_recipe
         txt = Path(a.recipe_json).read_text() if a.recipe_json.endswith(".json") else a.recipe_json
         print(json.dumps(save_recipe(area_dir(a.slug), a.building_id, json.loads(txt), photo=a.photo), indent=1))
+    elif a.cmd == "landmark":
+        from pathlib import Path
+        from .fetch import area_dir
+        from .landmarks import list_templates, save_landmark
+        if a.action == "list":
+            print(json.dumps(list_templates(area_dir(a.slug) if a.slug else None), indent=1))
+        else:
+            if not (a.slug and a.template_json):
+                ap.error("landmark add needs an area slug and a template")
+            txt = Path(a.template_json).read_text() if a.template_json.endswith(".json") else a.template_json
+            print(json.dumps(save_landmark(area_dir(a.slug), json.loads(txt), photos=a.photos), indent=1))
     return 0
 
 

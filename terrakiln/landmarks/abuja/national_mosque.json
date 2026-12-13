@@ -1,0 +1,31 @@
+{
+  "name": "Abuja National Mosque",
+  "city": "Abuja",
+  "match": {
+    "names": [
+      "national mosque"
+    ],
+    "min_area": 2000
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 2,
+    "floor_height": 6.0,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#efe9dc",
+    "trim_color": "#8a7444",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "mosque",
+    "domes": 5,
+    "dome_size": 0.55,
+    "dome_shape": "round",
+    "minarets": 4,
+    "minaret_height": 60,
+    "accent": "#d2a73c"
+  },
+  "notes": "Large mosque in the Central Area with a golden main dome and four tall minarets."
+}

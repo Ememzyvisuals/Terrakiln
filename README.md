@@ -97,6 +97,9 @@ Tools:
 | `find_buildings` | real buildings near a point or along a street, to match a photo |
 | `recipe_fields` | what a facade recipe can say |
 | `apply_photo` | save a recipe (and optional photo) for one building |
+| `landmark_fields` | what a landmark template can say, and the shape kits |
+| `landmark_templates` | the landmark templates an area would use |
+| `save_landmark` | save a landmark template, with people's photos of the place |
 
 A typical session: "Build Balogun Market. Here are 6 photos of buildings on Martins Street, make those match." The agent fetches the area, finds each photographed building, writes a recipe for each, builds, looks at the previews, and then opens `district.blend` to fix anything that looks wrong.
 
@@ -122,20 +125,36 @@ Every field is optional; the style pack fills the rest. Add `photo_facade.corner
 
 ### Landmarks
 
-Some places are known by one building: the National Theatre in Iganmu, the Senate building at the University of Lagos, a bank tower on the Marina, the airport terminal. The street rules can't make those shapes, so each one gets a landmark template, a small JSON file in `terrakiln/landmarks/<city>/` (or in an area's own `landmarks/` folder):
+Some places are known by one building: the National Theatre in Iganmu, the Central Mosque on Lagos Island, a bank tower on the Marina, the airport terminal. The street rules can't make those shapes, so each one gets a landmark template, a small JSON file in `terrakiln/landmarks/<city>/` (or in an area's own `landmarks/` folder, which wins):
 
 ```json
 {
-  "name": "National Theatre, Iganmu",
-  "match": {"names": ["national (arts )?theatre"], "min_area": 2000},
-  "mode": "model",
-  "model": "national_theatre.glb",
-  "fit": "footprint",
-  "notes": "Round building shaped like a military cap..."
+  "name": "Lagos Central Mosque",
+  "city": "Lagos",
+  "match": {"names": ["lagos central mosque"], "min_area": 800},
+  "mode": "shape",
+  "recipe": {"floors": 2, "floor_height": 5.0, "wall_color": "#f1efe8", "roof": "flat_parapet"},
+  "shape": {"kit": "mosque", "domes": 1, "dome_size": 0.5, "minarets": 4, "minaret_height": 38, "accent": "#c9a74c"},
+  "photos": ["photo_1.jpg", "photo_2.jpg"]
 }
 ```
 
-The builder finds the building by its Overture name (or exact building id), skips the generated block there and places the model on the real footprint, turned to its long side. `mode: "recipe"` keeps the generated building and forces a facade recipe instead, for landmarks that are ordinary blocks with known colours and floors. The model is a downloaded or hand-built mesh refined in Blender like any prop: one mesh, real size in metres, front facing +X, origin at the bottom centre. A template waits with `"status": "needs model"` until its GLB is next to it. Lagos ships with templates for the National Theatre, the UNILAG Senate building, Union Bank on the Marina and the Murtala Muhammed airport terminal; anyone can add their city's landmarks the same way.
+The builder finds the building by its Overture name (or exact building id) and keeps its real footprint. In `shape` mode it builds the body from the recipe and adds a shape kit sized from that footprint:
+
+| Kit | Adds |
+|---|---|
+| `mosque` | main dome and side domes (round, onion or low) on drums, crescent finials, up to four minarets with balconies |
+| `church` | front bell tower with louvres, spire, cross and pinnacles |
+| `tower` | wider podium, plant room or stepped crown, mast |
+| `rotunda` | round body with a pleated cap and a ring of columns (the National Theatre) |
+| `terminal` | long curved roof canopy on columns |
+| `civic` | colonnade, entablature and pediment on the main front |
+
+**Photos shape the template.** Anyone can add their own pictures of a place: `terrakiln landmark add <area> template.json --photos a.jpg b.jpg`, or the agent calls `save_landmark` with the photo paths. The agent looks at the photos and sets the kit's numbers from them (how many domes, how tall the minarets, which crown); any colour the template leaves out is read from the photos (wall colour from the main colour, domes and roofs from the strongest one). Photos stay in the area's own folder and are never shipped with the tool.
+
+`mode: "recipe"` forces only a facade recipe. `mode: "model"` puts a refined GLB on the footprint instead (one mesh, real size in metres, front facing +X, origin at the bottom centre), for anyone who has a model of the building.
+
+Built-in templates: Lagos Central Mosque, Cathedral Church of Christ (Marina), Union Bank, First Bank and NECOM House on the Marina, the National Theatre, the UNILAG Senate building and the Murtala Muhammed airport terminal in Lagos; the National Mosque and the National Christian Centre in Abuja; Cocoa House in Ibadan. The numbers are first guesses from what each building is known for; photos make them right. `terrakiln landmark list` shows them all.
 
 ## How it works
 
@@ -149,13 +168,12 @@ Blender runs as a separate process and the rest of Terrakiln never imports it, s
 
 ### Style packs
 
-`terrakiln/stylepacks/lagos/pack.json` holds floor heights, colour lists, roof rules and prop rules (how many danfos per 100 m of road, stall spacing near shops, pole spacing, palms in parks). `props/` holds the refined GLB props and `textures/` the tiling textures. `tools/prepare_lagos_pack.py` rebuilds the props from their sources: it joins parts, turns each prop to face +X, scales it to real size, puts the origin at the bottom centre (or the back face at the wall for kit pieces), cuts the polygon count, repaints it and exports it. `tools/prepare_textures.py` turns scanned PBR sets into the pack's textures: corrugated sheets are turned to run down the roof slope and walls are made near neutral so each building's colour shows through. `tools/get_sources.sh` downloads both kinds of source.
+`terrakiln/stylepacks/lagos/pack.json` holds floor heights, colour lists, roof rules and prop rules (how many danfos per 100 m of road, pole spacing, palms in parks). Street trade follows rules by street type, taken from Lagos street photos: most selling happens in the shop fronts, with goods tables, crates and baskets set out against the wall of some shops; kerbside stalls come in small clusters at junctions, market entrances and bus stops, with gaps between them, and each cluster mixes umbrella stalls, bare tables and traders with goods on the ground; main roads get fewer, smaller clusters and residential streets none; a stall is only placed where a walking line is still left behind it. The numbers sit under `props.trade` in `pack.json`, so another city can tune them. `props/` holds the refined GLB props and `textures/` the tiling textures. `tools/prepare_lagos_pack.py` rebuilds the props from their sources: it joins parts, turns each prop to face +X, scales it to real size, puts the origin at the bottom centre (or the back face at the wall for kit pieces), cuts the polygon count, repaints it and exports it. `tools/prepare_textures.py` turns scanned PBR sets into the pack's textures: corrugated sheets are turned to run down the roof slope and walls are made near neutral so each building's colour shows through. `tools/get_sources.sh` downloads both kinds of source.
 
 ## Status
 
-Version 0.5. Works end to end on Balogun Market, Lagos Island. New in 0.5: buses, okadas parked in lines, more car models, scanned shade trees, plantain, bushes and potted plants, market stalls laid out as umbrella, table, goods and chair, two-sided roadside billboards with lights, painted adverts on side walls, shop signs over shop bays, clean scanned plaster with dirt at the base and rain streaks from roof edges and sills, deeper window openings with concrete sills and surrounds, compound walls with iron gates, grass verges and patches, open concrete drains with cover slabs, potholes, litter in the gutters, and water with ripples and reflections. Next:
+Version 0.6. Works end to end on Balogun Market, Lagos Island. New in 0.6: landmark shape kits with photo-guided templates for places across Nigeria, and street trade placed by street type instead of a line of umbrellas. New in 0.5: buses, okadas parked in lines, more car models, scanned shade trees, plantain, bushes and potted plants, market stalls laid out as umbrella, table, goods and chair, two-sided roadside billboards with lights, painted adverts on side walls, shop signs over shop bays, clean scanned plaster with dirt at the base and rain streaks from roof edges and sills, deeper window openings with concrete sills and surrounds, compound walls with iron gates, grass verges and patches, open concrete drains with cover slabs, potholes, litter in the gutters, and water with ripples and reflections. Next:
 
-- photo-guided templates for Nigerian landmarks
 - road markings at junctions and bus stops
 - a three.js viewer that streams the chunks
 

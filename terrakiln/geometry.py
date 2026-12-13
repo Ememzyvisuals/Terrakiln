@@ -220,8 +220,14 @@ class BuildingMaker:
     def make(self, b, idx, buf: Buf, photo_tex=None):
         if (b.get("landmark") or {}).get("mode") == "model":
             return  # the landmark's own model stands here
+        self._make(b, idx, buf, photo_tex)
+        if (b.get("landmark") or {}).get("mode") == "shape":
+            from .landmark_shapes import add_features
+            add_features(buf, b, self.detail)
+
+    def _make(self, b, idx, buf: Buf, photo_tex=None):
         s = b["style"]
-        self.hero = bool(b.get("recipe"))
+        self.hero = bool(b.get("recipe") or b.get("landmark"))
         rng = np.random.default_rng(s.get("seed", 1))
         self.krng = np.random.default_rng(s.get("seed", 1) + 7919)  # kit draws keep the layout's own rng untouched
         self.win_tint = {"glass": rgb(GLASS_TINTS[int(rng.integers(len(GLASS_TINTS)))]),

@@ -1,0 +1,26 @@
+{
+  "name": "First Bank head office, Marina",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "^first bank"
+    ],
+    "min_area": 1500
+  },
+  "mode": "shape",
+  "recipe": {
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#c9c3b5",
+    "trim_color": "#24476b",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "tower",
+    "crown": "plant",
+    "mast_height": 6,
+    "podium_floors": 0
+  },
+  "notes": "Bank headquarters on the Marina; colours are a first guess, set them from photos."
+}

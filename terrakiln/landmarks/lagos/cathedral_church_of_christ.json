@@ -1,0 +1,32 @@
+{
+  "name": "Cathedral Church of Christ, Marina",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "cathedral church of christ"
+    ],
+    "min_area": 500
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 1,
+    "floor_height": 11.0,
+    "ground_floor": "plain",
+    "window_style": "none",
+    "wall_color": "#cdb79a",
+    "trim_color": "#6e5a45",
+    "roof": "gable_zinc",
+    "roof_color": "#6b6f73",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "church",
+    "tower": "front",
+    "tower_height": 12,
+    "spire_height": 12,
+    "pinnacles": true,
+    "accent": "#5f6469",
+    "trim": "#e2d6c2"
+  },
+  "notes": "Anglican cathedral on the Marina, Gothic revival with a front tower; check the tower and roof from photos."
+}

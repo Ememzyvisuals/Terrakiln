@@ -472,7 +472,7 @@ def render_views(views, cam, out: Path):
             if ob.get("tk_prop"):
                 pxy = Vector(ob.matrix_world.translation[:2])
                 near = (pxy - a2).length < 3.5
-                if not near and v["name"].startswith("recipe") and ab.length > 1:
+                if not near and v["name"].startswith(("recipe", "landmark")) and ab.length > 1:
                     t = max(0.0, min(0.8, (pxy - a2).dot(ab) / ab.length_squared))
                     near = (pxy - (a2 + ab * t)).length < 3.0
                 ob.hide_render = near

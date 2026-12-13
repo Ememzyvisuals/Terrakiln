@@ -1,10 +1,27 @@
 {
   "name": "Union Bank head office, Marina",
   "city": "Lagos",
-  "match": {"names": ["union bank"], "min_area": 400},
-  "mode": "model",
-  "model": "union_bank_marina.glb",
-  "fit": "footprint",
-  "status": "needs model",
-  "notes": "Office tower on the Marina waterfront of Lagos Island; check its shape and storeys from photos before modelling."
+  "match": {
+    "names": [
+      "union bank"
+    ],
+    "min_area": 400
+  },
+  "mode": "shape",
+  "recipe": {
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#3d4a55",
+    "trim_color": "#c9ccd0",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "tower",
+    "crown": "stepped",
+    "mast_height": 12,
+    "podium_floors": 3,
+    "trim": "#c9ccd0"
+  },
+  "notes": "Office tower on the Marina waterfront of Lagos Island, the tallest block in Balogun; glass and colours are a first guess, set them from photos."
 }

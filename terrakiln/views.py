@@ -134,4 +134,83 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         k += 1
         views.append({"name": f"recipe_{k}", "building": b["id"], "loc": [float(e[0]), float(e[1]), zg + 1.7],
                       "look_at": [float(mid[0]), float(mid[1]), zg + min(H * 0.45, 10.0)], "lens": 20})
+    # landmarks: the whole building from across its main street, high enough to see the roof kit
+    k = 0
+    import shapely
+
+    fps = [Polygon(np.asarray(bb["footprint"])) for bb in layout["buildings"]]
+    hts = [bb["style"].get("ground_height", 3.6) + (bb["floors"] - 1) * bb["style"].get("floor_height", 3.0)
+           for bb in layout["buildings"]]
+    ids = [bb["id"] for bb in layout["buildings"]]
+    btree = shapely.STRtree(fps)
+    for b in layout["buildings"]:
+        lm = b.get("landmark")
+        if not lm or k >= 4:
+            continue
+        ext = np.asarray(b["footprint"])
+        poly = Polygon(ext)
+        best, bi = 0.0, None
+        fr = b.get("fronts", [])
+        for i in range(len(ext)):
+            a, c = ext[i], ext[(i + 1) % len(ext)]
+            L = float(np.hypot(*(c - a))) * (2.0 if i < len(fr) and fr[i] else 1.0)
+            if L > best:
+                best, bi = L, i
+        if bi is None:
+            continue
+        a, c = ext[bi], ext[(bi + 1) % len(ext)]
+        L = float(np.hypot(*(c - a)))
+        d = (c - a) / L
+        nrm = np.array([d[1], -d[0]])
+        mid = (a + c) / 2
+        if poly.contains(Point(*(mid + nrm * 0.5))):
+            nrm = -nrm
+        H = b["style"].get("ground_height", 3.6) + (b["floors"] - 1) * b["style"].get("floor_height", 3.0)
+        sh = lm.get("shape") or {}
+        Hbody = H
+        if sh.get("kit") == "mosque":
+            H = max(H, float(sh.get("minaret_height", H + 14)))
+        elif sh.get("kit") == "tower":
+            H = H + float(sh.get("mast_height", 10.0)) * 0.6
+        elif sh.get("kit") == "church":
+            H = H + float(sh.get("tower_height", 12.0)) + float(sh.get("spire_height", 14.0))
+        size = max(math.sqrt(poly.area), H * (1.0 if H > 40 else 0.8))
+        ctr = np.asarray(poly.centroid.coords[0])
+        zg = zat(*ctr)
+        fx0, fy0, fx1, fy1 = layout["frame"]
+        # try camera spots all round; keep one that sees the building past its neighbours,
+        # favouring the main front and a three-quarter angle
+        best_e, best_s = None, -1e9
+        base_ang = math.atan2(nrm[1], nrm[0])
+        for dist in (min(max(size * 1.3, 30), 160), min(max(size * 1.8, 40), 200), min(max(size * 0.9, 24), 120)):
+            for j in range(24):
+                ang = base_ang + j * math.pi / 12
+                dvec = np.array([math.cos(ang), math.sin(ang)])
+                e = ctr + dvec * dist
+                if not (fx0 + 5 < e[0] < fx1 - 5 and fy0 + 5 < e[1] < fy1 - 5):
+                    continue
+                cz = max(6.0, min(H * 0.35, 45.0))
+                ept = Point(*e)
+                if any(hts[i] > cz - 1 and fps[i].buffer(2.0).contains(ept) for i in btree.query(ept.buffer(2.0))):
+                    continue
+                sight = LineString([e, ctr])
+                hidden = 0.0
+                for i in btree.query(sight):
+                    if ids[i] == b["id"] or not fps[i].intersects(sight):
+                        continue
+                    # how high a neighbour would have to be to hide the building's middle
+                    t = Point(*e).distance(fps[i]) / dist
+                    need = cz + (H * 0.5 - cz) * t
+                    if hts[i] > need:
+                        hidden += hts[i] - need
+                score = -hidden * 3 + math.cos(j * math.pi / 12 - 0.45) * 10 - abs(dist - size * 1.3) * 0.05
+                if score > best_s:
+                    best_s, best_e = score, e
+        if best_e is None:
+            continue
+        e = best_e
+        k += 1
+        views.append({"name": f"landmark_{k}", "building": b["id"], "landmark": lm.get("name"),
+                      "loc": [float(e[0]), float(e[1]), zg + max(6.0, min(H * 0.35, 45.0))],
+                      "look_at": [float(ctr[0]), float(ctr[1]), zg + (Hbody * 0.9 if sh.get("kit") == "church" else H * (0.55 if H > 40 else 0.5))], "lens": 24})
     return views

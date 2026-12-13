@@ -16,6 +16,12 @@ an area's own `landmarks/` folder (those win). Fields:
                    min_area     optional, ignore matches with a smaller footprint (m2)
     mode         "model"  put a refined 3D model on the footprint (the generated building is skipped)
                  "recipe" keep the generated building but force a facade recipe (floors, colours...)
+                 "shape"  force the recipe and add a shape kit (domes and minarets, tower and spire,
+                          crown and mast, folded cap, canopy, colonnade) sized from the real footprint;
+                          see landmark_shapes.py for the fields
+    shape        for mode "shape": the kit and its numbers
+    photos       optional photo files next to the template (people's own pictures of the place);
+                 colours the template leaves out are taken from them
     model        for mode "model": GLB file next to the template, front facing +X, origin at the
                  bottom centre, real size in metres
     fit          for mode "model": "none" keeps the model's own size, "footprint" scales it so its
@@ -60,6 +66,8 @@ def load_templates(area_folder: Path | None = None) -> list[dict]:
 def _ready(t: dict) -> bool:
     if t.get("mode") == "recipe":
         return bool(t.get("recipe"))
+    if t.get("mode") == "shape":
+        return bool((t.get("shape") or {}).get("kit"))
     if t.get("mode") == "model":
         return bool(t.get("model")) and (Path(t["_dir"]) / t["model"]).exists()
     return False
@@ -93,8 +101,16 @@ def apply(templates: list[dict], buildings: list[dict], props: dict, terrain_z, 
     for i, t in match(templates, buildings, log).items():
         b = buildings[i]
         b["landmark"] = {"name": t["name"], "mode": t["mode"]}
-        if t["mode"] == "recipe" and recipe_fn:
-            recipe_fn(b, t["recipe"])
+        if t["mode"] in ("recipe", "shape") and recipe_fn:
+            rec = dict(t.get("recipe") or {})
+            shape = dict(t.get("shape") or {})
+            photos = [Path(t["_dir"]) / p for p in t.get("photos", []) if (Path(t["_dir"]) / p).exists()]
+            if photos:
+                fill_from_photos(rec, shape, photos, log)
+            if rec:
+                recipe_fn(b, rec)
+            if t["mode"] == "shape":
+                b["landmark"]["shape"] = shape
             continue
         poly = Polygon(b["footprint"])
         mrr = poly.minimum_rotated_rectangle
@@ -110,3 +126,74 @@ def apply(templates: list[dict], buildings: list[dict], props: dict, terrain_z, 
         props.setdefault("landmark", []).append({
             "file": str(Path(t["_dir"]) / t["model"]), "x": round(c.x, 2), "y": round(c.y, 2), "z": round(z, 2),
             "heading": round(heading, 3), "scale": round(scale, 4)})
+
+
+def fill_from_photos(recipe: dict, shape: dict, photos: list, log=print):
+    """People's photos of a place set the colours a template leaves open: the most common colour
+    becomes the wall, the most saturated one the accent (domes, spires, caps)."""
+    from .landmark_shapes import palette_from_photos
+    pal = palette_from_photos(photos)
+    if not pal:
+        return
+    def sat(h):
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        mx, mn = max(r, g, b), min(r, g, b)
+        return (mx - mn) / (mx + 1e-6) * min(1.0, mx * 1.6)
+    recipe.setdefault("wall_color", pal[0])
+    if shape.get("kit"):
+        shape.setdefault("accent", max(pal[1:] or pal, key=sat))
+    log(f"    colours from {len(photos)} photo(s): {', '.join(pal[:3])}")
+
+
+def list_templates(area_folder: Path | None = None) -> list[dict]:
+    """Short list of the templates an area would use: name, city, mode, kit, ready or not."""
+    out = []
+    for t in load_templates(area_folder):
+        out.append({"name": t.get("name"), "city": t.get("city"), "mode": t.get("mode"),
+                    "kit": (t.get("shape") or {}).get("kit"), "ready": _ready(t),
+                    "match": t.get("match"), "notes": t.get("notes", "")})
+    return out
+
+
+def save_landmark(area_folder: Path, template: dict, photos: list | None = None) -> dict:
+    """Write a landmark template into an area's own landmarks/ folder (it wins over a built-in
+    one with the same name). Photos are copied next to it; colours the template leaves out are
+    then read from them at build time."""
+    import shutil
+    from .landmark_shapes import KITS, SHAPE_FIELDS
+    from .recipes import validate
+    t = dict(template)
+    if not t.get("name"):
+        raise ValueError("a landmark needs a name")
+    m = t.get("match") or {}
+    if not (m.get("names") or m.get("building_ids")):
+        raise ValueError("match needs names (regular expressions) or building_ids")
+    mode = t.setdefault("mode", "shape")
+    if mode not in ("shape", "recipe", "model"):
+        raise ValueError("mode is shape, recipe or model")
+    if t.get("recipe"):
+        validate(dict(t["recipe"]))
+    if mode == "shape":
+        sh = t.get("shape") or {}
+        if sh.get("kit") not in KITS:
+            raise ValueError(f"shape.kit is one of {sorted(KITS)}")
+        unknown = set(sh) - set(SHAPE_FIELDS)
+        if unknown:
+            raise ValueError(f"unknown shape fields {sorted(unknown)}; known {sorted(SHAPE_FIELDS)}")
+    for rx in m.get("names", []):
+        re.compile(rx)
+    slug = re.sub(r"[^a-z0-9]+", "_", t["name"].lower()).strip("_")[:60]
+    folder = Path(area_folder) / "landmarks" / slug
+    folder.mkdir(parents=True, exist_ok=True)
+    names = []
+    for i, p in enumerate(photos or []):
+        p = Path(p)
+        dst = folder / f"photo_{i + 1}{p.suffix.lower() or '.jpg'}"
+        shutil.copyfile(p, dst)
+        names.append(dst.name)
+    if names:
+        t["photos"] = sorted(set((t.get("photos") or []) + names))
+    t.pop("_dir", None)
+    path = folder / f"{slug}.json"
+    path.write_text(json.dumps(t, indent=2) + "\n")
+    return {"saved": str(path), "photos": names, "ready": _ready({**t, "_dir": str(folder)})}

@@ -1,0 +1,32 @@
+{
+  "name": "Lagos Central Mosque",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "lagos central mosque"
+    ],
+    "min_area": 800
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 2,
+    "floor_height": 5.0,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#f1efe8",
+    "trim_color": "#3f7d5a",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "mosque",
+    "domes": 1,
+    "dome_size": 0.5,
+    "dome_shape": "round",
+    "minarets": 4,
+    "minaret_height": 38,
+    "accent": "#c9a74c",
+    "trim": "#f4f1ea"
+  },
+  "notes": "Mosque on Nnamdi Azikiwe Street, Lagos Island, with a large central dome and four tall minarets; dome colour is a first guess, set it from photos."
+}

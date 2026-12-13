@@ -366,6 +366,8 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                              buildings=bld_union, landuse=landuse, water=water, frame=frame,
                              places=places, terrain=terrain, building_list=buildings)
     log(f"  props placed: {sum(len(v) for v in props.values())}")
+    if getattr(pack, "last_trade", None):
+        log(f"  street trade: {pack.last_trade}")
 
     # ---- landmarks: known buildings get their own model or a fixed recipe
     from .landmarks import load_templates, apply as apply_landmarks

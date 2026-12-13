@@ -1,0 +1,27 @@
+{
+  "name": "NECOM House",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "necom house",
+      "nitel (tower|building)"
+    ],
+    "min_area": 500
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 32,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#b7b1a5",
+    "trim_color": "#6a6458",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "tower",
+    "crown": "stepped",
+    "mast_height": 25
+  },
+  "notes": "Long the tallest tower in Lagos, on the Marina, with a telecom mast on top."
+}

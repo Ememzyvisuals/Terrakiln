@@ -1,0 +1,26 @@
+{
+  "name": "Cocoa House, Ibadan",
+  "city": "Ibadan",
+  "match": {
+    "names": [
+      "cocoa house"
+    ],
+    "min_area": 300
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 26,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#e9e5dc",
+    "trim_color": "#5a6168",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "tower",
+    "crown": "stepped",
+    "mast_height": 8
+  },
+  "notes": "The first skyscraper in tropical Africa, in central Ibadan."
+}

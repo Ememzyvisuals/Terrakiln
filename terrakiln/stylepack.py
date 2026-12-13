@@ -180,46 +180,167 @@ class StylePack:
                             heading += side * rng.uniform(0.5, 0.9)
                         add(kind, pick(spec), x, y, heading, r=rr)
 
-        # market stalls on the sidewalk edge where shops are dense: a parasol, a table under it
-        # with goods laid out, and a chair behind for the seller. Nothing stands on its own.
+        # ---- street trade, by street type (from Lagos street photos):
+        #  * most trade sits in the shop fronts: goods racks, crates and tables set out against the
+        #    wall under the shop's own awning, on some shops, not all
+        #  * kerbside stalls come in small clusters at junctions, market entrances and bus stops,
+        #    with gaps between clusters; a cluster mixes umbrella stalls, bare tables and traders
+        #    with goods on the ground, so umbrellas are occasional
+        #  * residential streets get no stalls; main roads get fewer, smaller clusters
+        #  * a clear walking line is always left behind the kerbside stalls
         st = P["stall"]
         goods = P["goods"]
+        tr = P.get("trade", {})
+        main_cls = set(tr.get("main_classes", ["primary", "secondary", "trunk"]))
+
+        # junctions: road ends shared by three or more road pieces
+        ends: dict = {}
+        for rl in car_lines:
+            if rl["class"] in ("motorway", "service"):
+                continue
+            for c in (rl["line"].coords[0], rl["line"].coords[-1]):
+                k = (round(c[0] / 3), round(c[1] / 3))
+                ends.setdefault(k, []).append(c)
+        hot = [Point(np.mean([c[0] for c in v]), np.mean([c[1] for c in v])) for v in ends.values() if len(v) >= 3]
+        n_junctions = len(hot)
+        words = tuple(tr.get("hotspot_words", ["market", "bus", "motor park", "garage", "terminal"]))
+        for pt, cat, name in places:
+            txt = f"{cat or ''} {name or ''}".lower()
+            if any(w in txt for w in words):
+                hot.append(pt.centroid if pt.geom_type != "Point" else pt)
+        hot_tree = shapely.STRtree(hot) if hot else None
+        hot_r = tr.get("hotspot_radius", 28.0)
+
+        def near_hot(pt):
+            return hot_tree is not None and len(hot_tree.query(pt.buffer(hot_r))) > 0
+
+        def street_kind(rl, pt):
+            if shop_density(pt) >= st["min_shops_nearby"]:
+                return "market"
+            if rl["class"] in main_cls:
+                return "main"
+            return "residential"
+
+        def stall_unit(x, y, h, nx, ny, side, face, kind):
+            """One trader's pitch: an umbrella stall, a bare table, or goods on the ground."""
+            tx, ty = x + nx * 0.6 * side, y + ny * 0.6 * side
+            r = rng.random()
+            mix = tr.get("mix", {"umbrella": 0.4, "table": 0.35, "ground": 0.25})
+            if r < mix["umbrella"]:
+                add("parasol", pick(P["parasol"]), x, y, face, r=1.3)
+                add("stall", pick(st), tx, ty, h, r=1.0, take=False)
+                n_goods, dz = int(rng.integers(2, 4)), st["table_height"]
+            elif r < mix["umbrella"] + mix["table"]:
+                add("stall", pick(st), tx, ty, h, r=1.0)
+                n_goods, dz = int(rng.integers(2, 4)), st["table_height"]
+            else:
+                taken.append(Point(tx, ty).buffer(0.9))
+                n_goods, dz = int(rng.integers(3, 6)), 0.0
+            for k in range(n_goods):
+                u = -0.7 + k * (1.4 / max(1, n_goods - 1)) + rng.uniform(-0.12, 0.12)
+                gx, gy = tx + math.cos(h) * u, ty + math.sin(h) * u
+                if dz == 0.0:
+                    gx, gy = gx + nx * side * rng.uniform(-0.25, 0.25), gy + ny * side * rng.uniform(-0.25, 0.25)
+                add("goods", pick(goods), gx, gy, rng.uniform(0, 6.28), dz=dz, take=False)
+            cx, cy = tx + nx * 0.85 * side, ty + ny * 0.85 * side
+            if rng.random() < st["chair_chance"] and not blocked.intersects(Point(cx, cy).buffer(0.3)):
+                add("chair", P["chair"]["file"], cx, cy, face + math.pi + rng.uniform(-0.4, 0.4), r=0.3, take=False)
+            if rng.random() < P["clutter"]["per_stall"]:
+                cx2, cy2 = x + math.cos(h) * 1.4, y + math.sin(h) * 1.4
+                if free(Point(cx2, cy2), 0.35) and sidewalks.contains(Point(cx2, cy2)):
+                    add("clutter", pick(P["clutter"]), cx2, cy2, rng.uniform(0, 6.28), r=0.35)
+
+        clusters = {"market": 0, "main": 0}
+        cl_cfg = tr.get("clusters", {"market": {"chance": 0.6, "size": [2, 5], "gap": 35},
+                                     "main": {"chance": 0.35, "size": [1, 3], "gap": 70}})
+        walk_clear = tr.get("walk_clear", 1.2)
+        step = tr.get("cluster_step", 8.0)
         for rl in car_lines:
             if rl["class"] in ("motorway", "service"):
                 continue
             line, w = rl["line"], rl["width"]
             for side in (-1, 1):
-                for p, h, nx, ny in along(line, st["spacing"], 0, jitter=0.4):
-                    if shop_density(p) < st["min_shops_nearby"] or rng.random() < 0.35:
+                last = -1e9
+                for p, h, nx, ny in along(line, step, 0, jitter=1.5):
+                    kind = street_kind(rl, p)
+                    cfg = cl_cfg.get(kind)
+                    if not cfg or not near_hot(p):
                         continue
-                    off = (w / 2 + 1.0) * side
-                    x, y = p.x + nx * off, p.y + ny * off
-                    pt = Point(x, y)
-                    # the table sits 0.6 m further from the road than the parasol pole
-                    tx, ty = x + nx * 0.6 * side, y + ny * 0.6 * side
-                    tpt = Point(tx, ty)
-                    if not sidewalks.buffer(0.2).contains(pt.buffer(0.4)) or not free(pt, 1.1):
+                    d0 = line.project(p)
+                    if d0 - last < cfg["gap"] or rng.random() > cfg["chance"]:
                         continue
-                    if not sidewalks.buffer(0.3).contains(tpt) or blocked.intersects(tpt.buffer(0.6)):
+                    n = int(rng.integers(cfg["size"][0], cfg["size"][1] + 1))
+                    placed = 0
+                    for i in range(n):
+                        d = d0 + i * rng.uniform(2.6, 3.4)
+                        if d > line.length - 1:
+                            break
+                        q = line.interpolate(d)
+                        off = (w / 2 + 1.0) * side
+                        x, y = q.x + nx * off, q.y + ny * off
+                        pt = Point(x, y)
+                        # the stall and a walking line behind it must both fit on the pavement
+                        bx = x + nx * side * (1.3 + walk_clear)
+                        by = y + ny * side * (1.3 + walk_clear)
+                        if not sidewalks.buffer(0.2).contains(pt.buffer(0.4)) or not free(pt, 1.1):
+                            continue
+                        # (the walking line may run on the pavement or the open ground in front of the houses)
+                        if not frame.contains(Point(bx, by)) or roads.contains(Point(bx, by)) or blocked.intersects(
+                                LineString([(x, y), (bx, by)]).buffer(0.5)):
+                            continue
+                        face = h - math.pi / 2 if side > 0 else h + math.pi / 2
+                        stall_unit(x, y, h, nx, ny, side, face, kind)
+                        placed += 1
+                    if placed:
+                        last = d0
+                        clusters[kind] += 1
+
+        # shop-front displays: goods set out against the wall of some shops, under their awning
+        n_shopfront = 0
+        sf = tr.get("shopfront", {"chance": 0.35, "bay": 4.0, "out": 0.9})
+        for b in building_list:
+            if (b.get("style") or {}).get("ground_floor") != "shops" or b.get("landmark"):
+                continue
+            ext = np.asarray(b["footprint"], dtype=float)
+            poly = Polygon(ext)
+            for i, f in enumerate(b.get("fronts") or []):
+                if not f:
+                    continue
+                p0, p1 = ext[i], ext[(i + 1) % len(ext)]
+                e = p1 - p0
+                L = float(np.hypot(*e))
+                if L < 3.0:
+                    continue
+                d = e / L
+                nrm = np.array([d[1], -d[0]])
+                mid = (p0 + p1) / 2
+                if poly.contains(Point(*(mid + nrm * 0.5))):
+                    nrm = -nrm
+                for k in range(int(L // sf["bay"])):
+                    if rng.random() > sf["chance"]:
                         continue
-                    face = h - math.pi / 2 if side > 0 else h + math.pi / 2
-                    add("parasol", pick(P["parasol"]), x, y, face, r=1.3)
-                    add("stall", pick(st), tx, ty, h, r=1.0, take=False)
-                    for k in range(int(rng.integers(2, 4))):
-                        u = -0.65 + k * 0.65 + rng.uniform(-0.12, 0.12)
-                        gx, gy = tx + math.cos(h) * u, ty + math.sin(h) * u
-                        add("goods", pick(goods), gx, gy, rng.uniform(0, 6.28), dz=st["table_height"], take=False)
-                    cx, cy = tx + nx * 0.85 * side, ty + ny * 0.85 * side
-                    if rng.random() < st["chair_chance"] and not blocked.intersects(Point(cx, cy).buffer(0.3)):
-                        add("chair", P["chair"]["file"], cx, cy, face + math.pi + rng.uniform(-0.4, 0.4), r=0.3)
-                    pp = P.get("plant_pot")
-                    px, py = tx + math.cos(h) * 1.5 + nx * 0.6 * side, ty + math.sin(h) * 1.5 + ny * 0.6 * side
-                    if pp and rng.random() < 0.25 and free(Point(px, py), 0.4) and sidewalks.contains(Point(px, py)):
-                        add("plant_pot", pick(pp), px, py, rng.uniform(0, 6.28), r=0.4)
-                    if rng.random() < P["clutter"]["per_stall"]:
-                        cx2, cy2 = x + math.cos(h) * 1.5, y + math.sin(h) * 1.5
-                        if free(Point(cx2, cy2), 0.35) and sidewalks.contains(Point(cx2, cy2)):
-                            add("clutter", pick(P["clutter"]), cx2, cy2, rng.uniform(0, 6.28), r=0.35)
+                    c = p0 + d * (sf["bay"] * (k + 0.5) + rng.uniform(-0.5, 0.5)) + nrm * sf["out"]
+                    pt = Point(*c)
+                    # the display stands just clear of the wall (blocked reaches 0.4 m out)
+                    # on the pavement or the shop's own apron, never on the road
+                    if not frame.contains(pt) or roads.buffer(0.6).intersects(pt.buffer(0.6)) or not free(pt, 0.6):
+                        continue
+                    h = math.atan2(d[1], d[0])
+                    n_shopfront += 1
+                    if rng.random() < 0.45:
+                        add("stall", pick(st), c[0], c[1], h, r=0.6)
+                        for g in range(int(rng.integers(2, 4))):
+                            u = -0.6 + g * 0.6
+                            add("goods", pick(goods), c[0] + d[0] * u, c[1] + d[1] * u, rng.uniform(0, 6.28),
+                                dz=st["table_height"], take=False)
+                    else:
+                        taken.append(pt.buffer(0.6))
+                        for g in range(int(rng.integers(3, 6))):
+                            u = rng.uniform(-0.9, 0.9)
+                            v = rng.uniform(-0.2, 0.3)
+                            add("goods", pick(goods), c[0] + d[0] * u + nrm[0] * v,
+                                c[1] + d[1] * u + nrm[1] * v, rng.uniform(0, 6.28), take=False)
+        self.last_trade = {"shopfront_displays": n_shopfront, "junctions": n_junctions, "hotspots": len(hot), "clusters": clusters}
 
         # big two-sided billboards beside the main roads, angled to face the traffic both ways,
         # where the board clears the buildings
@@ -237,7 +358,9 @@ class StylePack:
                         hd = h + side * bb.get("angle", 0.55)   # board faces mostly along the road
                         bx, by = -math.sin(hd) * bb["half_width"], math.cos(hd) * bb["half_width"]
                         board = LineString([(x - bx, y - by), (x + bx, y + by)])
-                        if roads.contains(Point(x, y)) or board.buffer(1.2).intersects(blocked):
+                        # the pole stands behind the pavement, never on it
+                        if roads.buffer(1.0).contains(Point(x, y)) or sidewalks.buffer(1.0).contains(Point(x, y)) \
+                                or board.buffer(1.2).intersects(blocked):
                             continue
                         if not free(Point(x, y), bb["radius"]):
                             continue

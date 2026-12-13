@@ -1,10 +1,28 @@
 {
   "name": "University of Lagos Senate Building",
   "city": "Lagos",
-  "match": {"names": ["senate (house|building)"], "min_area": 300},
-  "mode": "model",
-  "model": "unilag_senate.glb",
-  "fit": "footprint",
-  "status": "needs model",
-  "notes": "Tall slab block on the Akoka campus, a landmark of the university skyline; check footprint and storeys from photos before modelling."
+  "match": {
+    "names": [
+      "senate (house|building)"
+    ],
+    "min_area": 300
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 15,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#e7e2d6",
+    "trim_color": "#7b766c",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "tower",
+    "crown": "plant",
+    "mast_height": 0,
+    "podium_floors": 2,
+    "trim": "#d8d2c4"
+  },
+  "notes": "Tall slab block on the Akoka campus; floors and colours are a first guess, set them from photos."
 }
