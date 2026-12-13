@@ -153,11 +153,11 @@ Blender runs as a separate process and the rest of Terrakiln never imports it, s
 
 ## Status
 
-Version 0.3. Works end to end on Balogun Market, Lagos Island. New in 0.3: yellow kekes on the streets, palms with real frond crowns, panelled market umbrellas, display racks, baskets and cartons by the stalls, and aluminium window frames with curtains. Next:
+Version 0.4. Works end to end on Balogun Market, Lagos Island. New in 0.4: realistic textured vehicles (danfo minibus, keke, taxi and saloon cars in Lagos colours), coconut and date palms, twelve-panel market umbrellas, a painted roadside kiosk, weathered walls with stains, rain streaks and cracks from scanned plaster, scanned dry ground with gravel, sagging overhead power lines between poles, concrete embankments around ponds, and previews lit by a photographed sky. Next:
 
 - models for the Lagos landmark templates
-- a proper danfo (yellow minibus with black stripes)
-- more street furniture (gutters, signs, overhead wires)
+- shop signs and painted adverts on walls
+- gutters, drains, potholes and litter
 - road markings at junctions and bus stops
 - a three.js viewer that streams the chunks
 

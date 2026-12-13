@@ -314,7 +314,7 @@ def export_chunks(built, out: Path, jpeg_quality=80):
 
 
 # ---------------------------------------------------------------- render
-def setup_render(samples: int, res: tuple[int, int]):
+def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -343,8 +343,20 @@ def setup_render(samples: int, res: tuple[int, int]):
             sky.inputs[attr].default_value = val
     nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 0.35
+    sun_energy = 4.5
+    if sky_hdr and sky_hdr.exists():  # a photographed sky (Poly Haven HDRI) for real daylight and clouds
+        env = nt.nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(str(sky_hdr))
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        coord = nt.nodes.new("ShaderNodeTexCoord")
+        mapping.inputs["Rotation"].default_value[2] = math.radians(-55)
+        nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+        nt.links.new(mapping.outputs["Vector"], env.inputs["Vector"])
+        nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 0.9
+        sun_energy = 3.2
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 4.5
+    sun.data.energy = sun_energy
     sun.data.color = (1.0, 0.95, 0.88)
     sun.data.angle = math.radians(1.5)
     sun.rotation_euler = (math.radians(38), 0, math.radians(-35))
@@ -425,7 +437,7 @@ def main(argv=None):
     result = {"chunks": [], "previews": []}
     if not a.no_render:
         w, h = (int(x) for x in a.res.split("x"))
-        cam = setup_render(a.samples, (w, h))
+        cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr")
         ctx = add_context_ground(man)
         views = json.loads(Path(a.views).read_text()) if a.views else default_views(man)
         if a.only_views:

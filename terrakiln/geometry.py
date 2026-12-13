@@ -840,8 +840,35 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
         cols = (c0 * (1 - n) + c1 * n).astype(np.float32)
         sizes = [len(v) for v in buf.v["ground"]]
         buf.c["ground"] = list(np.split(cols, np.cumsum(sizes)[:-1]))
-    for q in each("water"):
-        cap_polygon(buf, "water", q, flat(-0.45), WHITE, uvscale=20.0)
+    # water sits a little below the lowest ground on its shore, and a concrete embankment closes
+    # the gap between the cut ground and the water, so no dark slit shows around ponds and lagoons
+    for d in layout["water"]:
+        wp = _poly_from(d)
+        if not wp.is_valid:
+            wp = wp.buffer(0)
+        if not wp.intersects(cbox):
+            continue
+        shore = np.asarray(shapely.segmentize(wp.exterior, 3.0).coords)
+        zl = float(np.min(zf(shore[:, 0], shore[:, 1]))) - 0.6
+        g = wp.intersection(cbox)
+        for q in getattr(g, "geoms", [g]):
+            if q.geom_type == "Polygon" and q.area > 0.05:
+                cap_polygon(buf, "water", shapely.segmentize(q, 5.0), flat(zl), WHITE, uvscale=20.0)
+        for ring in [wp.exterior] + list(wp.interiors):
+            seg = shapely.segmentize(LineString(ring.coords), 4.0).intersection(cbox)
+            for ls in getattr(seg, "geoms", [seg]):
+                if ls.geom_type != "LineString":
+                    continue
+                c = np.asarray(ls.coords)
+                for i in range(len(c) - 1):
+                    a, b = c[i], c[i + 1]
+                    L = float(np.hypot(*(b - a)))
+                    if L < 1e-3:
+                        continue
+                    za, zb = float(zf(a[0:1], a[1:2])[0]), float(zf(b[0:1], b[1:2])[0])
+                    for p0, p1, z0, z1 in ((a, b, za, zb), (b, a, zb, za)):  # both faces: ring direction varies
+                        buf.quad("concrete", (*p0, zl - 0.4), (*p1, zl - 0.4), (*p1, z1 + 0.05), (*p0, z0 + 0.05),
+                                 [[0, 0], [L / 3, 0], [L / 3, 0.4], [0, 0.4]], rgb("#8d877b"))
     surface("roads", "asphalt", 0.02, WHITE, 6.0)
     surface("walkways", "concrete", 0.06, rgb("#c9c2b4"), 3.0)
     for q in each("sidewalks"):
@@ -883,6 +910,32 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     buf.quad("paint", (*(pa - nrm), za), (*(pb - nrm), zb), (*(pb + nrm), zb), (*(pa + nrm), za),
                              [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#e9e4d6"))
             d += 7.0
+
+
+def wires_for_chunk(layout, cbox, buf):
+    """Sagging overhead power lines between poles: three conductors on the cross arm and one
+    lower service cable, as thin four-sided tubes so they read from the street and export to GLB."""
+    for x0, y0, z0, x1, y1, z1, h in layout.get("wires", []):
+        if not cbox.contains(Point((x0 + x1) / 2, (y0 + y1) / 2)):
+            continue
+        n = np.array([np.cos(h), np.sin(h)])  # across the street (the cross arm's spread)
+        L = float(np.hypot(x1 - x0, y1 - y0))
+        for off, dz, r, sag in ((-0.45, 0.0, 0.012, 0.012), (0.0, 0.0, 0.012, 0.013), (0.45, 0.0, 0.012, 0.011),
+                                (0.1, -1.6, 0.018, 0.02)):
+            a = np.array([x0, y0]) + n * off
+            b = np.array([x1, y1]) + n * off
+            k = 10
+            ts = np.linspace(0, 1, k + 1)
+            pts = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t,
+                    z0 + dz + (z1 - z0) * t - 4 * sag * L * t * (1 - t)) for t in ts]
+            for p, q in zip(pts[:-1], pts[1:]):
+                for (ux, uy, uz), (vx, vy, vz) in (((0, 0, r), (0, 0, -r)), ((n[0] * r, n[1] * r, 0), (-n[0] * r, -n[1] * r, 0))):
+                    buf.quad("iron", (p[0] + vx, p[1] + vy, p[2] + vz), (q[0] + vx, q[1] + vy, q[2] + vz),
+                             (q[0] + ux, q[1] + uy, q[2] + uz), (p[0] + ux, p[1] + uy, p[2] + uz),
+                             [[0, 0], [1, 0], [1, 1], [0, 1]], WHITE)
+                    buf.quad("iron", (p[0] + ux, p[1] + uy, p[2] + uz), (q[0] + ux, q[1] + uy, q[2] + uz),
+                             (q[0] + vx, q[1] + vy, q[2] + vz), (p[0] + vx, p[1] + vy, p[2] + vz),
+                             [[0, 0], [1, 0], [1, 1], [0, 1]], WHITE)
 
 
 def elevated_for_chunk(layout, cbox, terr, buf):
@@ -1002,6 +1055,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                     maker.make(b, i, buf, photo_tex=tex)
                 streets_for_chunk(layout, cbox, terr, buf)
                 elevated_for_chunk(layout, cbox, terr, buf)
+                wires_for_chunk(layout, cbox, buf)
                 arr = buf.arrays()
                 path = out_dir / f"{entry['id']}_lod{lod}.npz"
                 flat_arr = {}

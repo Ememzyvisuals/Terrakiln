@@ -26,6 +26,7 @@ import bpy
 from mathutils import Vector, Matrix
 
 KENNEY = "opengameart-kenney-3d-art"
+RL = "github/realistic"
 QUAT = "opengameart-quaternius-3d-art"
 G = "GLB format"
 PHA = "polyhaven-models-architecture"
@@ -42,8 +43,6 @@ def rgb(hexstr: str):
     return tuple(_lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (1.0,)
 
 
-KP = f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb"
-PALMS = "opengameart-3d-art-14/exotic-palms-lowpoly-style/exoticpalmslowpolystyle"
 BODY = (94, 160, 242)  # the blue body colour in Quaternius CarTexture.png
 CAR_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/CarTexture.png"
 TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
@@ -56,33 +55,32 @@ TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
 # anchor: "back" puts the back face at x = 0 (wall pieces), else the centre
 # tint: recolour the base colour textures, keeping their dirt; tex_max: shrink textures
 PROPS = {
-    "danfo.glb": dict(
-        src=f"{QUAT}/lowpoly-public-transport/Public Transport_0/Public Transport/FBX/Bus.fbx",
-        rotz=0, size=("x", 4.9),
-        mats={"Top": ("#f2b705", .45, 0), "Bottom": ("#f2b705", .45, 0),
-              "Details": ("#151515", .5, 0), "Windows": ("#1d262b", .15, .2),
-              "Bumper": ("#2a2a2a", .6, .3), "Lights": ("#f1efe4", .3, 0),
-              "Material": ("#1a1a1a", .8, 0)},
-        stripes=True),
-    "taxi.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/Taxi.fbx",
-        rotz=90, size=("long", 4.4), mats={"*": f"texture:{TAXI_TEX}"},
-        swap={(232, 223, 115): "#f0bd12"}),
-    "car_sedan.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/BasicCar.fbx",
-        rotz=90, size=("long", 4.5), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#b4b6ba"}),
-    "car_sedan_dark.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/BasicCar.fbx",
-        rotz=90, size=("long", 4.5), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#2b2d31"}),
-    "car_suv.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarHigh.fbx",
-        rotz=90, size=("long", 4.7), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#1e1f22"}),
-    "car_hatch.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarShort.fbx",
-        rotz=90, size=("long", 3.9), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#e6e6e2"}),
-    "car_hatch_red.glb": dict(
-        src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarShort.fbx",
-        rotz=90, size=("long", 3.9), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#8e1f1f"}),
+    # realistic textured vehicles (CC0 scan-style models), all refined below: recoloured to Lagos
+    # liveries, front turned to +X, sized to the real vehicle
+    "danfo.glb": dict(  # Ford Transit style minibus painted danfo yellow with the black bands
+        src=f"{RL}/van_minibus.glb", rotz=90, size=("long", 5.3),
+        mats={"Paint_silver": ("#e9a90a", .45, .1)}, stripes=True),
+    "taxi.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), repaint=(220, "#f2b90f"), tex_max=1024),
+    "car_sedan.glb": dict(src=f"{RL}/champagne-luxury-sedan.glb", rotz=90, size=("long", 4.8), tex_max=1024),
+    "car_sedan_dark.glb": dict(src=f"{RL}/black-sedan-car.glb", rotz=90, size=("long", 4.7), tex_max=1024),
+    "car_suv.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), repaint=(220, "#c4c7cb"), tex_max=1024),
+    "car_hatch.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), tex_max=1024),
+    "car_hatch_red.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), repaint=(220, "#7e1a1f"), tex_max=1024),
+    # market umbrellas: twelve-panel umbrella on a wooden pole, repainted in the colours seen in Lagos markets
+    "parasol_a.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
+                          mats={"resort_teal": ("#b81d26", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
+    "parasol_b.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
+                          mats={"resort_teal": ("#1f4fa8", .85, 0), "resort_ivory": ("#f0c22c", .85, 0)}),
+    "parasol_c.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
+                          mats={"resort_teal": ("#2e7d3c", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
+    "parasol_d.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
+                          mats={"resort_teal": ("#f2c618", .85, 0), "resort_ivory": ("#1d1d1f", .85, 0)}),
+    # coconut and date palms with full frond crowns and hanging nuts
+    "palm_a.glb": dict(src=f"{RL}/coconut-palm-tree.glb", size=("z", 12.0), double_sided=True, tex_max=1024),
+    "palm_b.glb": dict(src=f"{RL}/tropical-coconut-palm.glb", rotz=40, size=("z", 10.5), double_sided=True, tex_max=1024),
+    "palm_c.glb": dict(src=f"{RL}/date-palm-tree.glb", size=("z", 7.5), double_sided=True, tex_max=1024),
+    # keke: detailed three-wheeler with chrome, seats and canopy, repainted keke yellow
+    "keke.glb": dict(src=f"{RL}/tuktuk_sendit.glb", rotz=-90, size=("long", 2.7), repaint=(185, "#f2bd14", 45), tex_max=1024),
     "stall_a.glb": dict(  # open wooden display rack, as traders set out goods
         src="polyhaven-models-furniture/wooden_display_shelves_01/1k/wooden_display_shelves_01_1k.gltf",
         rotz=0, size=("z", 1.6), decimate=0.6, tex_max=512),
@@ -92,32 +90,15 @@ PROPS = {
     "stall_c.glb": dict(  # bare market table
         src="polyhaven-models-furniture/painted_wooden_table/1k/painted_wooden_table_1k.gltf",
         rotz=0, size=("z", 0.8), decimate=0.5, tex_max=512),
-    # market umbrellas: the Kenney parasol refined into a wide panelled canopy on a thin pole,
-    # its table disc removed and the panels sewn in two alternating colours (or a rainbow)
-    "parasol_a.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#c8202a", "#f1efe8"]),
-    "parasol_b.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#1f4fa8", "#f2c230"]),
-    "parasol_c.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#2e7d3c", "#f1efe8"]),
-    "parasol_d.glb": dict(src=KP, rotz=0, size=("z", 2.6),
-                          umbrella=["#c8202a", "#f2c230", "#2e7d3c", "#1f4fa8", "#e8742a", "#7a2f8a"]),
     "electric_pole.glb": dict(  # pole with a cross arm and insulators, assembled from the kit
         src=f"{PHI}/modular_electricity_poles/1k/modular_electricity_poles_1k.gltf",
         keep=["pole_large", "connection_large_01"], moves={"connection_large_01": (3.0, 0.0, 1.46)},
         rotz=90, size=("z", 9.0), decimate=0.25, tex_max=512),
     "streetlight.glb": dict(
         src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/light-curved.glb",
-        rotz=90, size=("z", 8.0)),
-    # palms with real crowns of fronds and dead hanging leaves; trunks graded from orange to bark grey
-    "palm_a.glb": dict(src=f"{PALMS}/ExoticPalmDefalt.fbx", rotz=0, size=("z", 12.0), bark=True, drop=["GroundBase"],
-                       double_sided=True),
-    "palm_b.glb": dict(src=f"{PALMS}/ExoticPalmCurve.fbx", rotz=40, size=("z", 11.0), bark=True, drop=["GroundBase"],
-                       double_sided=True),
-    "palm_c.glb": dict(src=f"{PALMS}/ExoticPalmYoung.fbx", rotz=0, size=("z", 7.5), bark=True, drop=["GroundBase"],
-                       double_sided=True),
-    "keke.glb": dict(  # yellow tricycle taxi with the green side stripe
-        src="github/rickshaw-3d-web/auto_rickshaw.glb", rotz=90, size=("long", 2.65), tex_max=512),
-    "container_kiosk.glb": dict(
-        src=f"{KENNEY}/city-kit-industrial/kenney_city-kit-industrial_2.0/Models/{G}/shipping-container-a.glb",
-        rotz=90, size=("long", 6.06)),
+        rotz=90, size=("z", 8.0), mats={"*": ("#8d9196", .42, .85)}),  # galvanised steel, not toy white
+    "container_kiosk.glb": dict(  # painted roadside kiosk with a serving window and small tables
+        src=f"{RL}/street-food-kiosk.glb", rotz=90, size=("z", 2.7), tex_max=1024),
     "water_tank.glb": dict(
         src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
         rotz=0, size=("z", 1.6), mats={"*": ("#141414", .55, 0)}),
@@ -395,6 +376,34 @@ def tint_images(ob, hexstr: str):
         n.image = img
 
 
+
+def repaint(ob, src_hue: float, hexstr: str, width: float = 40.0):
+    """Respray the body: texels near src_hue (degrees) and clearly coloured take the new paint,
+    keeping their own shading and dirt; glass, tyres, chrome and trim stay as they are."""
+    import numpy as np
+    hx = hexstr.lstrip("#")
+    col = np.array([int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], np.float32)  # texels are sRGB
+    for n, im in _base_images(ob):
+        img = im.copy()
+        img.name = im.name + "_paint_" + hexstr.lstrip("#")
+        px = np.empty(len(img.pixels), np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(-1, 4)
+        r, g, b = px[:, 0], px[:, 1], px[:, 2]
+        mx, mn = px[:, :3].max(1), px[:, :3].min(1)
+        d = mx - mn + 1e-9
+        h = (np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60.0) % 360
+        sat = d / (mx + 1e-9)
+        dh = np.abs((h - src_hue + 180) % 360 - 180)
+        sel = (dh < width) & (sat > 0.18) & (mx > 0.03)
+        if not sel.any():
+            continue
+        k = mx[sel] / max(1e-4, float(np.percentile(mx[sel], 80)))
+        px[sel, :3] = np.clip(col[None, :] * k[:, None], 0, 1)
+        img.pixels.foreach_set(px.ravel())
+        img.pack()
+        n.image = img
+
 def grade_bark(ob):
     """Turn orange and red-brown texels (the source's cartoon trunks) into grey-brown bark."""
     import numpy as np
@@ -579,6 +588,8 @@ def main(argv=None):
         apply_materials(ob, r.get("mats"), src, r.get("swap"))
         if r.get("hue"):
             hue_shift(ob, r["hue"])
+        if r.get("repaint"):
+            repaint(ob, *r["repaint"])
         if r.get("stripes"):
             add_stripes(ob)
         if r.get("umbrella"):

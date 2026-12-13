@@ -400,6 +400,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                         "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
         "elevated": elevated,
         "props": props,
+        "wires": pole_wires(props.get("pole", [])),
     }
     if not terrain.flat:
         layout["terrain_grid"] = _terrain_grid(terrain, frame)
@@ -454,3 +455,26 @@ def _front_width(b) -> float:
         if f:
             best = max(best, float(np.hypot(*(ext[(i + 1) % len(ext)] - ext[i]))))
     return best
+
+
+def pole_wires(poles: list, reach: float = 48.0) -> list:
+    """Overhead lines: each electricity pole is wired to the next pole along its street.
+    A kerb pole faces the road (+X), so the street runs along its local Y axis."""
+    out = []
+    if len(poles) < 2:
+        return out
+    P = np.array([[p["x"], p["y"], p["z"], p["heading"], p.get("scale", 1.0)] for p in poles], np.float64)
+    for i, (x, y, z, h, s) in enumerate(P):
+        d = np.array([-np.sin(h), np.cos(h)])  # street direction at this pole
+        v = P[:, :2] - [x, y]
+        dist = np.hypot(v[:, 0], v[:, 1])
+        ahead = v @ d
+        ok = (dist > 8) & (dist < reach) & (ahead > 0.93 * dist)
+        if not ok.any():
+            continue
+        j = int(np.argmin(np.where(ok, dist, np.inf)))
+        out.append([round(float(x), 2), round(float(y), 2), round(float(z + 8.75 * s), 2),
+                    round(float(P[j, 0]), 2), round(float(P[j, 1]), 2), round(float(P[j, 2] + 8.75 * P[j, 4]), 2),
+                    round(float(h), 3)])
+    return out
+
