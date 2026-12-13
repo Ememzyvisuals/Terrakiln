@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, Polygon
 from shapely.strtree import STRtree
 
 
@@ -139,8 +139,23 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
     import shapely
 
     fps = [Polygon(np.asarray(bb["footprint"])) for bb in layout["buildings"]]
-    hts = [bb["style"].get("ground_height", 3.6) + (bb["floors"] - 1) * bb["style"].get("floor_height", 3.0)
-           for bb in layout["buildings"]]
+    def _full_h(bb):
+        # roofs, parapets, tanks and landmark kits stand above the storey count: count them so a
+        # camera never sits behind or inside something taller than it thinks
+        h = bb["style"].get("ground_height", 3.6) + (bb["floors"] - 1) * bb["style"].get("floor_height", 3.0) + 4.0
+        ks = (bb.get("landmark") or {}).get("shape") or {}
+        if ks.get("kit") == "mosque":
+            h = max(h, float(ks.get("minaret_height", h + 14)))
+        elif ks.get("kit") == "church":
+            h += float(ks.get("tower_height", 12.0)) + float(ks.get("spire_height", 14.0))
+        elif ks.get("kit") == "tower":
+            h += float(ks.get("mast_height", 10.0))
+        elif ks.get("kit"):
+            h += 6.0
+        return h
+    hts = [_full_h(bb) for bb in layout["buildings"]]
+    lm_fps = [fps_i for fps_i, bb in zip([Polygon(np.asarray(x["footprint"])) for x in layout["buildings"]],
+                                          layout["buildings"]) if bb.get("landmark")]
     ids = [bb["id"] for bb in layout["buildings"]]
     btree = shapely.STRtree(fps)
     for b in layout["buildings"]:
@@ -175,6 +190,8 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         elif sh.get("kit") == "church":
             H = H + float(sh.get("tower_height", 12.0)) + float(sh.get("spire_height", 14.0))
         size = max(math.sqrt(poly.area), H * (1.0 if H > 40 else 0.8))
+        if sh.get("kit") == "church":
+            size = max(size, H * 1.25)   # far enough back to see the spire
         ctr = np.asarray(poly.centroid.coords[0])
         zg = zat(*ctr)
         fx0, fy0, fx1, fy1 = layout["frame"]
@@ -182,6 +199,10 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         # favouring the main front and a three-quarter angle
         best_e, best_s = None, -1e9
         base_ang = math.atan2(nrm[1], nrm[0])
+        mins = []
+        if sh.get("kit") == "mosque" and int(sh.get("minarets", 4)):
+            from .landmark_shapes import minaret_spots
+            mins = minaret_spots(poly, ctr)[:int(sh.get("minarets", 4))]
         for dist in (min(max(size * 1.3, 30), 160), min(max(size * 1.8, 40), 200), min(max(size * 0.9, 24), 120)):
             for j in range(24):
                 ang = base_ang + j * math.pi / 12
@@ -191,26 +212,86 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                     continue
                 cz = max(6.0, min(H * 0.35, 45.0))
                 ept = Point(*e)
-                if any(hts[i] > cz - 1 and fps[i].buffer(2.0).contains(ept) for i in btree.query(ept.buffer(2.0))):
+                if any(lp.buffer(3.0).contains(ept) for lp in lm_fps):
                     continue
+                if poly.distance(ept) < max(15.0, min(H * 0.55, 45.0)):
+                    continue   # too close to take the whole building in
                 sight = LineString([e, ctr])
-                hidden = 0.0
-                for i in btree.query(sight):
-                    if ids[i] == b["id"] or not fps[i].intersects(sight):
+                # sample points on the facade that faces this spot, low to high, and raise the
+                # camera in steps until most of them can be seen over the neighbours
+                near_pt = np.asarray(poly.exterior.interpolate(poly.exterior.project(ept)).coords[0])
+                sd = np.array([-dvec[1], dvec[0]])
+                targets = [np.asarray(poly.exterior.interpolate(poly.exterior.project(Point(*(near_pt + sd * o)))).coords[0])
+                           for o in (-size * 0.3, 0.0, size * 0.3)] + [ctr]
+                fr_h = (0.12, 0.4, 0.7, 1.0)
+                cap = min(max(H * 1.1, 40.0), 110.0)
+                best_v, zreq = -1.0, None
+                zc = cz
+                while zc <= cap + 1e-6:
+                    seen = tot = 0
+                    for tp in targets:
+                        ln = LineString([e, tp])
+                        L0 = float(np.hypot(*(tp - e))) or 1.0
+                        hits = []
+                        for i in btree.query(ln):
+                            if ids[i] == b["id"] or not fps[i].intersects(ln):
+                                continue
+                            dd = Point(*e).distance(fps[i])
+                            hits.append((min(0.97, dd / L0), hts[i]))
+                        for f in fr_h:
+                            tz = Hbody * f if tp is not ctr else H * f
+                            tot += 1
+                            if all(zc + (tz - zc) * t > hh + 0.5 for t, hh in hits):
+                                seen += 1
+                    v = seen / tot
+                    if v > best_v + 0.02:
+                        best_v, zreq = v, zc
+                    if v >= 0.9:
+                        break
+                    zc += 6.0
+                if best_v < 0.55:
+                    continue
+                if any(hts[i] > zreq - 1.5 and fps[i].buffer(2.0).contains(ept) for i in btree.query(ept.buffer(2.0))):
+                    continue
+                camz = max(cz, zreq)
+                hidden = (camz - cz) * 0.25 + (1.0 - best_v) * 20
+                # walls close beside the camera fill the side of a wide shot: check a wedge of the
+                # view near the camera, not just the line to the middle
+                tw = -dvec
+                side = np.array([-tw[1], tw[0]])
+                R = dist * 0.55
+                wedge = Polygon([e, e + (tw * math.cos(0.55) + side * math.sin(0.55)) * R,
+                                 e + (tw * math.cos(0.55) - side * math.sin(0.55)) * R])
+                crowd = 0.0
+                for i in btree.query(wedge):
+                    if ids[i] == b["id"] or not fps[i].intersects(wedge):
                         continue
-                    # how high a neighbour would have to be to hide the building's middle
-                    t = Point(*e).distance(fps[i]) / dist
-                    need = cz + (H * 0.5 - cz) * t
-                    if hts[i] > need:
-                        hidden += hts[i] - need
-                score = -hidden * 3 + math.cos(j * math.pi / 12 - 0.45) * 10 - abs(dist - size * 1.3) * 0.05
+                    near = 1.0 - min(1.0, Point(*e).distance(fps[i]) / R)
+                    if hts[i] > camz - 2:
+                        crowd += (hts[i] - camz + 2) * near
+                # a minaret standing on the line to the dome hides it
+                block = 0.0
+                for mp in mins:
+                    if sight.distance(Point(*mp)) < 3.5 and np.hypot(*(mp - ctr)) > 3:
+                        block += 25.0
+                score = -hidden * 3 - crowd * 1.5 - block + math.cos(j * math.pi / 12 - 0.45) * 10 \
+                    - abs(dist - size * 1.3) * 0.25
                 if score > best_s:
-                    best_s, best_e = score, e
+                    best_s, best_e, best_z = score, e, camz
         if best_e is None:
             continue
         e = best_e
         k += 1
+        camz = zg + best_z
+        d = float(np.hypot(*(ctr - e)))
+        dn = max(8.0, d - size * 0.35)
+        a_top = math.atan2(zg + H - camz, dn)
+        a_base = math.atan2(zg - camz, dn)
+        half = (a_top - a_base) / 2 + 0.06
+        pitch = (a_top + a_base) / 2
+        lens = float(min(32.0, max(15.0, 18.0 * 0.5625 / math.tan(half))))
+        look_z = camz + d * math.tan(pitch)
         views.append({"name": f"landmark_{k}", "building": b["id"], "landmark": lm.get("name"),
-                      "loc": [float(e[0]), float(e[1]), zg + max(6.0, min(H * 0.35, 45.0))],
-                      "look_at": [float(ctr[0]), float(ctr[1]), zg + (Hbody * 0.9 if sh.get("kit") == "church" else H * (0.55 if H > 40 else 0.5))], "lens": 24})
+                      "loc": [float(e[0]), float(e[1]), float(camz)],
+                      "look_at": [float(ctr[0]), float(ctr[1]), float(look_z)], "lens": round(lens, 1)})
     return views

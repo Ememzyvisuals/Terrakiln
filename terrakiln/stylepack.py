@@ -340,7 +340,48 @@ class StylePack:
                             v = rng.uniform(-0.2, 0.3)
                             add("goods", pick(goods), c[0] + d[0] * u + nrm[0] * v,
                                 c[1] + d[1] * u + nrm[1] * v, rng.uniform(0, 6.28), take=False)
-        self.last_trade = {"shopfront_displays": n_shopfront, "junctions": n_junctions, "hotspots": len(hot), "clusters": clusters}
+        # everyday life between the busy spots: a car on a house's apron, a chair and crate where
+        # someone sits, potted plants by a gate, a water drum; kept to the back of the pavement
+        lf = tr.get("life", {"spacing": 12.0, "chance": {"residential": 0.5, "main": 0.35, "market": 0.3}})
+        n_life = 0
+        for rl in car_lines:
+            if rl["class"] in ("motorway", "service"):
+                continue
+            line, w = rl["line"], rl["width"]
+            for side in (-1, 1):
+                for p, h, nx, ny in along(line, lf["spacing"], 0, jitter=lf["spacing"] / 3):
+                    kind = street_kind(rl, p)
+                    if rng.random() > lf["chance"].get(kind, 0.0):
+                        continue
+                    r = rng.random()
+                    face = h - math.pi / 2 if side > 0 else h + math.pi / 2
+                    if r < 0.3:
+                        off = (w / 2 + 2.2 + 1.5) * side
+                        x, y = p.x + nx * off, p.y + ny * off
+                        pt = Point(x, y)
+                        if frame.contains(pt) and not roads.buffer(0.5).intersects(pt.buffer(2.3)) and free(pt, 2.5):
+                            add("car", pick(P["car"]), x, y, h + (math.pi if rng.random() < 0.5 else 0.0), r=2.5)
+                            n_life += 1
+                        continue
+                    off = (w / 2 + 1.85) * side
+                    x, y = p.x + nx * off, p.y + ny * off
+                    pt = Point(x, y)
+                    if not sidewalks.buffer(0.2).contains(pt) or not free(pt, 0.6):
+                        continue
+                    if r < 0.6:
+                        add("chair", P["chair"]["file"], x, y, face + rng.uniform(-0.5, 0.5), r=0.6)
+                        cx, cy = x + math.cos(h) * 0.7, y + math.sin(h) * 0.7
+                        if rng.random() < 0.6 and free(Point(cx, cy), 0.3):
+                            add("clutter", pick(P["clutter"]), cx, cy, rng.uniform(0, 6.28), r=0.3)
+                    elif r < 0.82 and P.get("plant_pot"):
+                        for k in (-0.6, 0.6):
+                            add("plant_pot", pick(P["plant_pot"]), x + math.cos(h) * k, y + math.sin(h) * k,
+                                rng.uniform(0, 6.28), r=0.4, take=False)
+                        taken.append(pt.buffer(1.0))
+                    else:
+                        add("clutter", pick(P["clutter"]), x, y, rng.uniform(0, 6.28), r=0.5)
+                    n_life += 1
+        self.last_trade = {"life": n_life, "shopfront_displays": n_shopfront, "junctions": n_junctions, "hotspots": len(hot), "clusters": clusters}
 
         # big two-sided billboards beside the main roads, angled to face the traffic both ways,
         # where the board clears the buildings

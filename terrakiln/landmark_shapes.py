@@ -166,6 +166,22 @@ def minaret(buf, x, y, z, H, R, wall, accent, trim):
     dome(buf, x, y, z + H * 0.9, R * 0.85, accent, shape="onion", finial="crescent", segs=16)
 
 
+def minaret_spots(poly, ctr, mr=1.15):
+    """Where a mosque's minarets stand: in from each corner of the footprint's bounding
+    rectangle until the whole base is on the footprint."""
+    rect = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    inner = poly.buffer(-mr * 1.4)
+    out = []
+    for q in rect:
+        dq = (ctr - q) / np.hypot(*(ctr - q))
+        for t in np.arange(1.5, np.hypot(*(ctr - q)) * 0.8, 0.5):
+            c = q + dq * t
+            if inner.contains(Point(*c)):
+                out.append(c)
+                break
+    return out
+
+
 def gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=None):
     """Buttresses and tall pointed (lancet) windows along a church's long walls."""
     from .geometry import box_oriented
@@ -356,25 +372,16 @@ def add_features(buf, b, detail=0):
             p = ctr + u * su + v * sv
             if not poly.buffer(-0.5).contains(Point(*p)):
                 continue
-            dome(buf, p[0], p[1], roof_z, R * f, accent, shape=shape, drum=R * f * 0.35,
+            # the drum stands on the roof slab itself (inside the parapet), on a low stepped base
+            z0 = top - 0.05
+            lathe(buf, "concrete", p[0], p[1], [(R * f * 1.16, z0), (R * f * 1.16, z0 + 0.55), (R * f * 1.02, z0 + 0.55)],
+                  trim, segs=40 if not detail else 16)
+            dome(buf, p[0], p[1], z0 + 0.5, R * f, accent, shape=shape, drum=R * f * 0.35 + 0.45,
                  drum_col=wall, finial=sh.get("finial", "crescent"), segs=40 if not detail else 16)
         nm = max(0, min(4, int(sh.get("minarets", 4))))
         mh = float(sh.get("minaret_height", max(roof_z - base + 14, 30)))
-        rect = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
         mr = 1.15
-        inner = poly.buffer(-mr * 1.4)
-        for k in range(nm):
-            q = rect[k]
-            dq = (ctr - q) / np.hypot(*(ctr - q))
-            # walk in from the corner until the whole minaret base stands on the footprint
-            p = None
-            for t in np.arange(1.5, np.hypot(*(ctr - q)) * 0.8, 0.5):
-                c = q + dq * t
-                if inner.contains(Point(*c)):
-                    p = c
-                    break
-            if p is None:
-                continue
+        for p in minaret_spots(poly, ctr, mr)[:nm]:
             minaret(buf, p[0], p[1], base - 0.3, mh, mr, wall, accent, trim)
     elif kit == "church":
         if sh.get("tower", "front") == "front":
