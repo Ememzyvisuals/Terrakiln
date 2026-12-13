@@ -36,6 +36,9 @@ GLASS_TINTS = ["#26313a", "#2d3a40", "#33302c", "#1f2a33", "#3a3f44"]  # dark gl
 LOUVRE_TINTS = ["#6b7880", "#5f6d75", "#7a8087", "#58646b"]
 ROOF_TINTS = ["#b9b4aa", "#a9a398", "#9c968c", "#c2bcb1", "#8f8a82", "#a69f93", "#9a8f80"]
 INTERIOR = rgb("#26221e")
+# aluminium sliding windows as seen on Lagos streets: silver, bronze, white, dark brown
+FRAME_TINTS = ["#b8bcc0", "#b8bcc0", "#6a4a32", "#e6e4de", "#3b2b21"]
+CURTAIN_TINTS = ["#c9b48a", "#8a2f35", "#e8e0d0", "#3f5f8a", "#d9c25a", "#7a8f5a"]
 ROOF_RUST = {"rusty": "zinc_rust", "galvanised": "zinc_galv"}
 
 
@@ -213,6 +216,8 @@ class BuildingMaker:
         return False
 
     def make(self, b, idx, buf: Buf, photo_tex=None):
+        if (b.get("landmark") or {}).get("mode") == "model":
+            return  # the landmark's own model stands here
         s = b["style"]
         self.hero = bool(b.get("recipe"))
         rng = np.random.default_rng(s.get("seed", 1))
@@ -220,6 +225,8 @@ class BuildingMaker:
         self.win_tint = {"glass": rgb(GLASS_TINTS[int(rng.integers(len(GLASS_TINTS)))]),
                          "louvre": rgb(LOUVRE_TINTS[int(rng.integers(len(LOUVRE_TINTS)))])}
         self.roof_tint = rgb(ROOF_TINTS[int(rng.integers(len(ROOF_TINTS)))])
+        self.frng = np.random.default_rng(s.get("seed", 1) + 104729)  # window frames and curtains
+        self.frame_col = rgb(FRAME_TINTS[int(self.frng.integers(len(FRAME_TINTS)))])
         ext = np.asarray(b["footprint"], dtype=np.float64)
         n_e = len(ext)
         base = float(b["base_z"])
@@ -428,6 +435,8 @@ class BuildingMaker:
         for x0, x1, h0, h1 in holes:
             back_uv = [[0, 0], [1, 0], [1, (h1 - h0) / 0.12 / 8], [0, (h1 - h0) / 0.12 / 8]] if mat == "louvre" else None
             self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.14, mat, self.win_tint[mat], trim, back_uv=back_uv)
+            if not self.detail:
+                self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=(mat == "louvre"))
             # sill: top and front faces only
             self._sill(buf, a, u, nrm, x0 - 0.08, x1 + 0.08, h0, trim)
             if style.endswith("_bars"):
@@ -441,6 +450,39 @@ class BuildingMaker:
                 if 0.5 < xa < L - 0.5:
                     f = "ac_unit_rusted.glb" if self.krng.random() < 0.4 else "ac_unit.glb"
                     self._kit("ac_unit", f, a, u, nrm, xa, h0 + 0.15)
+
+    def _frame(self, buf, a, u, nrm, x0, x1, h0, h1, louvre=False):
+        """Aluminium window frame: outer frame, sliding panes or louvre blades split by mullions,
+        a transom near the top, and sometimes a curtain behind the glass."""
+        d, t = 0.10, 0.05  # set back into the opening, frame width
+        col = self.frame_col
+
+        def bar(xa, xb, za, zb, dd=d):
+            pa, pb = a + u * xa - nrm * dd, a + u * xb - nrm * dd
+            buf.quad("frame", (*pa, za), (*pb, za), (*pb, zb), (*pa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], col)
+            # thin side face so the frame reads with depth in raking light
+            qa, qb = pa + nrm * 0.03, pb + nrm * 0.03
+            buf.quad("frame", (*pa, zb), (*pb, zb), (*qb, zb), (*qa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], _shade(col, 0.8))
+
+        w, h = x1 - x0, h1 - h0
+        if not louvre and self.frng.random() < 0.35:
+            # curtain drawn to one side, just in front of the glass
+            cw = w * (0.35 + 0.3 * self.frng.random())
+            ca, cb = (x0, x0 + cw) if self.frng.random() < 0.5 else (x1 - cw, x1)
+            pa, pb = a + u * ca - nrm * 0.135, a + u * cb - nrm * 0.135
+            cc = rgb(CURTAIN_TINTS[int(self.frng.integers(len(CURTAIN_TINTS)))])
+            buf.quad("paint", (*pa, h0), (*pb, h0), (*pb, h1), (*pa, h1), [[0, 0], [1, 0], [1, 1], [0, 1]], cc)
+        bar(x0, x1, h0, h0 + t)
+        bar(x0, x1, h1 - t, h1)
+        bar(x0, x0 + t, h0, h1)
+        bar(x1 - t, x1, h0, h1)
+        panes = 2 if w < 1.05 else 3
+        for k in range(1, panes):
+            xm = x0 + w * k / panes
+            bar(xm - t * 0.45, xm + t * 0.45, h0, h1, d - 0.02 * (k % 2))
+        if h > 1.1:
+            zt = h1 - h * 0.24
+            bar(x0, x1, zt - t * 0.4, zt + t * 0.4)
 
     def _sill(self, buf, a, u, nrm, x0, x1, z, col):
         out, t = 0.07, 0.07

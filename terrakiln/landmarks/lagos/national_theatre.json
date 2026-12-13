@@ -1,0 +1,10 @@
+{
+  "name": "National Theatre, Iganmu",
+  "city": "Lagos",
+  "match": {"names": ["national (arts )?theatre"], "min_area": 2000},
+  "mode": "model",
+  "model": "national_theatre.glb",
+  "fit": "footprint",
+  "status": "needs model",
+  "notes": "Round building shaped like a military cap: a ring of sloped, folded roof panels over a drum, with a wide band of windows; it stands alone in open ground beside the expressway."
+}

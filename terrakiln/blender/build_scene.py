@@ -35,6 +35,7 @@ MATERIALS = {
     "glass": (None, 0.08, 0.0, None),
     "interior": (None, 0.95, 0.0, None),
     "paint": (None, 0.7, 0.0, None),
+    "frame": (None, 0.35, 0.65, None),
     "water": (None, 0.22, 0.0, (0.018, 0.045, 0.05)),
     "bars": (None, 0.6, 0.5, (0.035, 0.035, 0.04)),
 }

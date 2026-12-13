@@ -42,6 +42,8 @@ def rgb(hexstr: str):
     return tuple(_lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (1.0,)
 
 
+KP = f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb"
+PALMS = "opengameart-3d-art-14/exotic-palms-lowpoly-style/exoticpalmslowpolystyle"
 BODY = (94, 160, 242)  # the blue body colour in Quaternius CarTexture.png
 CAR_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/CarTexture.png"
 TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
@@ -50,7 +52,7 @@ TAXI_TEX = f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/Blends/TaxiTexture.png"
 # size: ("x"|"y"|"z"|"long", metres)  - which extent of the turned model is set to that size
 # rotz: degrees to turn the source so its front faces +X
 # mats: material name (or "*") -> (hex colour, roughness, metallic) or "texture:<path>"
-# keep: only these source objects; moves: shift named source parts (assembling kits); decimate: keep this share of faces
+# keep: only these source objects; drop: remove parts whose name contains these; moves: shift named source parts (assembling kits); decimate: keep this share of faces
 # anchor: "back" puts the back face at x = 0 (wall pieces), else the centre
 # tint: recolour the base colour textures, keeping their dirt; tex_max: shrink textures
 PROPS = {
@@ -81,27 +83,22 @@ PROPS = {
     "car_hatch_red.glb": dict(
         src=f"{QUAT}/lowpoly-cars/Car Pack/Car Pack/FBX/SimpleCarShort.fbx",
         rotz=90, size=("long", 3.9), mats={"*": f"texture:{CAR_TEX}"}, swap={BODY: "#8e1f1f"}),
-    "stall_a.glb": dict(
-        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall-red.glb",
-        rotz=0, size=("z", 2.4)),
-    "stall_b.glb": dict(
-        src=f"{KENNEY}/fantasy-town-kit/kenney_fantasy-town-kit_2.0/Models/{G}/stall-green.glb",
-        rotz=0, size=("z", 2.4)),
+    "stall_a.glb": dict(  # open wooden display rack, as traders set out goods
+        src="polyhaven-models-furniture/wooden_display_shelves_01/1k/wooden_display_shelves_01_1k.gltf",
+        rotz=0, size=("z", 1.6), decimate=0.6, tex_max=512),
+    "stall_b.glb": dict(  # long painted bench used as a selling table
+        src="polyhaven-models-furniture/painted_wooden_bench/1k/painted_wooden_bench_1k.gltf",
+        rotz=90, size=("long", 1.8), decimate=0.5, tex_max=512),
     "stall_c.glb": dict(  # bare market table
         src="polyhaven-models-furniture/painted_wooden_table/1k/painted_wooden_table_1k.gltf",
         rotz=0, size=("z", 0.8), decimate=0.5, tex_max=512),
-    "parasol_a.glb": dict(
-        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb",
-        rotz=0, size=("z", 2.5)),
-    "parasol_b.glb": dict(
-        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-b.glb",
-        rotz=0, size=("z", 2.5)),
-    "parasol_c.glb": dict(
-        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-a.glb",
-        rotz=0, size=("z", 2.5), hue=-150),
-    "parasol_d.glb": dict(
-        src=f"{KENNEY}/city-kit-commercial/kenney_city-kit-commercial_2.1/Models/{G}/detail-parasol-b.glb",
-        rotz=0, size=("z", 2.5), hue=70),
+    # market umbrellas: the Kenney parasol refined into a wide panelled canopy on a thin pole,
+    # its table disc removed and the panels sewn in two alternating colours (or a rainbow)
+    "parasol_a.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#c8202a", "#f1efe8"]),
+    "parasol_b.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#1f4fa8", "#f2c230"]),
+    "parasol_c.glb": dict(src=KP, rotz=0, size=("z", 2.6), umbrella=["#2e7d3c", "#f1efe8"]),
+    "parasol_d.glb": dict(src=KP, rotz=0, size=("z", 2.6),
+                          umbrella=["#c8202a", "#f2c230", "#2e7d3c", "#1f4fa8", "#e8742a", "#7a2f8a"]),
     "electric_pole.glb": dict(  # pole with a cross arm and insulators, assembled from the kit
         src=f"{PHI}/modular_electricity_poles/1k/modular_electricity_poles_1k.gltf",
         keep=["pole_large", "connection_large_01"], moves={"connection_large_01": (3.0, 0.0, 1.46)},
@@ -109,15 +106,15 @@ PROPS = {
     "streetlight.glb": dict(
         src=f"{KENNEY}/city-kit-roads/kenney_city-kit-roads_2.2/Models/{G}/light-curved.glb",
         rotz=90, size=("z", 8.0)),
-    "palm_a.glb": dict(
-        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmDetailedTall.glb",
-        rotz=0, size=("z", 10.0), double_sided=True),
-    "palm_b.glb": dict(
-        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmTall.glb",
-        rotz=40, size=("z", 8.5), double_sided=True),
-    "palm_c.glb": dict(
-        src=f"{KENNEY}/nature-kit/Nature Kit (2.1)/Models/GLTF format/tree_palmBend.glb",
-        rotz=0, size=("z", 8.0), double_sided=True),
+    # palms with real crowns of fronds and dead hanging leaves; trunks graded from orange to bark grey
+    "palm_a.glb": dict(src=f"{PALMS}/ExoticPalmDefalt.fbx", rotz=0, size=("z", 12.0), bark=True, drop=["GroundBase"],
+                       double_sided=True),
+    "palm_b.glb": dict(src=f"{PALMS}/ExoticPalmCurve.fbx", rotz=40, size=("z", 11.0), bark=True, drop=["GroundBase"],
+                       double_sided=True),
+    "palm_c.glb": dict(src=f"{PALMS}/ExoticPalmYoung.fbx", rotz=0, size=("z", 7.5), bark=True, drop=["GroundBase"],
+                       double_sided=True),
+    "keke.glb": dict(  # yellow tricycle taxi with the green side stripe
+        src="github/rickshaw-3d-web/auto_rickshaw.glb", rotz=90, size=("long", 2.65), tex_max=512),
     "container_kiosk.glb": dict(
         src=f"{KENNEY}/city-kit-industrial/kenney_city-kit-industrial_2.0/Models/{G}/shipping-container-a.glb",
         rotz=90, size=("long", 6.06)),
@@ -157,6 +154,12 @@ PROPS = {
     "generator.glb": dict(
         src=f"{PHI}/portable_generator/1k/portable_generator_1k.gltf", keep=["portable_generator"],
         rotz=90, size=("long", 0.7), decimate=0.08, tex_max=256),
+    "basket.glb": dict(
+        src=f"{PHC}/wicker_basket_01/1k/wicker_basket_01_1k.gltf", rotz=0, size=("long", 0.5),
+        decimate=0.3, tex_max=256),
+    "carton.glb": dict(
+        src=f"{PHC}/cardboard_box_01/1k/cardboard_box_01_1k.gltf", rotz=0, size=("long", 0.55),
+        decimate=0.5, tex_max=256),
     "chair.glb": dict(
         src="polyhaven-models-furniture/plastic_monobloc_chair_01/1k/plastic_monobloc_chair_01_1k.gltf",
         rotz=90, size=("z", 0.85), decimate=0.3, tex_max=256),
@@ -392,6 +395,67 @@ def tint_images(ob, hexstr: str):
         n.image = img
 
 
+def grade_bark(ob):
+    """Turn orange and red-brown texels (the source's cartoon trunks) into grey-brown bark."""
+    import numpy as np
+    bark = np.array(rgb("#5d5146")[:3], np.float32)
+    for n, im in _base_images(ob):
+        img = im.copy()
+        img.name = im.name + "_bark"
+        px = np.empty(len(img.pixels), np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(-1, 4)
+        r, g, b = px[:, 0], px[:, 1], px[:, 2]
+        warm = (r > g * 1.12) & (r > b * 1.3)
+        lum = px[:, :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        if warm.any():
+            k = lum[warm] / max(1e-4, float(np.median(lum[warm])))
+            px[warm, :3] = np.clip(bark[None, :] * (0.6 + 0.4 * k[:, None]), 0, 1)
+        img.pixels.foreach_set(px.ravel())
+        img.pack()
+        n.image = img
+
+
+def make_umbrella(ob, colours):
+    """Refine the toy parasol: drop its table disc, widen the canopy, sew panels in alternating colours."""
+    import bmesh
+    mn, mx = bounds(ob)
+    H = mx.z - mn.z
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    drop = [f for f in bm.faces
+            if 0.12 < f.calc_center_median().z / H < 0.34 and f.calc_center_median().xy.length / H > 0.06]
+    bmesh.ops.delete(bm, geom=drop, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    for v in bm.verts:
+        zr = v.co.z / H
+        if zr > 0.6:  # wider canopy
+            v.co.x *= 1.4
+            v.co.y *= 1.4
+        if zr > 0.77:  # steeper roof, like a real market umbrella
+            v.co.z = 0.77 * H + (v.co.z - 0.77 * H) * 1.25
+    fabric = [flat_material(f"fabric_{i}", c, 0.8, 0.0) for i, c in enumerate(colours)]
+    metal = flat_material("pole", "#3b3c3e", 0.5, 0.6)
+    ob.data.materials.clear()
+    for m in fabric + [metal]:
+        ob.data.materials.append(m)
+    canopy = [f for f in bm.faces if f.calc_center_median().z / H > 0.62 and f.calc_center_median().xy.length > 0.08]
+    # panels are the sectors between the canopy's corner ribs
+    rim = max(v.co.xy.length for v in bm.verts)
+    corners = sorted(math.atan2(v.co.y, v.co.x) for v in bm.verts if v.co.xy.length > rim * 0.97)
+    a0 = corners[0] if corners else 0.0
+    n_panels = 6
+    for f in bm.faces:
+        f.material_index = len(fabric)
+    for f in canopy:
+        c = f.calc_center_median()
+        k = int(((math.atan2(c.y, c.x) - a0) % (2 * math.pi)) / (2 * math.pi / n_panels))
+        f.material_index = k % len(fabric)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
 def shrink_textures(ob, size: int):
     seen = set()
     for m in ob.data.materials:
@@ -492,6 +556,9 @@ def main(argv=None):
         import_any(src / r["src"])
         if r.get("keep"):
             keep_only(r["keep"])
+        for o in list(bpy.context.scene.objects):  # drop: parts whose name contains any of these
+            if o.type == "MESH" and any(d in o.name for d in r.get("drop", [])):
+                bpy.data.objects.remove(o, do_unlink=True)
         for oname, d in r.get("moves", {}).items():
             o = bpy.data.objects.get(oname)
             if o:
@@ -505,6 +572,8 @@ def main(argv=None):
             decimate(ob, r["decimate"])
         if r.get("tint"):
             tint_images(ob, r["tint"])
+        if r.get("bark"):
+            grade_bark(ob)
         if r.get("tex_max"):
             shrink_textures(ob, r["tex_max"])
         apply_materials(ob, r.get("mats"), src, r.get("swap"))
@@ -512,7 +581,9 @@ def main(argv=None):
             hue_shift(ob, r["hue"])
         if r.get("stripes"):
             add_stripes(ob)
-        cleanup(ob, r.get("double_sided", False))
+        if r.get("umbrella"):
+            make_umbrella(ob, r["umbrella"])
+        cleanup(ob, r.get("double_sided", False) or bool(r.get("umbrella")))
         ob.name = Path(name).stem
         export(ob, out / "props" / name)
         mn, mx = bounds(ob)

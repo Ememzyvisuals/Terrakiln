@@ -31,3 +31,22 @@ def test_rectify_makes_wall_sized_texture(tmp_path):
     Image.new("RGB", (400, 300), "red").save(src)
     out = rectify(src, [[50, 40], [350, 60], [340, 280], [60, 260]], tmp_path / "w.jpg", 10, 6, px_per_m=20)
     assert Image.open(out).size == (200, 120)
+
+
+def test_landmark_template_matches_by_name(tmp_path):
+    import json
+    from terrakiln.landmarks import load_templates, apply
+    import numpy as np
+    lm = tmp_path / "landmarks"
+    lm.mkdir()
+    (lm / "hall.glb").write_bytes(b"glTF")
+    (lm / "hall.json").write_text(json.dumps({"name": "Test Hall", "match": {"names": ["test hall"]},
+                                               "mode": "model", "model": "hall.glb", "fit": "none"}))
+    bs = [{"id": "a", "name": "Old Test Hall", "area": 600.0,
+           "footprint": [[0, 0], [30, 0], [30, 20], [0, 20]]},
+          {"id": "b", "name": None, "area": 50.0, "footprint": [[40, 0], [45, 0], [45, 10], [40, 10]]}]
+    props = {}
+    ts = [t for t in load_templates(tmp_path) if t["name"] == "Test Hall"]
+    apply(ts, bs, props, lambda x, y: np.zeros(len(x)), log=lambda *a: None)
+    assert bs[0]["landmark"]["name"] == "Test Hall" and "landmark" not in bs[1]
+    assert props["landmark"][0]["x"] == 15.0

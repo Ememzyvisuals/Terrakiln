@@ -1,0 +1,10 @@
+{
+  "name": "Union Bank head office, Marina",
+  "city": "Lagos",
+  "match": {"names": ["union bank"], "min_area": 400},
+  "mode": "model",
+  "model": "union_bank_marina.glb",
+  "fit": "footprint",
+  "status": "needs model",
+  "notes": "Office tower on the Marina waterfront of Lagos Island; check its shape and storeys from photos before modelling."
+}

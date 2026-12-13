@@ -143,7 +143,7 @@ class StylePack:
             return len(shop_tree.query(pt.buffer(30)))
 
         # vehicles on the carriageway, parked near the kerb, facing the traffic direction
-        veh = [(k, P[k]) for k in ("danfo", "taxi", "truck", "car") if k in P]
+        veh = [(k, P[k]) for k in ("danfo", "keke", "taxi", "truck", "car") if k in P]
         for rl in car_lines:
             line, w, cls = rl["line"], rl["width"], rl["class"]
             for kind, spec in veh:

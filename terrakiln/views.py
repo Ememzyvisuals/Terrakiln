@@ -93,11 +93,28 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             continue
         ext = np.asarray(b["footprint"])
         best, bi = 0.0, None
-        for i, f in enumerate(b.get("fronts", [])):
-            a, c = ext[i], ext[(i + 1) % len(ext)]
-            L = float(np.hypot(*(c - a)))
-            if f and L > best:
-                best, bi = L, i
+        want = b["recipe"].get("front")
+        if isinstance(want, (int, float)):
+            # the photographed side, the same edge the geometry treats as the main front
+            ccw = Polygon(ext).exterior.is_ccw
+            score = None
+            for i in range(len(ext)):
+                a, c = ext[i], ext[(i + 1) % len(ext)]
+                L = float(np.hypot(*(c - a)))
+                if L < 1e-6:
+                    continue
+                dd = (c - a) / L
+                n_out = np.array([dd[1], -dd[0]]) if ccw else np.array([-dd[1], dd[0]])
+                diff = abs((math.atan2(n_out[0], n_out[1]) - math.radians(want) + math.pi) % (2 * math.pi) - math.pi)
+                sc = diff - 0.02 * L
+                if score is None or sc < score:
+                    score, best, bi = sc, L, i
+        else:
+            for i, f in enumerate(b.get("fronts", [])):
+                a, c = ext[i], ext[(i + 1) % len(ext)]
+                L = float(np.hypot(*(c - a)))
+                if f and L > best:
+                    best, bi = L, i
         if bi is None:
             continue
         a, c = ext[bi], ext[(bi + 1) % len(ext)]
@@ -108,7 +125,7 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         if poly.contains(Point(*(mid + nrm * 0.5))):
             nrm = -nrm
         H = b["style"].get("ground_height", 3.6) + (b["floors"] - 1) * b["style"].get("floor_height", 3.0)
-        dist = min(max(best * 0.55, 14), 30)
+        dist = min(max(best * 0.55, 14, H * 0.5), 40)
         e = mid + nrm * dist + d * dist * 0.35
         fx0, fy0, fx1, fy1 = layout["frame"]
         if not (fx0 + 5 < e[0] < fx1 - 5 and fy0 + 5 < e[1] < fy1 - 5):
@@ -116,5 +133,5 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         zg = zat(*mid)
         k += 1
         views.append({"name": f"recipe_{k}", "building": b["id"], "loc": [float(e[0]), float(e[1]), zg + 1.7],
-                      "look_at": [float(mid[0]), float(mid[1]), zg + H * 0.45], "lens": 20})
+                      "look_at": [float(mid[0]), float(mid[1]), zg + min(H * 0.45, 10.0)], "lens": 20})
     return views

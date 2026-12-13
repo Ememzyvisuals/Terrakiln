@@ -367,6 +367,16 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                              places=places, terrain=terrain, building_list=buildings)
     log(f"  props placed: {sum(len(v) for v in props.values())}")
 
+    # ---- landmarks: known buildings get their own model or a fixed recipe
+    from .landmarks import load_templates, apply as apply_landmarks
+
+    def _force_recipe(b, rec):
+        b["style"] = pack.apply_recipe(b["style"], rec)
+        if rec.get("floors"):
+            b["floors"] = int(rec["floors"])
+            b["height"] = None
+    apply_landmarks(load_templates(folder), buildings, props, terrain.z, log=log, recipe_fn=_force_recipe)
+
     def pl(geoms):
         out = []
         for p in _polys(geoms):

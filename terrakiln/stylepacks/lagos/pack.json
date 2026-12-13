@@ -1,7 +1,7 @@
 {
   "name": "lagos",
   "title": "Lagos, Nigeria",
-  "description": "Dense mixed streets of Lagos Island and the mainland: painted plaster walls with dirty base bands, louvre windows with burglar-proof bars, roll-up shop shutters, zinc awnings and roofs, black water tanks, market stalls, danfos and electricity poles.",
+  "description": "Dense mixed streets of Lagos Island and the mainland: painted plaster walls with dirty base bands, louvre windows with burglar-proof bars, roll-up shop shutters, zinc awnings and roofs, black water tanks, market stalls and umbrellas, danfos, kekes, palms and electricity poles.",
   "floor_height": 3.0,
   "ground_height": 3.6,
   "floors_by_area": [
@@ -124,6 +124,16 @@
         "tertiary": 0.8
       }
     },
+    "keke": {
+      "file": "keke.glb",
+      "per_100m": {
+        "secondary": 0.6,
+        "tertiary": 0.9,
+        "residential": 0.7,
+        "unclassified": 0.6,
+        "service": 0.3
+      }
+    },
     "taxi": {
       "file": "taxi.glb",
       "per_100m": {
@@ -204,7 +214,9 @@
       "files": [
         "barrel.glb",
         "crate.glb",
-        "crate_large.glb"
+        "crate_large.glb",
+        "basket.glb",
+        "carton.glb"
       ],
       "per_stall": 0.6
     }

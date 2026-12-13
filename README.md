@@ -120,6 +120,23 @@ A typical session: "Build Balogun Market. Here are 6 photos of buildings on Mart
 
 Every field is optional; the style pack fills the rest. Add `photo_facade.corners` (four pixel corners of the facade in the photo) to paste the straightened photo on the front wall. See `examples/balogun_recipes/`.
 
+### Landmarks
+
+Some places are known by one building: the National Theatre in Iganmu, the Senate building at the University of Lagos, a bank tower on the Marina, the airport terminal. The street rules can't make those shapes, so each one gets a landmark template, a small JSON file in `terrakiln/landmarks/<city>/` (or in an area's own `landmarks/` folder):
+
+```json
+{
+  "name": "National Theatre, Iganmu",
+  "match": {"names": ["national (arts )?theatre"], "min_area": 2000},
+  "mode": "model",
+  "model": "national_theatre.glb",
+  "fit": "footprint",
+  "notes": "Round building shaped like a military cap..."
+}
+```
+
+The builder finds the building by its Overture name (or exact building id), skips the generated block there and places the model on the real footprint, turned to its long side. `mode: "recipe"` keeps the generated building and forces a facade recipe instead, for landmarks that are ordinary blocks with known colours and floors. The model is a downloaded or hand-built mesh refined in Blender like any prop: one mesh, real size in metres, front facing +X, origin at the bottom centre. A template waits with `"status": "needs model"` until its GLB is next to it. Lagos ships with templates for the National Theatre, the UNILAG Senate building, Union Bank on the Marina and the Murtala Muhammed airport terminal; anyone can add their city's landmarks the same way.
+
 ## How it works
 
 1. **Fetch** (`terrakiln/fetch.py`): Overture Maps buildings, roads, land use, water and places, read straight from Overture's public cloud storage; Copernicus GLO-30 terrain; extra OpenStreetMap tags where available.
@@ -136,9 +153,10 @@ Blender runs as a separate process and the rest of Terrakiln never imports it, s
 
 ## Status
 
-Version 0.2. Works end to end on Balogun Market, Lagos Island. Next:
+Version 0.3. Works end to end on Balogun Market, Lagos Island. New in 0.3: yellow kekes on the streets, palms with real frond crowns, panelled market umbrellas, display racks, baskets and cartons by the stalls, and aluminium window frames with curtains. Next:
 
-- a keke (tricycle) and better market umbrellas
+- models for the Lagos landmark templates
+- a proper danfo (yellow minibus with black stripes)
 - more street furniture (gutters, signs, overhead wires)
 - road markings at junctions and bus stops
 - a three.js viewer that streams the chunks

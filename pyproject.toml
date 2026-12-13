@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "terrakiln"
-version = "0.2.0"
+version = "0.3.0"
 description = "Build real places as game-ready 3D levels from open map data, street photos and Blender."
 readme = "README.md"
 license = "MIT"
@@ -33,4 +33,5 @@ terrakiln = "terrakiln.cli:main"
 include = ["terrakiln*"]
 
 [tool.setuptools.package-data]
-terrakiln = ["stylepacks/*/pack.json", "stylepacks/*/props/*.glb", "stylepacks/*/textures/*.jpg"]
+terrakiln = ["stylepacks/*/pack.json", "stylepacks/*/props/*.glb", "stylepacks/*/textures/*.jpg",
+             "landmarks/*/*.json", "landmarks/*/*.glb"]

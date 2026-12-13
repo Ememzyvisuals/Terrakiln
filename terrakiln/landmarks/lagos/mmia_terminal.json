@@ -1,0 +1,10 @@
+{
+  "name": "Murtala Muhammed International Airport terminal",
+  "city": "Lagos",
+  "match": {"names": ["murtala muhammed", "international terminal"], "min_area": 5000},
+  "mode": "model",
+  "model": "mmia_terminal.glb",
+  "fit": "footprint",
+  "status": "needs model",
+  "notes": "Long terminal building at Ikeja with the control tower nearby; the airside also needs aprons and runways, which come from Overture land use."
+}
