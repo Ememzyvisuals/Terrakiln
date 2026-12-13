@@ -1,5 +1,5 @@
-"""Weather the Lagos plaster and ground textures: stains and patches from Poly Haven's scanned worn plaster,
-plus rain streaks run down from them, kept neutral in colour so each building's paint shows through.
+"""Weather the Lagos plaster and ground textures: pores and hairline cracks from Poly Haven's scanned
+worn plaster, kept neutral in colour so each building's paint shows through.
 
     python3 tools/weather_textures.py --src /root/packsrc --pack terrakiln/stylepacks/lagos
 """
@@ -47,7 +47,10 @@ def main():
     # fine cracking and dust in the pores
     c = (crack - crack.mean()) / (crack.std() + 1e-6)
     pores = 1.0 + 0.04 * np.clip(c, -2, 2)
-    out = base * (stain * streaks * pores)[..., None]
+    # 0.5: stains and streaks baked into a repeating tile read as a blotchy pattern across a city,
+    # so the tile now keeps only the scanned pores and hairline cracks. Dirt is placed per wall
+    # instead (base splash, rain streaks under sills and roof edges) by the geometry as decals.
+    out = base * pores[..., None]
     # a little warm dust so old paint looks faded rather than grey
     out = out * np.array([1.0, 0.975, 0.93], np.float32)
     Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).save(pack / "plaster_color.jpg", quality=92)

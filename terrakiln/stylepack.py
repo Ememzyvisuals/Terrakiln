@@ -112,11 +112,15 @@ class StylePack:
                     return False
             return True
 
-        def add(kind, file, x, y, heading, scale=1.0, r=1.0):
+        def add(kind, file, x, y, heading, scale=1.0, r=1.0, dz=0.0, take=True):
             out.setdefault(kind, []).append({"file": file, "x": round(float(x), 2), "y": round(float(y), 2),
-                                             "z": round(float(terrain.z(np.array([x]), np.array([y]))[0]), 2),
+                                             "z": round(float(terrain.z(np.array([x]), np.array([y]))[0]) + dz, 2),
                                              "heading": round(float(heading), 3), "scale": scale})
-            taken.append(Point(x, y).buffer(r))
+            if take:
+                taken.append(Point(x, y).buffer(r))
+
+        def pick(spec):
+            return str(rng.choice(spec.get("files") or [spec["file"]]))
 
         def along(line: LineString, spacing: float, offset: float, jitter: float = 0.0):
             L = line.length
@@ -143,7 +147,7 @@ class StylePack:
             return len(shop_tree.query(pt.buffer(30)))
 
         # vehicles on the carriageway, parked near the kerb, facing the traffic direction
-        veh = [(k, P[k]) for k in ("danfo", "keke", "taxi", "truck", "car") if k in P]
+        veh = [(k, v) for k, v in P.items() if isinstance(v, dict) and "per_100m" in v]
         for rl in car_lines:
             line, w, cls = rl["line"], rl["width"], rl["class"]
             for kind, spec in veh:
@@ -157,18 +161,29 @@ class StylePack:
                     q = line.interpolate(min(d + 1, line.length))
                     h = math.atan2(q.y - p.y, q.x - p.x)
                     side = rng.choice([-1, 1])
-                    off = (w / 2 - 1.3) * side
-                    x = p.x - math.sin(h) * off
-                    y = p.y + math.cos(h) * off
-                    pt = Point(x, y)
-                    if not roads.contains(pt) or not free(pt, 2.6):
-                        continue
-                    heading = h if side < 0 else h + math.pi  # drive on the right
-                    files = spec.get("files") or [spec["file"]]
-                    add(kind, str(rng.choice(files)), x, y, heading, r=2.4)
+                    off = (w / 2 - spec.get("kerb_gap", 1.3)) * side
+                    rr = spec.get("radius", 2.4)
+                    group = int(rng.integers(1, spec.get("group", 1) + 1))
+                    for gi in range(group):
+                        # okadas wait in a line at the kerb; other traffic comes one at a time
+                        dd = d + gi * spec.get("group_step", 1.1)
+                        if dd > line.length - 1:
+                            break
+                        pg = line.interpolate(dd)
+                        x = pg.x - math.sin(h) * off
+                        y = pg.y + math.cos(h) * off
+                        pt = Point(x, y)
+                        if not roads.contains(pt) or not free(pt, rr + 0.2):
+                            continue
+                        heading = h if side < 0 else h + math.pi  # drive on the right
+                        if spec.get("angled"):
+                            heading += side * rng.uniform(0.5, 0.9)
+                        add(kind, pick(spec), x, y, heading, r=rr)
 
-        # market stalls and parasols on the sidewalk edge where shops are dense
-        st, pa = P["stall"], P["parasol"]
+        # market stalls on the sidewalk edge where shops are dense: a parasol, a table under it
+        # with goods laid out, and a chair behind for the seller. Nothing stands on its own.
+        st = P["stall"]
+        goods = P["goods"]
         for rl in car_lines:
             if rl["class"] in ("motorway", "service"):
                 continue
@@ -180,18 +195,66 @@ class StylePack:
                     off = (w / 2 + 1.0) * side
                     x, y = p.x + nx * off, p.y + ny * off
                     pt = Point(x, y)
-                    if not sidewalks.buffer(0.2).contains(pt.buffer(0.6)) or not free(pt, 1.1):
+                    # the table sits 0.6 m further from the road than the parasol pole
+                    tx, ty = x + nx * 0.6 * side, y + ny * 0.6 * side
+                    tpt = Point(tx, ty)
+                    if not sidewalks.buffer(0.2).contains(pt.buffer(0.4)) or not free(pt, 1.1):
+                        continue
+                    if not sidewalks.buffer(0.3).contains(tpt) or blocked.intersects(tpt.buffer(0.6)):
                         continue
                     face = h - math.pi / 2 if side > 0 else h + math.pi / 2
-                    if rng.random() < pa["share_of_stalls"]:
-                        add("parasol", str(rng.choice(pa["files"])), x, y, face, r=1.0)
-                    else:
-                        add("stall", str(rng.choice(st["files"])), x, y, face, r=1.2)
+                    add("parasol", pick(P["parasol"]), x, y, face, r=1.3)
+                    add("stall", pick(st), tx, ty, h, r=1.0, take=False)
+                    for k in range(int(rng.integers(2, 4))):
+                        u = -0.65 + k * 0.65 + rng.uniform(-0.12, 0.12)
+                        gx, gy = tx + math.cos(h) * u, ty + math.sin(h) * u
+                        add("goods", pick(goods), gx, gy, rng.uniform(0, 6.28), dz=st["table_height"], take=False)
+                    cx, cy = tx + nx * 0.85 * side, ty + ny * 0.85 * side
+                    if rng.random() < st["chair_chance"] and not blocked.intersects(Point(cx, cy).buffer(0.3)):
+                        add("chair", P["chair"]["file"], cx, cy, face + math.pi + rng.uniform(-0.4, 0.4), r=0.3)
+                    pp = P.get("plant_pot")
+                    px, py = tx + math.cos(h) * 1.5 + nx * 0.6 * side, ty + math.sin(h) * 1.5 + ny * 0.6 * side
+                    if pp and rng.random() < 0.25 and free(Point(px, py), 0.4) and sidewalks.contains(Point(px, py)):
+                        add("plant_pot", pick(pp), px, py, rng.uniform(0, 6.28), r=0.4)
                     if rng.random() < P["clutter"]["per_stall"]:
-                        cx, cy = x + math.cos(h) * 1.3, y + math.sin(h) * 1.3
-                        if free(Point(cx, cy), 0.35):
-                            add("clutter", str(rng.choice(P["clutter"]["files"])), cx, cy,
-                                rng.uniform(0, 6.28), r=0.35)
+                        cx2, cy2 = x + math.cos(h) * 1.5, y + math.sin(h) * 1.5
+                        if free(Point(cx2, cy2), 0.35) and sidewalks.contains(Point(cx2, cy2)):
+                            add("clutter", pick(P["clutter"]), cx2, cy2, rng.uniform(0, 6.28), r=0.35)
+
+        # big two-sided billboards beside the main roads, angled to face the traffic both ways,
+        # where the board clears the buildings
+        bb = P.get("billboard")
+        if bb:
+            for rl in car_lines:
+                if rl["class"] not in bb["classes"]:
+                    continue
+                for p, h, nx, ny in along(rl["line"], bb["spacing"], 0, jitter=bb["spacing"] / 3):
+                    s0 = 1 if rng.random() < 0.5 else -1
+                    for side, off in ((s0, bb["offset"]), (s0, bb["offset"] + 3.0), (-s0, bb["offset"]),
+                                      (-s0, bb["offset"] + 3.0)):
+                        o = (rl["width"] / 2 + off) * side
+                        x, y = p.x + nx * o, p.y + ny * o
+                        hd = h + side * bb.get("angle", 0.55)   # board faces mostly along the road
+                        bx, by = -math.sin(hd) * bb["half_width"], math.cos(hd) * bb["half_width"]
+                        board = LineString([(x - bx, y - by), (x + bx, y + by)])
+                        if roads.contains(Point(x, y)) or board.buffer(1.2).intersects(blocked):
+                            continue
+                        if not free(Point(x, y), bb["radius"]):
+                            continue
+                        add("billboard", pick(bb), x, y, hd, r=bb["radius"])
+                        break
+
+        # litter in the gutters along the kerb
+        lt = P.get("litter")
+        if lt:
+            for rl in car_lines:
+                for side in (-1, 1):
+                    for p, h, nx, ny in along(rl["line"], lt["spacing"], 0, jitter=lt["spacing"] / 2):
+                        if rng.random() > lt["chance"]:
+                            continue
+                        off = (rl["width"] / 2 - 0.2) * side
+                        x, y = p.x + nx * off, p.y + ny * off
+                        add("litter", pick(lt), x, y, rng.uniform(0, 6.28), r=0.1, take=False)
 
         # electricity poles and street lights at the kerb
         for kind in ("pole", "streetlight"):
@@ -222,8 +285,13 @@ class StylePack:
                     x, y = gx + rng.uniform(-2, 2), gy + rng.uniform(-2, 2)
                     pt = Point(x, y)
                     if poly.contains(pt) and free(pt, 1.5) and not roads.contains(pt):
-                        add("palm", str(rng.choice(pm["files"])), x, y, rng.uniform(0, 6.28),
-                            scale=float(rng.uniform(0.9, 1.25)), r=1.5)
+                        tr = P.get("tree")
+                        if tr and rng.random() < tr["share"]:
+                            add("tree", pick(tr), x, y, rng.uniform(0, 6.28),
+                                scale=float(rng.uniform(0.85, 1.15)), r=2.5)
+                        else:
+                            add("palm", str(rng.choice(pm["files"])), x, y, rng.uniform(0, 6.28),
+                                scale=float(rng.uniform(0.9, 1.25)), r=1.5)
         for poly in _polys(open_ground):
             if poly.area < 40:
                 continue
@@ -231,8 +299,29 @@ class StylePack:
             for _ in range(min(n, 6)):
                 pt = _random_point(poly, rng)
                 if pt is not None and free(pt, 1.6):
-                    add("palm", str(rng.choice(pm["files"])), pt.x, pt.y, rng.uniform(0, 6.28),
-                        scale=float(rng.uniform(0.85, 1.2)), r=1.6)
+                    tr = P.get("tree")
+                    u = rng.random()
+                    if tr and u < tr["share"]:
+                        add("tree", pick(tr), pt.x, pt.y, rng.uniform(0, 6.28),
+                            scale=float(rng.uniform(0.8, 1.1)), r=2.2)
+                    elif "plantain" in P and u < tr["share"] + P["plantain"]["share"]:
+                        add("plantain", pick(P["plantain"]), pt.x, pt.y, rng.uniform(0, 6.28),
+                            scale=float(rng.uniform(0.85, 1.15)), r=1.4)
+                    else:
+                        add("palm", str(rng.choice(pm["files"])), pt.x, pt.y, rng.uniform(0, 6.28),
+                            scale=float(rng.uniform(0.85, 1.2)), r=1.6)
+
+        # bushes along the foot of buildings that face open ground
+        bu = P.get("bush")
+        if bu:
+            edge = buildings.buffer(2.6).boundary.intersection(open_ground)
+            for ln in getattr(edge, "geoms", [edge]):
+                if not isinstance(ln, LineString) or ln.length < 3:
+                    continue
+                for p, h, nx, ny in along(ln, bu["spacing"], 0, jitter=1.0):
+                    if rng.random() < bu["chance"] and free(p, 0.5):
+                        add("bush", pick(bu), p.x, p.y, rng.uniform(0, 6.28),
+                            scale=float(rng.uniform(0.8, 1.3)), r=0.5)
 
         # container kiosks on open ground near a road
         ks = P["kiosk"]

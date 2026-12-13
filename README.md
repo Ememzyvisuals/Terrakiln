@@ -17,7 +17,7 @@ The whole Balogun Market district (about 940 x 830 m, 1,269 buildings) builds in
 - **Real heights, no account.** Building heights come from Google Open Buildings 2.5D (0.5 m satellite height maps) where it covers the area, and JRC GHS-BUILT-H everywhere else. Terrakiln downloads both itself; nobody needs an Earth Engine or other account.
 - **Procedural where it can be, assets where it should be.** Buildings are generated from their real footprints (floors, shops, awnings, burglar bars, balconies, parapets, zinc roofs) and covered in scanned PBR textures. A kit of scanned models is fitted into them: roll-up shutter doors sized to each shop bay, iron gates, wall AC units. Vehicles, stalls, tables, generators, chairs, jerrycans, drums, poles and trees are refined ready-made models, placed by rules.
 - **Photos become recipes, not meshes.** The agent looks at a street photo and writes a short recipe (floors, shop bays, colours, roof, window style). Terrakiln builds that on the building's real footprint, and can paste the straightened photo on the front wall.
-- **Style packs make it local.** A pack is a folder of colours, rules and props. The Lagos pack ships danfos, taxis, market stalls and tables, parasols, container kiosks, black water tanks, generators, plastic chairs, palms, rusty and galvanised zinc and roll-up shutters in four colours. A new city is a new folder.
+- **Style packs make it local.** A pack is a folder of colours, rules and props. The Lagos pack ships danfos, white Crafter buses, okadas and cargo kekes, Camrys, Corollas and a Lexus in common Lagos colours, market stalls with tables, goods and chairs, parasols, container kiosks, two-sided roadside billboards, black water tanks, generators, scanned shade trees, plantain, bushes, potted plants, palms, rusty and galvanised zinc and roll-up shutters in four colours. A new city is a new folder.
 - **Game-ready output.** 200 m chunks, two levels of detail, GPU-instanced props, meshopt compression, plus a `.blend` of the whole district for clean-up.
 
 ## Install (Windows, macOS, Linux)
@@ -153,11 +153,9 @@ Blender runs as a separate process and the rest of Terrakiln never imports it, s
 
 ## Status
 
-Version 0.4. Works end to end on Balogun Market, Lagos Island. New in 0.4: realistic textured vehicles (danfo minibus, keke, taxi and saloon cars in Lagos colours), coconut and date palms, twelve-panel market umbrellas, a painted roadside kiosk, weathered walls with stains, rain streaks and cracks from scanned plaster, scanned dry ground with gravel, sagging overhead power lines between poles, concrete embankments around ponds, and previews lit by a photographed sky. Next:
+Version 0.5. Works end to end on Balogun Market, Lagos Island. New in 0.5: buses, okadas parked in lines, more car models, scanned shade trees, plantain, bushes and potted plants, market stalls laid out as umbrella, table, goods and chair, two-sided roadside billboards with lights, painted adverts on side walls, shop signs over shop bays, clean scanned plaster with dirt at the base and rain streaks from roof edges and sills, deeper window openings with concrete sills and surrounds, compound walls with iron gates, grass verges and patches, open concrete drains with cover slabs, potholes, litter in the gutters, and water with ripples and reflections. Next:
 
-- models for the Lagos landmark templates
-- shop signs and painted adverts on walls
-- gutters, drains, potholes and litter
+- photo-guided templates for Nigerian landmarks
 - road markings at junctions and bus stops
 - a three.js viewer that streams the chunks
 

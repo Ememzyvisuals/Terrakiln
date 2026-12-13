@@ -36,13 +36,22 @@ MATERIALS = {
     "interior": (None, 0.95, 0.0, None),
     "paint": (None, 0.7, 0.0, None),
     "frame": (None, 0.35, 0.65, None),
-    "water": (None, 0.22, 0.0, (0.018, 0.045, 0.05)),
+    "water": (None, 0.04, 0.0, (0.030, 0.042, 0.030)),
     "bars": (None, 0.6, 0.5, (0.035, 0.035, 0.04)),
+    "blockwall": ("blockwall", 0.92, 0.0, None),
+    "grass": ("grass", 0.95, 0.0, None),
+    "signs": ("signs", 0.6, 0.0, None),
+    "ads": ("ads", 0.75, 0.0, None),
+    "grime_streak": ("grime_streak", 0.95, 0.0, None),
+    "grime_splash": ("grime_splash", 0.95, 0.0, None),
 }
+# artwork with lettering keeps more pixels in the game export so it stays readable
+TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
 # props dropped from the far-away LOD
 LOD1_SKIP = {"clutter", "water_tank", "parasol", "stall",
-             "shutter_door", "iron_gate", "ac_unit", "generator", "chair"}
+             "shutter_door", "iron_gate", "ac_unit", "generator", "chair",
+             "goods", "litter", "bush", "plant_pot", "okada"}
 
 
 def log(*a):
@@ -85,6 +94,35 @@ def make_bars_image():
     return img
 
 
+def make_water_normal(size=1024, seed=5):
+    """Tileable ripple normal map: wind ripples of many sizes summed from integer wave counts,
+    so the tile repeats without seams. One UV unit of water is 20 m."""
+    rng = np.random.default_rng(seed)
+    u = np.linspace(0, 1, size, endpoint=False)
+    U, V = np.meshgrid(u, u)
+    dx = np.zeros((size, size)); dy = np.zeros((size, size))
+    for _ in range(46):
+        k = rng.uniform(10, 90)
+        a = rng.normal(0.35, 0.5)  # wind mostly one way, with cross chop
+        kx, ky = int(round(k * math.cos(a))), int(round(k * math.sin(a)))
+        if kx == 0 and ky == 0:
+            continue
+        amp = 1.0 / (kx * kx + ky * ky) ** 0.5
+        ph = 2 * math.pi * (kx * U + ky * V) + rng.uniform(0, 6.28)
+        c = np.cos(ph) * amp * 2 * math.pi
+        dx += c * kx; dy += c * ky
+    s_ = 0.9 / max(np.abs(dx).max(), np.abs(dy).max())
+    n = np.stack([-dx * s_, -dy * s_, np.ones_like(dx)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    rgba = np.ones((size, size, 4), np.float32)
+    rgba[..., :3] = n * 0.5 + 0.5
+    img = bpy.data.images.new("water_ripples", size, size, alpha=False)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels.foreach_set(rgba.ravel())
+    img.pack()
+    return img
+
+
 def make_material(name: str, pack: Path, tex_size: int | None):
     spec = MATERIALS.get(name)
     m = bpy.data.materials.new(name)
@@ -111,6 +149,30 @@ def make_material(name: str, pack: Path, tex_size: int | None):
         nt.links.new(t.outputs["Alpha"], rnd.inputs[0])
         nt.links.new(rnd.outputs[0], bsdf.inputs["Alpha"])
         bsdf.inputs["Base Color"].default_value = (*flat, 1)
+        m.surface_render_method = "DITHERED"
+        m.use_backface_culling = False
+        return m
+    if name == "water":
+        # murky lagoon water: a dark green-brown body, mirror-like at low angles, wind ripples
+        bsdf.inputs["Base Color"].default_value = (*flat, 1)
+        bsdf.inputs["IOR"].default_value = 1.333
+        bsdf.inputs["Specular IOR Level"].default_value = 0.6
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.get("water_ripples") or make_water_normal()
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = 0.55
+        nt.links.new(t.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+        return m
+    if name.startswith("grime"):
+        # dirt decal: dark colour with alpha, laid a few millimetres off the wall
+        t = _tex(nt, pack / "textures" / f"{tex}.png")
+        mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MULTIPLY"
+        mix.inputs["Factor"].default_value = 1.0
+        nt.links.new(t.outputs["Color"], mix.inputs["A"])
+        nt.links.new(vcol.outputs["Color"], mix.inputs["B"])
+        nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(t.outputs["Alpha"], bsdf.inputs["Alpha"])
         m.surface_render_method = "DITHERED"
         m.use_backface_culling = False
         return m
@@ -233,6 +295,7 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 po.rotation_euler = (0, 0, p.get("heading", 0.0))
                 s = p.get("scale", 1.0)
                 po.scale = tuple(s) if isinstance(s, (list, tuple)) else (s, s, s)
+                po["tk_prop"] = 1
                 col.objects.link(po); po.parent = root; parts.append(po)
             built[lod].append((ch, root, parts))
         if lod == 1:
@@ -244,12 +307,14 @@ def game_materials(built, tex_px=512):
     """Lighter materials for game export: colour map only (downsized), vertex colours, no normal or
     roughness maps. LOD1 drops textures entirely and keeps the average texture colour."""
     for img in list(bpy.data.images):
-        if img.name == "bars_mask" or not img.has_data and not img.filepath:
+        if img.name in ("bars_mask", "water_ripples") or not img.has_data and not img.filepath:
             continue
         if img.colorspace_settings.name == "Non-Color":
             continue
-        if max(img.size) > tex_px:
-            img.scale(tex_px, tex_px)
+        lim = TEX_KEEP.get(img.name, tex_px)
+        if max(img.size) > lim:
+            k = lim / max(img.size)
+            img.scale(max(1, int(img.size[0] * k)), max(1, int(img.size[1] * k)))
     for m in list(bpy.data.materials):
         if not m.use_nodes:
             continue
@@ -258,6 +323,8 @@ def game_materials(built, tex_px=512):
         if bsdf is None:
             continue
         for inp in ("Roughness", "Normal"):
+            if m.name == "water":
+                continue  # the ripples are the water, keep them in the game too
             for l in list(bsdf.inputs[inp].links):
                 nt.links.remove(l)
     lod1_cache = {}
@@ -305,7 +372,7 @@ def export_chunks(built, out: Path, jpeg_quality=80):
             path = out / "chunks" / f"{ch['id']}_lod{lod}.glb"
             bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
                                       export_apply=False, export_gpu_instances=True,
-                                      export_vertex_color="MATERIAL", export_image_format="JPEG",
+                                      export_vertex_color="MATERIAL", export_image_format="AUTO",
                                       export_jpeg_quality=jpeg_quality, export_cameras=False,
                                       export_lights=False, export_yup=True)
             index.append({"id": ch["id"], "lod": lod, "file": f"chunks/{path.name}", "bounds": ch["bounds"],
@@ -396,6 +463,19 @@ def render_views(views, cam, out: Path):
         d = Vector(v["look_at"]) - cam.location
         cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         cam.data.lens = v.get("lens", 28)
+        # a street camera can stand where a prop was placed: hide props right around the lens
+        # (and for a building view, anything standing in the line of sight to the front)
+        a2 = cam.location.xy
+        b2 = Vector(v["look_at"][:2])
+        ab = b2 - a2
+        for ob in bpy.data.objects:
+            if ob.get("tk_prop"):
+                pxy = Vector(ob.matrix_world.translation[:2])
+                near = (pxy - a2).length < 3.5
+                if not near and v["name"].startswith("recipe") and ab.length > 1:
+                    t = max(0.0, min(0.8, (pxy - a2).dot(ab) / ab.length_squared))
+                    near = (pxy - (a2 + ab * t)).length < 3.0
+                ob.hide_render = near
         p = out / "previews" / f"{v['name']}.png"
         sc.render.filepath = str(p)
         t = time.time()

@@ -66,15 +66,61 @@ PROPS = {
     "car_suv.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), repaint=(220, "#c4c7cb"), tex_max=1024),
     "car_hatch.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), tex_max=1024),
     "car_hatch_red.glb": dict(src=f"{RL}/blue-sedan-car.glb", rotz=90, size=("long", 4.6), repaint=(220, "#7e1a1f"), tex_max=1024),
+    # detailed Toyota and Lexus saloons, the commonest private cars on Lagos roads, in their usual paints
+    "car_camry_white.glb": dict(src="github/cars/camry.glb", rotz=90, size=("long", 4.88), decimate=0.16,
+                                mats={"Paint_Color": ("#e6e6e2", .28, .15)}, tex_max=1024),
+    "car_camry_silver.glb": dict(src="github/cars/camry.glb", rotz=90, size=("long", 4.88), decimate=0.16,
+                                 mats={"Paint_Color": ("#a6aaae", .3, .6)}, tex_max=1024),
+    "car_camry_black.glb": dict(src="github/cars/camry.glb", rotz=90, size=("long", 4.88), decimate=0.16,
+                                mats={"Paint_Color": ("#121315", .25, .3)}, tex_max=1024),
+    "taxi_camry.glb": dict(src="github/cars/camry.glb", rotz=90, size=("long", 4.88), decimate=0.16,
+                           mats={"Paint_Color": ("#f0b90e", .35, .1)}, tex_max=1024),
+    "car_corolla_red.glb": dict(src="github/cars/corolla.glb", rotz=90, size=("long", 4.62), decimate=0.04, tex_max=1024),
+    "car_corolla_blue.glb": dict(src="github/cars/corolla.glb", rotz=90, size=("long", 4.62), decimate=0.04,
+                                 mats={"e180body": ("#1c2f55", .3, .4)}, tex_max=1024),
+    "car_corolla_grey.glb": dict(src="github/cars/corolla.glb", rotz=90, size=("long", 4.62), decimate=0.04,
+                                 mats={"e180body": ("#5d6166", .32, .55)}, tex_max=1024),
+    "car_lexus_ls.glb": dict(src="github/cars/ls400.glb", rotz=90, size=("long", 5.0), decimate=0.06, tex_max=1024),
+    # high-roof minibus: white staff bus, and danfo yellow with the black bands
+    "bus_crafter.glb": dict(src="github/cars/crafter.glb", rotz=90, size=("long", 6.8), decimate=0.08, tex_max=1024),
+    "danfo_crafter.glb": dict(src="github/cars/crafter.glb", rotz=90, size=("long", 6.8), decimate=0.08,
+                              mats={"Car_Paint": ("#e9a90a", .45, .1)}, stripes=True, tex_max=1024),
+    # parked motorbike and cargo tricycle
+    "motorbike.glb": dict(src="github/extra/cd_naked-street-motorcycle.glb", rotz=90, size=("long", 2.05), tex_max=1024),
+    "cargo_keke.glb": dict(src="github/extra/cd_cargo-motor-tricycle.glb", rotz=90, size=("long", 2.6), tex_max=1024),
+    # shade trees, a young tree, bushes, potted plants and plantain, all from scanned plants
+    "tree_a.glb": dict(src="polyhaven-models-nature-2/island_tree_01/1k/island_tree_01_1k.gltf", size=("z", 7.5),
+                       thin_leaves=(0.2, 1.5), drop_twigs=0.06, decimate_leaves=0.3, decimate_wood=0.35,  double_sided=True, tex_max=1024),
+    "tree_b.glb": dict(src="polyhaven-models-nature-2/island_tree_02/1k/island_tree_02_1k.gltf", rotz=70, size=("z", 6.5),
+                       thin_leaves=(0.2, 1.5), drop_twigs=0.06, decimate_leaves=0.3, decimate_wood=0.35,  double_sided=True, tex_max=1024),
+    "tree_c.glb": dict(src="polyhaven-models-nature-5/tree_small_02/1k/tree_small_02_1k.gltf", size=("z", 6.0),
+                       thin_leaves=(0.11, 1.7), drop_twigs=0.06, decimate_leaves=0.3, decimate_wood=0.35,  double_sided=True, tex_max=1024),
+    "tree_young.glb": dict(src="x_polyhaven-models-nature-3/pachira_aquatica_01/1k/pachira_aquatica_01_1k.gltf",
+                           keep=["pachira_aquatica_01_bark_d", "pachira_aquatica_01_leaves_d"], size=("z", 3.8),
+                           double_sided=True, tex_max=1024),
+    "bush.glb": dict(src="x_polyhaven-models-nature-5/shrub_04/1k/shrub_04_1k.gltf", size=("z", 1.1), cluster=4,
+                     double_sided=True, tex_max=512),
+    "plant_pot.glb": dict(src="x_polyhaven-models-nature-5/potted_plant_02/1k/potted_plant_02_1k.gltf", size=("z", 0.85),
+                          decimate=0.25, double_sided=True, tex_max=512),
+    "plantain.glb": dict(src="github/extra/cd_banana-plant-tree.glb", size=("z", 3.6), double_sided=True, tex_max=1024),
+    # roadside unipole billboards, two-sided, faces on +X and -X
+    "billboard_a.glb": dict(src="github/bb/rainy.glb", size=("z", 16.8), tex_max=1024,
+                          mats={"Material.034": "texture:gen/ads/bb_0.jpg", "Material.033": "texture:gen/ads/bb_3.jpg", "matte black": ("#2a2b2d", .55, .7), "matte black.001": ("#2a2b2d", .55, .7), "*": ("#6a6c6f", .45, .8)}),
+    "billboard_b.glb": dict(src="github/bb/rainy.glb", size=("z", 16.8), tex_max=1024,
+                          mats={"Material.034": "texture:gen/ads/bb_1.jpg", "Material.033": "texture:gen/ads/bb_4.jpg", "matte black": ("#2a2b2d", .55, .7), "matte black.001": ("#2a2b2d", .55, .7), "*": ("#6a6c6f", .45, .8)}),
+    "billboard_c.glb": dict(src="github/bb/rainy.glb", size=("z", 16.8), tex_max=1024,
+                          mats={"Material.034": "texture:gen/ads/bb_2.jpg", "Material.033": "texture:gen/ads/bb_5.jpg", "matte black": ("#2a2b2d", .55, .7), "matte black.001": ("#2a2b2d", .55, .7), "*": ("#6a6c6f", .45, .8)}),
+    "billboard_d.glb": dict(src="github/bb/rainy.glb", size=("z", 16.8), tex_max=1024,
+                          mats={"Material.034": "texture:gen/ads/bb_3.jpg", "Material.033": "texture:gen/ads/bb_0.jpg", "matte black": ("#2a2b2d", .55, .7), "matte black.001": ("#2a2b2d", .55, .7), "*": ("#6a6c6f", .45, .8)}),
     # market umbrellas: twelve-panel umbrella on a wooden pole, repainted in the colours seen in Lagos markets
-    "parasol_a.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
-                          mats={"resort_teal": ("#b81d26", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
-    "parasol_b.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
-                          mats={"resort_teal": ("#1f4fa8", .85, 0), "resort_ivory": ("#f0c22c", .85, 0)}),
-    "parasol_c.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
-                          mats={"resort_teal": ("#2e7d3c", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
-    "parasol_d.glb": dict(src=f"{RL}/resort_parasol.glb", size=("z", 2.7), double_sided=True,
-                          mats={"resort_teal": ("#f2c618", .85, 0), "resort_ivory": ("#1d1d1f", .85, 0)}),
+    "parasol_a.glb": dict(src=f"{RL}/resort_parasol.glb", size=("long", 3.3), stretch=(1.0, 1.0, 1.22), valance=0.24, double_sided=True,
+                          mats={"resort_brass": ("#5a5751", .9, 0), "resort_wood": ("#8b8f94", .45, .8), "resort_teal": ("#b81d26", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
+    "parasol_b.glb": dict(src=f"{RL}/resort_parasol.glb", size=("long", 3.3), stretch=(1.0, 1.0, 1.22), valance=0.24, double_sided=True,
+                          mats={"resort_brass": ("#5a5751", .9, 0), "resort_wood": ("#8b8f94", .45, .8), "resort_teal": ("#1f4fa8", .85, 0), "resort_ivory": ("#f0c22c", .85, 0)}),
+    "parasol_c.glb": dict(src=f"{RL}/resort_parasol.glb", size=("long", 3.3), stretch=(1.0, 1.0, 1.22), valance=0.24, double_sided=True,
+                          mats={"resort_brass": ("#5a5751", .9, 0), "resort_wood": ("#8b8f94", .45, .8), "resort_teal": ("#2e7d3c", .85, 0), "resort_ivory": ("#ece6d6", .85, 0)}),
+    "parasol_d.glb": dict(src=f"{RL}/resort_parasol.glb", size=("long", 3.3), stretch=(1.0, 1.0, 1.22), valance=0.24, double_sided=True,
+                          mats={"resort_brass": ("#5a5751", .9, 0), "resort_wood": ("#8b8f94", .45, .8), "resort_teal": ("#f2c618", .85, 0), "resort_ivory": ("#1d1d1f", .85, 0)}),
     # coconut and date palms with full frond crowns and hanging nuts
     "palm_a.glb": dict(src=f"{RL}/coconut-palm-tree.glb", size=("z", 12.0), double_sided=True, tex_max=1024),
     "palm_b.glb": dict(src=f"{RL}/tropical-coconut-palm.glb", rotz=40, size=("z", 10.5), double_sided=True, tex_max=1024),
@@ -99,9 +145,14 @@ PROPS = {
         rotz=90, size=("z", 8.0), mats={"*": ("#8d9196", .42, .85)}),  # galvanised steel, not toy white
     "container_kiosk.glb": dict(  # painted roadside kiosk with a serving window and small tables
         src=f"{RL}/street-food-kiosk.glb", rotz=90, size=("z", 2.7), tex_max=1024),
-    "water_tank.glb": dict(
-        src=f"{KENNEY}/survival-kit/kenney_survival-kit/Models/{G}/barrel.glb",
-        rotz=0, size=("z", 1.6), mats={"*": ("#141414", .55, 0)}),
+    "water_tank.glb": dict(  # ribbed rooftop tank on a steel stand, resprayed black plastic, no plants on the lid
+        src="github/extra/tank_aura.glb", size=("z", 2.9), drop_green=True, cut_top=0.855,
+        repaint=(28, "#1c1c1e", 60), tex_max=1024),
+    "okada.glb": dict(  # motorcycle taxi with its rider in a reflective vest
+        src="github/extra/cd_motorcycle-taxi-with-rider.glb", rotz=90, size=("long", 1.95), tex_max=1024),
+    "litter_bottle.glb": dict(  # crushed-looking empty plastic bottle lying on its side
+        src="github/extra/bottle.glb", drop=["Object_12"], rotz=0, size=("long", 0.28), decimate=0.012,
+        mats={"Plastic_transparent": ("#c9d8d2", .35, 0), "label": ("#d8382c", .6, 0)}),
     "barrel.glb": dict(
         src=f"{PHC}/barrel_03/1k/barrel_03_1k.gltf", rotz=0, size=("z", 0.9), tint="#1f4fa8",
         decimate=0.5, tex_max=256),
@@ -404,6 +455,232 @@ def repaint(ob, src_hue: float, hexstr: str, width: float = 40.0):
         img.pack()
         n.image = img
 
+def keep_bin(ob, n: int, i: int):
+    """Sources that lay several variants side by side along X: keep the i-th of n equal slices."""
+    import bmesh
+    mn, mx = bounds(ob)
+    w = (mx.x - mn.x) / n
+    lo, hi = mn.x + i * w, mn.x + (i + 1) * w
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    kill = [f for f in bm.faces if not (lo <= f.calc_center_median().x < hi)]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
+def cluster_bins(ob, n: int, spread: float = 0.12):
+    """Sources with n single sprigs laid out along X: gather them round one root as a full bush."""
+    import math
+    mn, mx = bounds(ob)
+    w = (mx.x - mn.x) / n
+    me = ob.data
+    # bin whole connected pieces by their centre, so no leaf is torn between two sprigs
+    adj = {}
+    for e in me.edges:
+        a, b = e.vertices
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    vbin = {}
+    for v0 in range(len(me.vertices)):
+        if v0 in vbin:
+            continue
+        comp, st = [], [v0]
+        vbin[v0] = -1
+        while st:
+            v = st.pop()
+            comp.append(v)
+            for u in adj.get(v, ()):
+                if u not in vbin:
+                    vbin[u] = -1
+                    st.append(u)
+        cx = sum(me.vertices[v].co.x for v in comp) / len(comp)
+        i = min(n - 1, max(0, int((cx - mn.x) / w)))
+        for v in comp:
+            vbin[v] = i
+    cy = (mn.y + mx.y) / 2
+    for v in me.vertices:
+        i = vbin.get(v.index, 0)
+        x, y = v.co.x - (mn.x + (i + 0.5) * w), v.co.y - cy
+        a = i * 2 * math.pi / n + 0.4
+        ox, oy = spread * w * math.cos(a), spread * w * math.sin(a)
+        v.co.x = x * math.cos(a) - y * math.sin(a) + ox
+        v.co.y = x * math.sin(a) + y * math.cos(a) + oy
+    me.update()
+
+
+def thin_leaves(ob, keep: float, grow: float, match: str = "leaves", seed: int = 3):
+    """Game-weight foliage: keep a share of the leaf cards (whole connected cards, picked at random)
+    and enlarge each kept card about its own centre so the crown stays as full."""
+    import bmesh
+    import random
+    rnd = random.Random(seed)
+    leaf = {i for i, m in enumerate(ob.data.materials) if m and match in m.name}
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    kill, kept = [], 0
+    for f in bm.faces:
+        if f.index in seen or f.material_index not in leaf:
+            continue
+        comp, stack = [], [f]
+        seen.add(f.index)
+        while stack:
+            g = stack.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen and h.material_index in leaf:
+                        seen.add(h.index)
+                        stack.append(h)
+        if rnd.random() < keep:
+            kept += 1
+            vs = {v for g in comp for v in g.verts}
+            c = sum((v.co for v in vs), Vector()) / len(vs)
+            for v in vs:
+                v.co = c + (v.co - c) * grow
+        else:
+            kill.extend(comp)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    print(f"  kept {kept} leaf cards, {len(ob.data.polygons)} faces left")
+
+
+def decimate_wood(ob, ratio: float, match: str = "leaves", leaves: bool = False):
+    """Decimate trunk and branches only (or, with leaves=True, the leaf meshes only)."""
+    leaf = {i for i, m in enumerate(ob.data.materials) if m and match in m.name}
+    vg = ob.vertex_groups.new(name="part")
+    idx = {v for p in ob.data.polygons if (p.material_index in leaf) == leaves for v in p.vertices}
+    vg.add(list(idx), 1.0, "REPLACE")
+    n_all = len(ob.data.polygons)
+    n_part = sum(1 for p in ob.data.polygons if (p.material_index in leaf) == leaves)
+    mod = ob.modifiers.new("decw", "DECIMATE")
+    # the ratio counts the whole mesh, so aim it so only the chosen part shrinks by `ratio`
+    mod.ratio = (n_all - n_part + ratio * n_part) / max(n_all, 1)
+    mod.vertex_group = "part"
+    mod.use_collapse_triangulate = True
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    g = ob.vertex_groups.get("part")
+    if g:
+        ob.vertex_groups.remove(g)
+
+
+def drop_twigs(ob, frac: float, match: str = "leaves"):
+    """Remove the many tiny twig pieces inside a crown; the trunk and main limbs stay."""
+    import bmesh
+    leaf = {i for i, m in enumerate(ob.data.materials) if m and match in m.name}
+    mn, mx = bounds(ob)
+    lim = frac * (mx.z - mn.z)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    # scans arrive split along UV seams: weld the bark first so the trunk reads as one piece
+    wood_v = list({v for f in bm.faces if f.material_index not in leaf for v in f.verts})
+    bmesh.ops.remove_doubles(bm, verts=wood_v, dist=1e-4 * (mx.z - mn.z))
+    bm.faces.ensure_lookup_table()
+    seen, kill = set(), []
+    for f in bm.faces:
+        if f.index in seen or f.material_index in leaf:
+            continue
+        comp, st = [], [f]
+        seen.add(f.index)
+        while st:
+            g = st.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen and h.material_index not in leaf:
+                        seen.add(h.index)
+                        st.append(h)
+        vs = [v.co for g in comp for v in g.verts]
+        size = max(max(c[k] for c in vs) - min(c[k] for c in vs) for k in range(3))
+        if size < lim:
+            kill.extend(comp)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    print(f"  twigs removed: {len(kill)} faces")
+
+
+def umbrella_body(ob, drop: float):
+    """Market umbrella proportions: a hanging valance round the canopy rim and a thicker steel pole."""
+    import bmesh
+    names = [m.name if m else "" for m in ob.data.materials]
+    canopy = {i for i, n in enumerate(names) if "teal" in n or "ivory" in n}
+    pole = {i for i, n in enumerate(names) if "wood" in n}
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    rim = [e for e in bm.edges if len(e.link_faces) == 1 and e.link_faces[0].material_index in canopy
+           and min(v.co.z for v in e.verts) > 1.0]
+    zr = min(v.co.z for e in rim for v in e.verts) if rim else 0
+    rim = [e for e in rim if max(v.co.z for v in e.verts) < zr + 0.15]  # the outer rim only
+    if rim:
+        res = bmesh.ops.extrude_edge_only(bm, edges=rim)
+        nv = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+        bmesh.ops.translate(bm, verts=nv, vec=(0, 0, -drop))
+    pv = {v for f in bm.faces if f.material_index in pole for v in f.verts}
+    cx = sum(v.co.x for v in pv) / max(len(pv), 1)
+    cy = sum(v.co.y for v in pv) / max(len(pv), 1)
+    for v in pv:
+        v.co.x = cx + (v.co.x - cx) * 1.9
+        v.co.y = cy + (v.co.y - cy) * 1.9
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    print(f"  valance on {len(rim)} rim edges")
+
+
+def cut_top(ob, frac: float):
+    """Slice off everything above frac of the height and close the opening with a flat lid."""
+    import bmesh
+    mn, mx = bounds(ob)
+    zc = mn.z + frac * (mx.z - mn.z)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, zc), plane_no=(0, 0, 1), clear_outer=True)
+    edges = [e for e in bm.edges if e.is_boundary and all(abs(v.co.z - zc) < 1e-3 for v in e.verts)]
+    if edges:
+        bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
+def drop_green_faces(ob):
+    """Delete faces whose texture is mostly foliage green (moss and plants grown on a model)."""
+    import bmesh
+    import numpy as np
+    ims = _base_images(ob)
+    if not ims:
+        return
+    im = ims[0][1]
+    w, h = im.size
+    px = np.empty(len(im.pixels), np.float32)
+    im.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    uvl = bm.loops.layers.uv.active
+    kill = []
+    for f in bm.faces:
+        uv = np.mean([l[uvl].uv for l in f.loops], axis=0)
+        x, y = int(uv[0] % 1 * (w - 1)), int(uv[1] % 1 * (h - 1))
+        r, g, b = px[y, x, :3]
+        if g > r * 1.05 and g > b * 1.15:
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    print(f"  dropped {len(kill)} green faces")
+
+
 def grade_bark(ob):
     """Turn orange and red-brown texels (the source's cartoon trunks) into grey-brown bark."""
     import numpy as np
@@ -575,6 +852,29 @@ def main(argv=None):
         bpy.context.view_layer.update()  # join_meshes reads matrix_world
         ob = join_meshes()
         orient_scale(ob, r.get("rotz", 0), r["size"])
+        if r.get("stretch"):
+            ob.data.transform(Matrix.Diagonal((*r["stretch"], 1.0)))
+            ob.data.update()
+        if r.get("drop_green"):
+            drop_green_faces(ob)
+        if r.get("cut_top"):
+            cut_top(ob, r["cut_top"])
+        if r.get("valance"):
+            umbrella_body(ob, r["valance"])
+        if r.get("cluster"):
+            cluster_bins(ob, r["cluster"])
+            orient_scale(ob, 0, r["size"])
+        if r.get("keep_bin"):
+            keep_bin(ob, *r["keep_bin"])
+            orient_scale(ob, 0, r["size"])
+        if r.get("thin_leaves"):
+            thin_leaves(ob, *r["thin_leaves"])
+        if r.get("drop_twigs"):
+            drop_twigs(ob, r["drop_twigs"])
+        if r.get("decimate_wood"):
+            decimate_wood(ob, r["decimate_wood"])
+        if r.get("decimate_leaves"):
+            decimate_wood(ob, r["decimate_leaves"], leaves=True)
         if r.get("anchor") == "back":
             anchor_back(ob)
         if r.get("decimate"):

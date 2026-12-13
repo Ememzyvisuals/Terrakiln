@@ -1,7 +1,7 @@
 {
   "name": "lagos",
   "title": "Lagos, Nigeria",
-  "description": "Dense mixed streets of Lagos Island and the mainland: weathered painted plaster walls with dirty base bands, louvre windows with burglar-proof bars, roll-up shop shutters, zinc awnings and roofs, black water tanks, market stalls and umbrellas, danfos, kekes, coconut palms, electricity poles with overhead lines.",
+  "description": "Dense mixed streets of Lagos Island and the mainland: weathered painted plaster walls with dirty base bands, louvre windows with burglar-proof bars, roll-up shop shutters, zinc awnings and roofs, black water tanks, market stalls and umbrellas, danfos, buses, kekes, okadas, Camrys and Corollas, coconut palms, shade trees, plantain and bushes, electricity poles with overhead lines.",
   "floor_height": 3.0,
   "ground_height": 3.6,
   "floors_by_area": [
@@ -117,15 +117,27 @@
   },
   "props": {
     "danfo": {
-      "file": "danfo.glb",
+      "file": "danfo_crafter.glb",
       "per_100m": {
         "primary": 1.4,
         "secondary": 1.2,
         "tertiary": 0.8
       }
     },
+    "bus": {
+      "file": "bus_crafter.glb",
+      "per_100m": {
+        "primary": 0.6,
+        "secondary": 0.3
+      },
+      "radius": 3.2
+    },
     "keke": {
-      "file": "keke.glb",
+      "files": [
+        "keke.glb",
+        "keke.glb",
+        "cargo_keke.glb"
+      ],
       "per_100m": {
         "secondary": 0.6,
         "tertiary": 0.9,
@@ -134,8 +146,27 @@
         "service": 0.3
       }
     },
+    "okada": {
+      "files": [
+        "okada.glb",
+        "okada.glb",
+        "motorbike.glb"
+      ],
+      "per_100m": {
+        "primary": 0.5,
+        "secondary": 0.7,
+        "tertiary": 0.8,
+        "residential": 0.5,
+        "unclassified": 0.5
+      },
+      "kerb_gap": 0.8,
+      "radius": 0.7,
+      "group": 4,
+      "group_step": 1.0,
+      "angled": true
+    },
     "taxi": {
-      "file": "taxi.glb",
+      "file": "taxi_camry.glb",
       "per_100m": {
         "primary": 0.4,
         "secondary": 0.4,
@@ -144,11 +175,15 @@
     },
     "car": {
       "files": [
-        "car_sedan.glb",
-        "car_sedan_dark.glb",
-        "car_suv.glb",
-        "car_hatch.glb",
-        "car_hatch_red.glb"
+        "car_camry_white.glb",
+        "car_camry_silver.glb",
+        "car_camry_black.glb",
+        "car_corolla_red.glb",
+        "car_corolla_blue.glb",
+        "car_corolla_grey.glb",
+        "car_lexus_ls.glb",
+        "car_camry_silver.glb",
+        "car_corolla_grey.glb"
       ],
       "per_100m": {
         "residential": 1.2,
@@ -160,21 +195,12 @@
     },
     "stall": {
       "files": [
-        "stall_a.glb",
-        "stall_b.glb",
         "stall_c.glb"
       ],
       "spacing": 3.6,
-      "min_shops_nearby": 4
-    },
-    "parasol": {
-      "files": [
-        "parasol_a.glb",
-        "parasol_b.glb",
-        "parasol_c.glb",
-        "parasol_d.glb"
-      ],
-      "share_of_stalls": 0.35
+      "min_shops_nearby": 4,
+      "table_height": 0.8,
+      "chair_chance": 0.7
     },
     "pole": {
       "file": "electric_pole.glb",
@@ -219,6 +245,73 @@
         "carton.glb"
       ],
       "per_stall": 0.6
+    },
+    "goods": {
+      "files": [
+        "basket.glb",
+        "carton.glb",
+        "crate.glb",
+        "basket.glb"
+      ]
+    },
+    "chair": {
+      "file": "chair.glb"
+    },
+    "parasol": {
+      "files": [
+        "parasol_a.glb",
+        "parasol_b.glb",
+        "parasol_c.glb",
+        "parasol_d.glb"
+      ]
+    },
+    "litter": {
+      "files": [
+        "litter_bottle.glb"
+      ],
+      "spacing": 5,
+      "chance": 0.22
+    },
+    "tree": {
+      "files": [
+        "tree_a.glb",
+        "tree_b.glb",
+        "tree_c.glb",
+        "tree_young.glb"
+      ],
+      "share": 0.5
+    },
+    "plantain": {
+      "file": "plantain.glb",
+      "share": 0.2
+    },
+    "bush": {
+      "file": "bush.glb",
+      "spacing": 4,
+      "chance": 0.35
+    },
+    "plant_pot": {
+      "file": "plant_pot.glb"
+    },
+    "billboard": {
+      "files": [
+        "billboard_a.glb",
+        "billboard_b.glb",
+        "billboard_c.glb",
+        "billboard_d.glb"
+      ],
+      "classes": [
+        "primary",
+        "secondary",
+        "trunk",
+        "motorway",
+        "tertiary"
+      ],
+      "spacing": 130,
+      "offset": 4.5,
+      "half_width": 6.5,
+      "radius": 2.5,
+      "angle": 0.55
     }
   }
 }
