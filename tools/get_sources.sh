@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Download the CC0 source packs used by tools/prepare_lagos_pack.py and tools/prepare_textures.py
 # (only needed to rebuild the pack).
-# Usage: sh tools/get_sources.sh ~/placeforge-sources
+# Usage: sh tools/get_sources.sh ~/terrakiln-sources
 set -e
-DEST="${1:-$HOME/placeforge-sources}"
+DEST="${1:-$HOME/terrakiln-sources}"
 mkdir -p "$DEST"
 cd "$DEST"
 for repo in opengameart-kenney-3d-art opengameart-quaternius-3d-art \

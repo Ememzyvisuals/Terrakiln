@@ -1,4 +1,4 @@
-"""Command line: placeforge fetch | build | find | recipe | serve."""
+"""Command line: terrakiln fetch | build | find | recipe | serve."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,7 @@ import sys
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="placeforge", description="Build real places as 3D game levels.")
+    ap = argparse.ArgumentParser(prog="terrakiln", description="Build real places as 3D game levels.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch", help="download and cache map data and terrain")
     f.add_argument("place", nargs="?", help="place name or preset, e.g. lagos-balogun")

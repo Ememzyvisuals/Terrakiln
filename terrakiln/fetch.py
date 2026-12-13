@@ -68,7 +68,7 @@ class Area:
 
 
 def workspace_dir() -> Path:
-    return Path(os.environ.get("PLACEFORGE_HOME", Path.home() / ".placeforge"))
+    return Path(os.environ.get("TERRAKILN_HOME", Path.home() / ".terrakiln"))
 
 
 def area_dir(slug: str) -> Path:
@@ -97,7 +97,7 @@ def geocode(place: str) -> tuple:
     import requests
     r = requests.get("https://nominatim.openstreetmap.org/search",
                      params={"q": place, "format": "json", "limit": 1},
-                     headers={"User-Agent": "placeforge/0.1"}, timeout=30)
+                     headers={"User-Agent": "terrakiln/0.1"}, timeout=30)
     r.raise_for_status()
     hits = r.json()
     if not hits:
@@ -190,7 +190,7 @@ def fetch_osm_extras(bbox: tuple) -> list[dict]:
     out tags center;"""
     try:
         r = requests.post("https://overpass-api.de/api/interpreter", data={"data": q},
-                          headers={"User-Agent": "placeforge/0.1"}, timeout=90)
+                          headers={"User-Agent": "terrakiln/0.1"}, timeout=90)
         r.raise_for_status()
         return [{"osm_id": el["id"], "lat": el["center"]["lat"], "lon": el["center"]["lon"],
                  "tags": el.get("tags", {})}

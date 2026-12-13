@@ -1,6 +1,6 @@
-# PlaceForge
+# Terrakiln
 
-Build a real place as a game-ready 3D level. Give it a place name or a bounding box, and PlaceForge pulls open map data and terrain, builds every street and building in Blender, dresses the streets with local props, and exports compressed GLB chunks with levels of detail for three.js, Godot and Unity. Street photos make chosen buildings look like the real ones. An AI agent drives it all through MCP and cleans up the result in Blender.
+Build a real place as a game-ready 3D level. Give it a place name or a bounding box, and Terrakiln pulls open map data and terrain, builds every street and building in Blender, dresses the streets with local props, and exports compressed GLB chunks with levels of detail for three.js, Godot and Unity. Street photos make chosen buildings look like the real ones. An AI agent drives it all through MCP and cleans up the result in Blender.
 
 ![Balogun Market, Lagos Island](docs/screenshots/balogun_overview.jpg)
 
@@ -14,9 +14,9 @@ The whole Balogun Market district (about 940 x 830 m, 1,269 buildings) builds in
 ## What makes it different
 
 - **Real places, not random cities.** Footprints, roads, bridges, the light rail line, water and terrain come from Overture Maps, OpenStreetMap and Copernicus elevation for anywhere in the world.
-- **Real heights, no account.** Building heights come from Google Open Buildings 2.5D (0.5 m satellite height maps) where it covers the area, and JRC GHS-BUILT-H everywhere else. PlaceForge downloads both itself; nobody needs an Earth Engine or other account.
+- **Real heights, no account.** Building heights come from Google Open Buildings 2.5D (0.5 m satellite height maps) where it covers the area, and JRC GHS-BUILT-H everywhere else. Terrakiln downloads both itself; nobody needs an Earth Engine or other account.
 - **Procedural where it can be, assets where it should be.** Buildings are generated from their real footprints (floors, shops, awnings, burglar bars, balconies, parapets, zinc roofs) and covered in scanned PBR textures. A kit of scanned models is fitted into them: roll-up shutter doors sized to each shop bay, iron gates, wall AC units. Vehicles, stalls, tables, generators, chairs, jerrycans, drums, poles and trees are refined ready-made models, placed by rules.
-- **Photos become recipes, not meshes.** The agent looks at a street photo and writes a short recipe (floors, shop bays, colours, roof, window style). PlaceForge builds that on the building's real footprint, and can paste the straightened photo on the front wall.
+- **Photos become recipes, not meshes.** The agent looks at a street photo and writes a short recipe (floors, shop bays, colours, roof, window style). Terrakiln builds that on the building's real footprint, and can paste the straightened photo on the front wall.
 - **Style packs make it local.** A pack is a folder of colours, rules and props. The Lagos pack ships danfos, taxis, market stalls and tables, parasols, container kiosks, black water tanks, generators, plastic chairs, palms, rusty and galvanised zinc and roll-up shutters in four colours. A new city is a new folder.
 - **Game-ready output.** 200 m chunks, two levels of detail, GPU-instanced props, meshopt compression, plus a `.blend` of the whole district for clean-up.
 
@@ -26,33 +26,33 @@ The whole Balogun Market district (about 940 x 830 m, 1,269 buildings) builds in
 2. In a terminal:
 
 ```
-git clone <this repo> placeforge
-cd placeforge
+git clone <this repo> terrakiln
+cd terrakiln
 pip install -e ".[mcp]"
 ```
 
-3. Tell PlaceForge where Blender is.
+3. Tell Terrakiln where Blender is.
 
 Windows (PowerShell):
 ```
-setx PLACEFORGE_BLENDER "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+setx TERRAKILN_BLENDER "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
 ```
 macOS:
 ```
-export PLACEFORGE_BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+export TERRAKILN_BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 ```
 If `pip install bpy` works for your Python, you can skip this step.
 
 ## Build a place from the command line
 
 ```
-placeforge fetch lagos-balogun
-placeforge build lagos-balogun
+terrakiln fetch lagos-balogun
+terrakiln build lagos-balogun
 ```
 
-Any place works: `placeforge fetch "Yaba, Lagos"` or `placeforge fetch --bbox 3.3840,6.4505,3.3925,6.4580 --slug my-area`. Areas are limited to about 9 km2 per build.
+Any place works: `terrakiln fetch "Yaba, Lagos"` or `terrakiln fetch --bbox 3.3840,6.4505,3.3925,6.4580 --slug my-area`. Areas are limited to about 9 km2 per build.
 
-Everything is written to `~/.placeforge/areas/<slug>/` (set `PLACEFORGE_HOME` to move it):
+Everything is written to `~/.terrakiln/areas/<slug>/` (set `TERRAKILN_HOME` to move it):
 
 | Path | What it is |
 |---|---|
@@ -78,10 +78,10 @@ Add this to your MCP client config (Claude Desktop, Claude Code, Cursor and othe
 ```json
 {
   "mcpServers": {
-    "placeforge": {
-      "command": "placeforge",
+    "terrakiln": {
+      "command": "terrakiln",
       "args": ["serve"],
-      "env": { "PLACEFORGE_BLENDER": "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe" }
+      "env": { "TERRAKILN_BLENDER": "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe" }
     }
   }
 }
@@ -122,17 +122,17 @@ Every field is optional; the style pack fills the rest. Add `photo_facade.corner
 
 ## How it works
 
-1. **Fetch** (`placeforge/fetch.py`): Overture Maps buildings, roads, land use, water and places, read straight from Overture's public cloud storage; Copernicus GLO-30 terrain; extra OpenStreetMap tags where available.
-2. **Layout** (`placeforge/layout.py`): projects to metres, reads each building's height from the height maps (`placeforge/heights.py`) and estimates floors only where nothing covers it (footprint size and shop density), finds which walls face a street, cuts road, sidewalk and bridge shapes, and places props with the style pack's rules.
-3. **Geometry** (`placeforge/geometry.py`): pure NumPy. Builds walls with real window openings, shops, awnings, balconies, roofs, roads, kerbs, ground and elevated decks into per-chunk buffers.
-4. **Blender** (`placeforge/blender/build_scene.py`): runs as its own process. Makes meshes and materials, instances props, renders previews, saves the `.blend` and exports GLB.
+1. **Fetch** (`terrakiln/fetch.py`): Overture Maps buildings, roads, land use, water and places, read straight from Overture's public cloud storage; Copernicus GLO-30 terrain; extra OpenStreetMap tags where available.
+2. **Layout** (`terrakiln/layout.py`): projects to metres, reads each building's height from the height maps (`terrakiln/heights.py`) and estimates floors only where nothing covers it (footprint size and shop density), finds which walls face a street, cuts road, sidewalk and bridge shapes, and places props with the style pack's rules.
+3. **Geometry** (`terrakiln/geometry.py`): pure NumPy. Builds walls with real window openings, shops, awnings, balconies, roofs, roads, kerbs, ground and elevated decks into per-chunk buffers.
+4. **Blender** (`terrakiln/blender/build_scene.py`): runs as its own process. Makes meshes and materials, instances props, renders previews, saves the `.blend` and exports GLB.
 5. **Compress**: gltf-transform meshopt.
 
-Blender runs as a separate process and the rest of PlaceForge never imports it, so PlaceForge itself stays MIT licensed.
+Blender runs as a separate process and the rest of Terrakiln never imports it, so Terrakiln itself stays MIT licensed.
 
 ### Style packs
 
-`placeforge/stylepacks/lagos/pack.json` holds floor heights, colour lists, roof rules and prop rules (how many danfos per 100 m of road, stall spacing near shops, pole spacing, palms in parks). `props/` holds the refined GLB props and `textures/` the tiling textures. `tools/prepare_lagos_pack.py` rebuilds the props from their sources: it joins parts, turns each prop to face +X, scales it to real size, puts the origin at the bottom centre (or the back face at the wall for kit pieces), cuts the polygon count, repaints it and exports it. `tools/prepare_textures.py` turns scanned PBR sets into the pack's textures: corrugated sheets are turned to run down the roof slope and walls are made near neutral so each building's colour shows through. `tools/get_sources.sh` downloads both kinds of source.
+`terrakiln/stylepacks/lagos/pack.json` holds floor heights, colour lists, roof rules and prop rules (how many danfos per 100 m of road, stall spacing near shops, pole spacing, palms in parks). `props/` holds the refined GLB props and `textures/` the tiling textures. `tools/prepare_lagos_pack.py` rebuilds the props from their sources: it joins parts, turns each prop to face +X, scales it to real size, puts the origin at the bottom centre (or the back face at the wall for kit pieces), cuts the polygon count, repaints it and exports it. `tools/prepare_textures.py` turns scanned PBR sets into the pack's textures: corrugated sheets are turned to run down the roof slope and walls are made near neutral so each building's colour shows through. `tools/get_sources.sh` downloads both kinds of source.
 
 ## Status
 

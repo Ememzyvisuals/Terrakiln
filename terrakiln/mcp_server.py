@@ -1,6 +1,6 @@
-"""PlaceForge MCP server: map data plus photos in, a game-ready 3D place out.
+"""Terrakiln MCP server: map data plus photos in, a game-ready 3D place out.
 
-Run with `placeforge serve` (stdio). Tools:
+Run with `terrakiln serve` (stdio). Tools:
   fetch_area      download and cache map data and terrain for a place
   find_buildings  list real buildings near a point or on a street, to match a photo
   recipe_fields   what a facade recipe can say
@@ -24,13 +24,13 @@ from .build import build_area as _build_area
 from .layout import find_buildings as _find_buildings
 from .recipes import RECIPE_FIELDS, save_recipe
 
-INSTRUCTIONS = """PlaceForge builds a real place as a 3D game level.
+INSTRUCTIONS = """Terrakiln builds a real place as a 3D game level.
 Typical flow: fetch_area (a place name, a preset like lagos-balogun, or a bbox) -> build_area -> preview.
 To make a building look like a street photo: find_buildings near where the photo was taken, look at the
 photo, fill a recipe (see recipe_fields) and call apply_photo, then build_area again.
 After a build, open district.blend in Blender to clean up anything the previews show."""
 
-server = _Server("placeforge", instructions=INSTRUCTIONS)
+server = _Server("terrakiln", instructions=INSTRUCTIONS)
 
 
 def _log(*a):

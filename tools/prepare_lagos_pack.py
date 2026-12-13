@@ -2,7 +2,7 @@
 
 Run with Blender's Python (pip package `bpy`, or `blender -b -P`):
 
-    python tools/prepare_lagos_pack.py --src ~/placeforge-sources --out placeforge/stylepacks/lagos
+    python tools/prepare_lagos_pack.py --src ~/terrakiln-sources --out terrakiln/stylepacks/lagos
 
 Every prop is cleaned the same way before it goes into the pack:
   * all meshes joined into one object, parents and transforms applied

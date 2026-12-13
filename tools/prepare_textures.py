@@ -1,7 +1,7 @@
 """Turn downloaded scanned PBR sets into the style pack's tileable textures.
 
 Run tools/get_sources.sh first, then:
-    python tools/prepare_textures.py --src ~/placeforge-sources --pack lagos
+    python tools/prepare_textures.py --src ~/terrakiln-sources --pack lagos
 
 Walls, shutters and roofs are multiplied by a per building vertex colour, so
 those maps are made near neutral here and only keep their dirt and relief.
@@ -64,7 +64,7 @@ def main():
     ap.add_argument("--only", nargs="*")
     args = ap.parse_args()
     src = Path(args.src).expanduser()
-    out = Path(__file__).resolve().parents[1] / "placeforge" / "stylepacks" / args.pack / "textures"
+    out = Path(__file__).resolve().parents[1] / "terrakiln" / "stylepacks" / args.pack / "textures"
     out.mkdir(parents=True, exist_ok=True)
     for name, (repo, tex, rot, sat, target) in TEXTURES.items():
         if args.only and name not in args.only:

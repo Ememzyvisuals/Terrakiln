@@ -27,8 +27,8 @@ class BlenderNotFound(RuntimeError):
 
 
 def blender_command() -> list[str]:
-    """How to run Blender here: $PLACEFORGE_BLENDER, the bpy module in this Python, or blender on PATH."""
-    exe = os.environ.get("PLACEFORGE_BLENDER")
+    """How to run Blender here: $TERRAKILN_BLENDER, the bpy module in this Python, or blender on PATH."""
+    exe = os.environ.get("TERRAKILN_BLENDER")
     if exe:
         return [exe, "-b", "--factory-startup", "--python", str(SCENE_SCRIPT), "--"]
     if importlib.util.find_spec("bpy") is not None:
@@ -36,7 +36,7 @@ def blender_command() -> list[str]:
     found = shutil.which("blender")
     if found:
         return [found, "-b", "--factory-startup", "--python", str(SCENE_SCRIPT), "--"]
-    raise BlenderNotFound("Blender not found. Install Blender 4.2 or newer and set PLACEFORGE_BLENDER "
+    raise BlenderNotFound("Blender not found. Install Blender 4.2 or newer and set TERRAKILN_BLENDER "
                           "to its executable, or `pip install bpy` in this Python.")
 
 

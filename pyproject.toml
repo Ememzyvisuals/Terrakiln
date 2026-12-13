@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "placeforge"
+name = "terrakiln"
 version = "0.2.0"
 description = "Build real places as game-ready 3D levels from open map data, street photos and Blender."
 readme = "README.md"
@@ -27,10 +27,10 @@ mcp = ["mcp>=1.9"]
 blender = ["bpy"]
 
 [project.scripts]
-placeforge = "placeforge.cli:main"
+terrakiln = "terrakiln.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["placeforge*"]
+include = ["terrakiln*"]
 
 [tool.setuptools.package-data]
-placeforge = ["stylepacks/*/pack.json", "stylepacks/*/props/*.glb", "stylepacks/*/textures/*.jpg"]
+terrakiln = ["stylepacks/*/pack.json", "stylepacks/*/props/*.glb", "stylepacks/*/textures/*.jpg"]

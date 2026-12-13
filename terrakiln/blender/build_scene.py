@@ -1,11 +1,11 @@
-"""Turn PlaceForge geometry buffers into a Blender scene, GLB chunks and preview renders.
+"""Turn Terrakiln geometry buffers into a Blender scene, GLB chunks and preview renders.
 
 This file runs inside Blender's Python (the pip `bpy` module, or `blender -b -P`).
-PlaceForge starts it as a separate process, so the rest of PlaceForge never
-imports Blender. It only reads the chunk folder that `placeforge.geometry`
+Terrakiln starts it as a separate process, so the rest of Terrakiln never
+imports Blender. It only reads the chunk folder that `terrakiln.geometry`
 wrote (manifest.json plus .npz buffers) and the style pack folder.
 
-    python -m placeforge.blender.build_scene --chunks DIR --pack DIR --out DIR \
+    python -m terrakiln.blender.build_scene --chunks DIR --pack DIR --out DIR \
         [--views views.json] [--blend] [--samples 24] [--res 1280x720]
 """
 from __future__ import annotations

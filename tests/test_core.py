@@ -3,9 +3,9 @@ import pytest
 from PIL import Image
 from shapely.geometry import Polygon
 
-from placeforge.geometry import Buf, cap_polygon, flat
-from placeforge.photos import rectify
-from placeforge.recipes import RecipeError, validate
+from terrakiln.geometry import Buf, cap_polygon, flat
+from terrakiln.photos import rectify
+from terrakiln.recipes import RecipeError, validate
 
 
 def test_recipe_validation_clamps_and_rejects():
