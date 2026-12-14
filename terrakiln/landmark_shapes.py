@@ -23,6 +23,12 @@ shape fields (all optional except kit):
     stadium: stand_height (m), stand_depth (m), seat_colors (list of hex), roof (main | both | none),
              track (bool), track_color (hex), floodlights (0 to 4), scoreboard (bool)
              The stadium kit replaces the generated body: stands, pitch, track, roof and masts.
+    gate:    span (m of road the portal crosses), height (m to the top of the beam), lean (m the
+             outer pylons lean out at the top), island (bool, a middle pylon between the two
+             carriageways), clock (bool, a lit clock on top), booths (0 to 2 security booths),
+             barriers (bool), sign_text (the lettering on the beam), sign_color (hex),
+             letter_color (hex). A gate stands across a road, so its template is placed with
+             match.at = [lon, lat] (snapped onto the nearest road), not on a building footprint.
 """
 from __future__ import annotations
 
@@ -31,8 +37,8 @@ import math
 import numpy as np
 from shapely.geometry import Point, Polygon
 
-KITS = ("mosque", "church", "tower", "rotunda", "terminal", "civic", "stadium")
-BODYLESS = ("stadium",)       # kits that draw the whole building, with no generated walls
+KITS = ("mosque", "church", "tower", "rotunda", "terminal", "civic", "stadium", "gate")
+BODYLESS = ("stadium", "gate")       # kits that draw the whole building, with no generated walls
 
 SHAPE_FIELDS = {
     "kit": "mosque | church | tower | rotunda | terminal | civic | stadium",
@@ -42,16 +48,24 @@ SHAPE_FIELDS = {
     "dome_shape": "mosque: round | onion | low", "minarets": "mosque: 0 to 4",
     "minaret_height": "mosque: metres", "finial": "mosque: crescent | none",
     "tower": "church: front | none", "tower_height": "church: metres above the eaves",
-    "spire_height": "church: metres", "pinnacles": "church: true | false",
+    "spire_height": "church: metres, 0 for a flat-topped tower", "pinnacles": "church: true | false",
+    "clock": "church: true | false, clock faces on the tower",
     "crown": "tower: plant | stepped | none", "mast_height": "tower: metres",
     "podium_floors": "tower: int, floors of a wider base", "fins": "tower: metres between vertical fins, 0 none",
-    "cap_rise": "rotunda: metres", "folds": "rotunda: int", "overhang": "rotunda: metres", "fold_depth": "rotunda: metres the rim zigzags up and down",
+    "cap_rise": "rotunda: metres", "folds": "rotunda: int",
+    "drum_height": "rotunda: metres of glazed drum ringed by leaning ribs above the podium, 0 for the plain cap",
+    "drum_radius": "rotunda: 0.5 to 0.9 of the footprint radius", "rib_lean": "rotunda: metres the ribs lean out",
+    "glass": "rotunda: hex colour of the drum glazing", "overhang": "rotunda: metres", "fold_depth": "rotunda: metres the rim zigzags up and down",
     "canopy_overhang": "terminal: metres", "canopy_rise": "terminal: metres", "columns": "terminal: bool, civic: int",
     "column_floors": "civic: int", "pediment": "civic: true | false",
     "stand_height": "stadium: metres to the top row", "stand_depth": "stadium: metres from pitch wall to back wall",
     "seat_colors": "stadium: list of hex, in turn round the bowl", "roof": "stadium: main | both | none",
     "track": "stadium: true | false", "track_color": "stadium: hex", "floodlights": "stadium: 0 to 4",
     "scoreboard": "stadium: true | false",
+    "span": "gate: metres of road crossed", "height": "gate: metres to the top of the beam",
+    "lean": "gate: metres the outer pylons lean out", "island": "gate: true | false",
+    "clock": "gate: true | false", "booths": "gate: 0 to 2", "barriers": "gate: true | false",
+    "sign_text": "gate: lettering on the beam", "sign_color": "gate: hex", "letter_color": "gate: hex",
 }
 
 
@@ -242,7 +256,7 @@ def gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=None):
             buf.add("glass", [[*l2, z1 - tip], [*r2, z1 - tip], [*m2, z1]], [(0, 0), (1, 0), (0.5, 1)], glass, [[0, 1, 2]])
 
 
-def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinnacles=True):
+def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinnacles=True, clock=False):
     from .geometry import box_oriented
     box_oriented(buf, "plaster", (cx, cy, z0), (w, w, h), heading, wall, uvscale=3.0)
     # belfry louvres on each face
@@ -253,17 +267,106 @@ def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinna
         px, py = cx + nx * (w / 2 + 0.02), cy + ny * (w / 2 + 0.02)
         box_oriented(buf, "louvre", (px, py, z0 + h - 4.2), (0.04, w * 0.38, 2.6), a, _rgb("#3a3530"))
         box_oriented(buf, "concrete", (px, py, z0 + h - 0.6), (0.25, w + 0.1, 0.6), a, trim)
-    lathe(buf, "paint", cx, cy, [(w * 0.62, z0 + h), (w * 0.62, z0 + h + 0.3), (0.0, z0 + h + spire)], accent, segs=4,
-          phase=heading + math.pi / 4)
-    lathe(buf, "frame", cx, cy, [(0.06, z0 + h + spire - 0.1), (0.04, z0 + h + spire + 1.6), (0, z0 + h + spire + 1.7)],
-          _rgb("#c9a34a"), segs=6)
-    box_oriented(buf, "frame", (cx, cy, z0 + h + spire + 1.0), (0.08, 0.7, 0.08), heading, _rgb("#c9a34a"))
+    if clock:
+        # a white clock face with dark hands on each side, below the belfry
+        for k in range(4):
+            a = heading + k * math.pi / 2
+            nx, ny = math.cos(a), math.sin(a)
+            r = w * 0.27
+            zc = z0 + h - 4.2 - r - 1.2
+            px, py = cx + nx * (w / 2 + 0.06), cy + ny * (w / 2 + 0.06)
+            tx, ty = -ny, nx
+            ring = [(px + tx * r * math.cos(t) , py + ty * r * math.cos(t), zc + r * math.sin(t))
+                    for t in np.linspace(0, 2 * math.pi, 25)[:-1]]
+            buf.add("paint", [(px, py, zc)] + ring, [(0.5, 0.5)] * 25, _rgb("#f1efe8"),
+                    [[0, 1 + i, 1 + (i + 1) % 24] for i in range(24)])
+            for ang, ln in ((math.pi / 2 - 0.5, 0.8), (math.pi / 2 + 1.9, 0.55)):
+                ex, ez = math.cos(ang) * r * ln, math.sin(ang) * r * ln
+                q0 = np.array([px + nx * 0.03, py + ny * 0.03])
+                hx, hy = tx * ex, ty * ex
+                buf.quad("paint", (q0[0] - tx * 0.06, q0[1] - ty * 0.06, zc), (q0[0] + tx * 0.06, q0[1] + ty * 0.06, zc),
+                         (q0[0] + hx + tx * 0.04, q0[1] + hy + ty * 0.04, zc + ez), (q0[0] + hx - tx * 0.04, q0[1] + hy - ty * 0.04, zc + ez),
+                         [(0, 0), (1, 0), (1, 1), (0, 1)], _rgb("#1c1c1e"))
+    if spire > 0:
+        lathe(buf, "paint", cx, cy, [(w * 0.62, z0 + h), (w * 0.62, z0 + h + 0.3), (0.0, z0 + h + spire)], accent, segs=4,
+              phase=heading + math.pi / 4)
+        lathe(buf, "frame", cx, cy, [(0.06, z0 + h + spire - 0.1), (0.04, z0 + h + spire + 1.6), (0, z0 + h + spire + 1.7)],
+              _rgb("#c9a34a"), segs=6)
+        box_oriented(buf, "frame", (cx, cy, z0 + h + spire + 1.0), (0.08, 0.7, 0.08), heading, _rgb("#c9a34a"))
+    else:
+        # a flat top behind a parapet, as on towers that never got their spire
+        box_oriented(buf, "concrete", (cx, cy, z0 + h - 0.1), (w + 0.5, w + 0.5, 1.3), heading, trim)
     if pinnacles:
         for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
             px = cx + (dx * c - dy * s) * w / 2
             py = cy + (dx * s + dy * c) * w / 2
             lathe(buf, "plaster", px, py, [(0.35, z0 + h), (0.35, z0 + h + 1.0), (0.0, z0 + h + 2.6)], wall, segs=4,
                   phase=heading + math.pi / 4)
+
+
+def rib_crown(buf, cx, cy, z, R, sh, accent, trim, detail=0):
+    """The National Theatre as it stands: on a wide low podium, a dark glazed drum ringed by white
+    ribs that lean outwards as they rise; their tops carry a white rim that dips in a V between
+    every two ribs, and a shallow roof with a small crown covers it all."""
+    n = max(8, int(sh.get("folds", 28)))
+    Rd = R * float(sh.get("drum_radius", 0.72))
+    hd = float(sh.get("drum_height", 14.0))
+    lean = float(sh.get("rib_lean", 6.0))
+    rise = float(sh.get("cap_rise", 8.0))
+    dip = float(sh.get("fold_depth", 4.0))
+    white = trim
+    glass = _rgb(sh.get("glass", "#2b3034"))
+    segs = 2 * n
+    # the glazed drum, set back behind the ribs, with white floor bands
+    lathe(buf, "glass", cx, cy, [(Rd - 1.2, z), (Rd - 1.2 + lean * 0.55, z + hd)], glass, segs=segs)
+    for f in (0.33, 0.66):
+        rr = Rd - 1.0 + lean * 0.55 * f
+        lathe(buf, "concrete", cx, cy, [(rr + 0.5, z + hd * f - 0.35), (rr + 0.5, z + hd * f + 0.35)], white, segs=segs)
+    # the ribs: leaning blades, one at every rim peak
+    for j in range(n):
+        a = 2 * math.pi * j / n
+        ca, sa = math.cos(a), math.sin(a)
+        ta = np.array([-sa, ca])
+        rdir = np.array([ca, sa])
+        def ring(r, zz, wt, dp):
+            c0 = np.array([cx, cy]) + rdir * r
+            return [(*(c0 - ta * wt - rdir * dp), zz), (*(c0 - ta * wt + rdir * dp), zz),
+                    (*(c0 + ta * wt + rdir * dp), zz), (*(c0 + ta * wt - rdir * dp), zz)]
+        hexa(buf, "concrete", ring(Rd, z - 0.2, 0.75, 0.8) + ring(Rd + lean, z + hd + dip, 0.55, 0.6), white)
+    # the rim: a white band whose top and bottom zigzag, high at each rib and low between them
+    Rr = Rd + lean
+    top_v, uv, tris = [], [], []
+    for j in range(segs + 1):
+        a = 2 * math.pi * j / segs
+        up = dip if j % 2 == 0 else 0.0
+        x, y = cx + (Rr + 0.7) * math.cos(a), cy + (Rr + 0.7) * math.sin(a)
+        top_v += [(x, y, z + hd - 1.8 + up), (x, y, z + hd + 0.6 + up)]
+        uv += [(j * 0.5, 0), (j * 0.5, 1)]
+    for j in range(segs):
+        q = 2 * j
+        tris += [(q, q + 2, q + 3), (q, q + 3, q + 1)]
+    buf.add("concrete", top_v, uv, white, tris)
+    # the roof: from the rim's top, a shallow dome, then a small crown
+    rows = []
+    for k in range(6):
+        t = k / 5
+        rows.append((Rr * (1 - 0.82 * t), z + hd + 0.6 + rise * math.sin(t * math.pi / 2)))
+    verts, ruv, rt = [], [], []
+    w = segs + 1
+    for i, (r, h) in enumerate(rows):
+        for j in range(segs + 1):
+            a = 2 * math.pi * j / segs
+            up = dip * (1 - i / 5) ** 2 if j % 2 == 0 else 0.0
+            verts.append((cx + r * math.cos(a), cy + r * math.sin(a), h + up))
+            ruv.append((j * 0.5, i))
+    for i in range(len(rows) - 1):
+        for j in range(segs):
+            q = i * w + j
+            rt += [(q, q + 1, q + w + 1), (q, q + w + 1, q + w)]
+    buf.add("paint", verts, ruv, accent, rt)
+    zc = rows[-1][1]
+    Rc = rows[-1][0]
+    lathe(buf, "concrete", cx, cy, [(Rc, zc - 0.5), (Rc, zc + 2.2), (Rc * 0.7, zc + 3.2), (0.0, zc + 3.6)], white, segs=segs)
 
 
 def folded_cap(buf, cx, cy, z, R, rise, folds, overhang, accent, wall, fold_depth=None, detail=0):
@@ -450,7 +553,8 @@ def add_features(buf, b, detail=0):
             p = mid - n * (w / 2 - 0.4)
             th = float(sh.get("tower_height", 12.0))
             spire_tower(buf, p[0], p[1], base - 0.3, w, (top - base) + th, float(sh.get("spire_height", 14.0)),
-                        math.atan2(d[1], d[0]), wall, accent, trim, pinnacles=bool(sh.get("pinnacles", True)) and not detail)
+                        math.atan2(d[1], d[0]), wall, accent, trim, pinnacles=bool(sh.get("pinnacles", True)) and not detail,
+                        clock=bool(sh.get("clock", False)) and not detail)
             tb = Point(*p).buffer(w * 0.75)
         else:
             tb = None
@@ -496,6 +600,9 @@ def add_features(buf, b, detail=0):
             box_oriented(buf, "glass", (ctr[0], ctr[1], base - 0.3), (Lu + 5, Lv + 5, zp - base + 0.3), heading,
                          _rgb("#6f8796"))
             box_oriented(buf, "concrete", (ctr[0], ctr[1], zp), (Lu + 5.4, Lv + 5.4, 0.8), heading, trim)
+    elif kit == "rotunda" and float(sh.get("drum_height", 0) or 0) > 0:
+        R = math.sqrt(poly.area / math.pi)
+        rib_crown(buf, ctr[0], ctr[1], roof_z, R, sh, accent, trim, detail=detail)
     elif kit == "rotunda":
         R = math.sqrt(poly.area / math.pi)
         folded_cap(buf, ctr[0], ctr[1], roof_z, R, float(sh.get("cap_rise", R * 0.22)), int(sh.get("folds", 24)),
@@ -511,6 +618,127 @@ def add_features(buf, b, detail=0):
                   pediment=bool(sh.get("pediment", True)))
     elif kit == "stadium":
         stadium(buf, ctr, u, v, Lu, Lv, base, sh, wall, trim, detail)
+    elif kit == "gate":
+        gate(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail)
+
+
+# ------------------------------------------------------------------ gate
+def hexa(buf, mat, P, col, uvscale=2.0):
+    """A six-faced solid from 8 corners: P[0:4] the bottom ring, P[4:8] the top ring, both
+    counter-clockwise seen from above. Leaning and tapering blocks are made this way."""
+    P = [np.asarray(p, dtype=float) for p in P]
+    def q(a, b_, c, d):
+        w = float(np.linalg.norm(P[b_] - P[a])) or 1.0
+        h = float(np.linalg.norm(P[d] - P[a])) or 1.0
+        buf.quad(mat, P[a], P[b_], P[c], P[d], [[0, 0], [w / uvscale, 0], [w / uvscale, h / uvscale], [0, h / uvscale]], col)
+    for i in range(4):
+        j = (i + 1) % 4
+        q(i, j, j + 4, i + 4)
+    q(4, 5, 6, 7)
+    q(3, 2, 1, 0)
+
+
+def _ring(ctr, u, v, uu, vv, z):
+    return [(*(ctr + u * a + v * c), z) for a, c in zip(uu, vv)]
+
+
+def gate(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
+    """A campus or estate gate across a road: angular pylons leaning out at the top, a deep beam
+    with the name on both faces, a middle pylon on the island between the carriageways, a clock
+    on top, security booths and boom barriers."""
+    from .geometry import box_oriented
+    if u[0] * v[1] - u[1] * v[0] < 0:
+        v = -v                      # keep u, v, up right-handed so every ring winds the same way
+    span = float(sh.get("span", 14.0))
+    H = float(sh.get("height", 10.0))
+    lean = float(sh.get("lean", 1.4))
+    pw, dep = 2.6, 3.0
+    S = span + 3.0                          # the clear opening: the road and a little of each kerb
+    hd = math.atan2(u[1], u[0])
+    z0 = base - 0.3
+    beam_lo, beam_hi = H - 3.0, H
+    for side in (-1, 1):
+        # outer pylon: a tapering block whose top leans outwards, taller than the beam
+        a0, a1 = S / 2, S / 2 + pw
+        bot_u = [a0, a1, a1, a0]
+        top_u = [a0 + lean, a1 + lean * 1.1, a1 + lean * 1.1, a0 + lean]
+        vv = [-dep / 2, -dep / 2, dep / 2, dep / 2]
+        if side < 0:   # mirrored, and reordered so the ring stays counter-clockwise
+            bot_u = [-a1, -a0, -a0, -a1]
+            top_u = [-(a1 + lean * 1.1), -(a0 + lean), -(a0 + lean), -(a1 + lean * 1.1)]
+        top_z = H + 2.6
+        P = _ring(ctr, u, v, bot_u, vv, z0) + _ring(ctr, u, v, top_u, vv, top_z)
+        hexa(buf, "concrete", P, wall)
+        # a slanted cap: the top of the pylon cut at an angle, in the accent colour
+        cu = [x + (0.0) for x in top_u]
+        hi = [top_z, top_z + 1.6] if side > 0 else [top_z + 1.6, top_z]
+        Pc = _ring(ctr, u, v, cu, [x * 1.04 for x in vv], top_z) + \
+            [(*(ctr + u * cu[0] + v * vv[0] * 1.04), hi[0]), (*(ctr + u * cu[1] + v * vv[1] * 1.04), hi[1]),
+             (*(ctr + u * cu[2] + v * vv[2] * 1.04), hi[1]), (*(ctr + u * cu[3] + v * vv[3] * 1.04), hi[0])]
+        hexa(buf, "paint", Pc, accent)
+        # a groove up the face of each pylon, leaning with it
+        for f in (-1, 1):
+            g0 = (a0 + a1) / 2 * side
+            g1 = g0 + side * lean * 1.05
+            ff = f * (dep / 2 + 0.03)
+            ring_b = _ring(ctr, u, v, [g0 - 0.18, g0 + 0.18, g0 + 0.18, g0 - 0.18], [ff - 0.03, ff - 0.03, ff + 0.03, ff + 0.03], z0 + 1.0)
+            ring_t = _ring(ctr, u, v, [g1 - 0.18, g1 + 0.18, g1 + 0.18, g1 - 0.18], [ff - 0.03, ff - 0.03, ff + 0.03, ff + 0.03], top_z - 0.6)
+            hexa(buf, "paint", ring_b + ring_t, trim)
+    # the beam across the road
+    Lb = S + 2 * pw + 0.8
+    box_oriented(buf, "concrete", (ctr[0], ctr[1], beam_lo), (Lb, dep * 0.8, beam_hi - beam_lo), hd, wall)
+    box_oriented(buf, "paint", (ctr[0], ctr[1], beam_lo - 0.25), (Lb + 0.2, dep * 0.8 + 0.2, 0.25), hd, trim)
+    sign = (b["landmark"].get("sign_mat"))
+    if sign:
+        for f in (-1, 1):
+            n = v * f
+            p = ctr + n * (dep * 0.4 + 0.03)
+            za, zb = beam_lo + 0.35, beam_hi - 0.35
+            # between the pylons' inner faces, which lean outwards as they rise
+            w2 = S / 2 + lean * (za - z0) / (H + 2.6 - z0) - 0.35
+            pa = p + u * w2 * f      # left edge as seen from in front of this face
+            pb = p - u * w2 * f
+            buf.quad(sign, (*pa, za), (*pb, za), (*pb, zb), (*pa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], np.ones(4, np.float32))
+    # the middle pylon on the island between the carriageways
+    if sh.get("island", True) and span >= 9:
+        box_oriented(buf, "concrete", (ctr[0], ctr[1], z0 + 0.3), (1.8, 12.0, 0.22), hd, trim)   # kerbed island
+        P = _ring(ctr, u, v, [-0.9, 0.9, 0.9, -0.9], [-1.1, -1.1, 1.1, 1.1], z0) + \
+            _ring(ctr, u, v, [-0.7, 0.7, 0.7, -0.7], [-0.9, -0.9, 0.9, 0.9], beam_lo)
+        hexa(buf, "concrete", P, wall)
+    # a clock on top of the beam, its face on both sides
+    if sh.get("clock", True):
+        cw, ch = 3.4, 1.5
+        box_oriented(buf, "paint", (ctr[0], ctr[1], beam_hi), (cw, 0.7, ch), hd, accent)
+        clk = b["landmark"].get("clock_mat")
+        if clk:
+            for f in (-1, 1):
+                p = ctr + v * f * 0.37
+                pa, pb = p + u * (cw / 2 - 0.15) * f, p - u * (cw / 2 - 0.15) * f
+                buf.quad(clk, (*pa, beam_hi + 0.15), (*pb, beam_hi + 0.15), (*pb, beam_hi + ch - 0.15),
+                         (*pa, beam_hi + ch - 0.15), [[0, 0], [1, 0], [1, 1], [0, 1]], np.ones(4, np.float32))
+    if detail:
+        return
+    # security booths just inside the gate, beside the road
+    nb = int(sh.get("booths", 2))
+    ins = -np.asarray(sh["out"], dtype=float) if sh.get("out") else v
+    for k, side in enumerate((1, -1)[:nb]):
+        p = ctr + u * side * (S / 2 + pw + 2.6) + ins * 5.0
+        box_oriented(buf, "concrete", (p[0], p[1], z0), (3.0, 2.6, 1.3), hd, wall)
+        box_oriented(buf, "glass", (p[0], p[1], z0 + 1.3), (2.9, 2.5, 1.2), hd, np.array([0.35, 0.42, 0.45, 1.0], np.float32))
+        box_oriented(buf, "concrete", (p[0], p[1], z0 + 2.5), (3.6, 3.2, 0.3), hd, trim)
+    # boom barriers, one per carriageway, red and white
+    if sh.get("barriers", True):
+        red, white = np.array([0.72, 0.08, 0.06, 1.0], np.float32), np.array([0.92, 0.92, 0.9, 1.0], np.float32)
+        half = S / 2 - (1.0 if span >= 9 else 0.0)
+        for side in (-1, 1):
+            post = ctr + u * side * (S / 2 - 0.4) + v * 2.2 * side
+            box_oriented(buf, "paint", (post[0], post[1], z0 + 0.3), (0.35, 0.35, 0.95), hd, white)
+            n_seg = max(3, int(half / 0.7))
+            for j in range(n_seg):
+                t0 = 0.3 + (half - 0.5) * j / n_seg
+                t1 = 0.3 + (half - 0.5) * (j + 1) / n_seg
+                p = post - u * side * (t0 + t1) / 2
+                box_oriented(buf, "paint", (p[0], p[1], z0 + 1.15), (t1 - t0, 0.1, 0.1), hd, red if j % 2 == 0 else white)
 
 
 # ------------------------------------------------------------------ stadium

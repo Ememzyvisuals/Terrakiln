@@ -137,6 +137,12 @@ def make_material(name: str, pack: Path, tex_size: int | None):
             bsdf = m.node_tree.nodes["Principled BSDF"]
             bsdf.inputs["Emission Color"].default_value = (*LIT[lit], 1)
             bsdf.inputs["Emission Strength"].default_value = (1.5 if lit == "warm" else 2.2) * (1.0 if base == "glass" else 0.7)
+    if NIGHT and (name.startswith("clock_") or name.startswith("sign_")):
+        bsdf = m.node_tree.nodes["Principled BSDF"]
+        tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
+        if tx:
+            m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = 3.0 if name.startswith("clock_") else 0.8
     if NIGHT and base == "signs":
         bsdf = m.node_tree.nodes["Principled BSDF"]
         tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]

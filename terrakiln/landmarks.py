@@ -280,3 +280,121 @@ def save_landmark(area_folder: Path, template: dict, photos: list | None = None,
     path = folder / f"{slug}.json"
     path.write_text(json.dumps(t, indent=2) + "\n")
     return {"saved": str(path), "photos": names, "ready": _ready({**t, "_dir": str(folder)})}
+
+
+# ---------------------------------------------------------------- structures across roads
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:40]
+
+
+def place_structures(layout: dict, area_folder: Path | None = None, log=print) -> int:
+    """Landmarks that are not buildings: a gate across a road has no footprint in the map, so its
+    template gives a place instead, match.at = [lon, lat] (and match.road, a pattern for the road's
+    name). The structure is snapped onto that road, turned square to it and added to the layout as
+    a building of its own. Safe to run on every build: an old copy is replaced, so edits to the
+    template show at once. Returns how many were placed."""
+    from shapely.geometry import LineString, Point
+    from .layout import Projector, WALK_ONLY
+    tpls = [t for t in load_templates(area_folder) if (t.get("match") or {}).get("at") and _ready(t)]
+    blds = layout["buildings"]
+    blds[:] = [b for b in blds if not (b.get("landmark") or {}).get("structure")]
+    if not tpls:
+        return 0
+    proj = Projector(layout["bbox"])
+    fx0, fy0, fx1, fy1 = layout["frame"]
+    from .geometry import TerrainField
+    tz = TerrainField(layout)
+    style0 = dict(blds[0]["style"]) if blds else {"ground_height": 3.6, "floor_height": 3.0, "roof": "flat", "seed": 1}
+    n = 0
+    for t in tpls:
+        m = t["match"]
+        lon, lat = m["at"][:2]
+        p = np.asarray(proj.from_lonlat(lon, lat), dtype=float)
+        if not (fx0 - 50 < p[0] < fx1 + 50 and fy0 - 50 < p[1] < fy1 + 50):
+            continue
+        pat = re.compile(m["road"], re.I) if m.get("road") else None
+        best = None
+        for r in layout["road_lines"]:
+            if r["class"] in WALK_ONLY or (pat and not pat.search(r.get("name") or "")):
+                continue
+            ln = LineString(r["coords"])
+            d = ln.distance(Point(*p))
+            if d < float(m.get("snap", 60)) and (best is None or d < best[0]):
+                best = (d, ln, r)
+        if best is None:
+            log(f"  structure: {t['name']}: no road within reach of the given place")
+            continue
+        _, ln, r = best
+        s0 = ln.project(Point(*p))
+        q = np.asarray(ln.interpolate(s0).coords[0])
+        q2 = np.asarray(ln.interpolate(min(ln.length, s0 + 2.0)).coords[0])
+        q1 = np.asarray(ln.interpolate(max(0.0, s0 - 2.0)).coords[0])
+        along = (q2 - q1) / (np.hypot(*(q2 - q1)) or 1.0)
+        across = np.array([-along[1], along[0]])
+        sh = dict(t.get("shape") or {})
+        span = float(sh.get("span") or r.get("width") or 10.0)
+        sh["span"] = span
+        # which way is outside: toward the given "outside" point, else toward the nearer frame edge
+        if m.get("outside"):
+            o = np.asarray(proj.from_lonlat(*m["outside"][:2]), dtype=float) - q
+        else:
+            o = np.array([(fx0 + fx1) / 2, (fy0 + fy1) / 2]) - q
+            o = -o
+        out = along if float(np.dot(along, o)) >= 0 else -along
+        sh["out"] = [round(float(out[0]), 4), round(float(out[1]), 4)]
+        half_u = (span + 3.0) / 2 + 2.6 + float(sh.get("lean", 1.4)) * 1.1 + 0.6
+        half_v = 1.6
+        # footprint ring: edge 0 is the outside face, so it is the front
+        fp = [q + out * half_v + across * half_u, q + out * half_v - across * half_u,
+              q - out * half_v - across * half_u, q - out * half_v + across * half_u]
+        if Polygon(fp).exterior.is_ccw is False:
+            fp = [fp[1], fp[0], fp[3], fp[2]]
+        fp = np.round(np.asarray(fp), 3)
+        cz = tz(fp[:, 0], fp[:, 1])
+        slug = _slug(t["name"])
+        rec = t.get("recipe") or {}
+        style = dict(style0)
+        style.update({"wall_color": rec.get("wall_color", "#e6e1d6"), "trim_color": rec.get("trim_color", "#8a857b"),
+                      "roof": "flat", "ground_height": 3.6, "floor_height": 3.0})
+        b = {"id": f"structure-{slug}", "footprint": fp.tolist(), "area": round(Polygon(fp).area, 1),
+             "floors": 1, "height": None, "height_source": "estimated", "fronts": [True, False, False, False],
+             "shops": 0, "shop_names": [], "name": t["name"], "class": "gate", "style": style, "recipe": None,
+             "mapped": [], "base_z": round(float(np.min(cz)), 3),
+             "landmark": {"name": t["name"], "mode": "shape", "shape": sh, "structure": True,
+                          "surroundings": False, "sign_mat": f"sign_{slug}", "clock_mat": f"clock_{slug}"}}
+        blds.append(b)
+        # clear street things off the spot (trees, lamps, stalls under the pylons)
+        zone = Polygon(fp).buffer(5.0)
+        for kind, items in (layout.get("props") or {}).items():
+            if isinstance(items, list):
+                items[:] = [it for it in items if not (isinstance(it, dict) and "x" in it
+                                                         and zone.contains(Point(it["x"], it["y"])))]
+        n += 1
+        log(f"  structure: {t['name']} across {r.get('name') or r['class']} ({span:.0f} m)")
+    return n
+
+
+def refresh_landmarks(layout: dict, area_folder: Path | None = None) -> int:
+    """Carry template edits onto a layout that is being kept: a landmark's shape block and the
+    colours and storeys of its recipe are read again from its template, so changing a template
+    shows at the next build without laying the whole area out again."""
+    by_name = {t.get("name"): t for t in load_templates(area_folder)}
+    n = 0
+    for b in layout["buildings"]:
+        lm = b.get("landmark") or {}
+        t = by_name.get(lm.get("name"))
+        if not t or lm.get("structure") or t.get("mode") != lm.get("mode") or t.get("photos"):
+            continue
+        rec = t.get("recipe") or {}
+        for k, v in rec.items():
+            if k not in ("building_id", "saved_at", "notes", "photo", "floors"):
+                b["style"][k] = v
+        if rec.get("ground_floor") and rec.get("ground_floor") != "shops":
+            b["style"]["ground_height"] = b["style"].get("floor_height", 3.0)
+        if rec.get("floors"):
+            b["floors"] = int(rec["floors"])
+            b["height"] = None
+        if t["mode"] == "shape":
+            lm["shape"] = dict(t.get("shape") or {})
+        n += 1
+    return n

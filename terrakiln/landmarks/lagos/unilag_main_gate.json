@@ -1,0 +1,30 @@
+{
+  "name": "University of Lagos Main Gate",
+  "city": "Lagos",
+  "match": {
+    "at": [3.3924, 6.51905],
+    "road": "University Road",
+    "outside": [3.3880, 6.5190],
+    "snap": 60
+  },
+  "mode": "shape",
+  "recipe": {
+    "wall_color": "#ece7dc",
+    "trim_color": "#9a9286"
+  },
+  "shape": {
+    "kit": "gate",
+    "height": 9.5,
+    "lean": 1.6,
+    "island": true,
+    "clock": true,
+    "booths": 2,
+    "barriers": true,
+    "accent": "#1d3f8c",
+    "trim": "#c9c2b4",
+    "sign_text": "UNIVERSITY OF LAGOS",
+    "sign_color": "#1d3f8c",
+    "letter_color": "#f4f1e8"
+  },
+  "notes": "Main gate on University Road, Akoka, where the road enters the campus from the west. The map marks a gate there but no shape. Known: a digital clock on top. Built as a portal with leaning angular pylons, a blue name beam, a middle pylon on the island, security booths and barriers. The real gate sits just west of this area's edge, so it stands about 40 m inside. Shape and colours are a first guess: set them from photos."
+}

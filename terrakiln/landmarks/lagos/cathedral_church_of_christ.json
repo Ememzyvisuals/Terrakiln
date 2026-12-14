@@ -13,20 +13,21 @@
     "floor_height": 11.0,
     "ground_floor": "plain",
     "window_style": "none",
-    "wall_color": "#cdb79a",
-    "trim_color": "#6e5a45",
+    "wall_color": "#8e959b",
+    "trim_color": "#b8bdc1",
     "roof": "gable_zinc",
-    "roof_color": "#6b6f73",
+    "roof_color": "#5d6267",
     "water_tanks": 0
   },
   "shape": {
     "kit": "church",
     "tower": "front",
-    "tower_height": 12,
-    "spire_height": 12,
+    "tower_height": 22,
+    "spire_height": 0,
     "pinnacles": true,
-    "accent": "#5f6469",
-    "trim": "#e2d6c2"
+    "accent": "#6d7378",
+    "trim": "#b8bdc1",
+    "clock": true
   },
-  "notes": "Anglican cathedral on the Marina, Gothic revival with a front tower; check the tower and roof from photos."
+  "notes": "Anglican cathedral on the Marina, Gothic revival in grey render with lighter trim. A tall square front tower with a clock on each face and pointed arched windows, no spire, small pinnacles on the corners; pinnacled buttresses along the nave. Set from open reference photos of the cathedral."
 }

@@ -9,23 +9,26 @@
   },
   "mode": "shape",
   "recipe": {
-    "floors": 4,
+    "floors": 2,
     "floor_height": 4.5,
     "ground_floor": "plain",
     "window_style": "glass",
-    "wall_color": "#cfc9bc",
-    "trim_color": "#5d5a55",
+    "wall_color": "#d9d5cc",
+    "trim_color": "#4a4844",
     "roof": "flat_parapet",
     "water_tanks": 0
   },
   "shape": {
     "kit": "rotunda",
-    "accent": "#9a9ea3",
-    "trim": "#e3ddd0",
-    "folds": 26,
-    "overhang": 7.0,
-    "fold_depth": 5.5,
-    "cap_rise": 16.0
+    "accent": "#cbbd9f",
+    "trim": "#efede6",
+    "folds": 28,
+    "drum_height": 15.0,
+    "drum_radius": 0.7,
+    "rib_lean": 6.0,
+    "fold_depth": 4.5,
+    "cap_rise": 7.0,
+    "glass": "#2a2f33"
   },
-  "notes": "Round building shaped like a military cap: pleated roof panels over a ring of columns and a band of windows, alone in open ground beside the expressway."
+  "notes": "Shaped like a military cap, set from open reference photos: a wide two-storey podium with a band of dark windows; on it a dark glazed drum ringed by white ribs that lean outwards, their tops joined by a white rim that dips in a V between ribs; a shallow tan roof with a small crown. Alone in open lawns beside the expressway."
 }

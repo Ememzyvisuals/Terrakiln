@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 from shapely.geometry import LineString, Point, Polygon
@@ -152,6 +153,8 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             h += float(ks.get("mast_height", 10.0))
         elif ks.get("kit") == "stadium":
             h = float(ks.get("stand_height", 20.0)) + 8.0
+        elif ks.get("kit") == "rotunda" and ks.get("drum_height"):
+            h += float(ks["drum_height"]) + float(ks.get("fold_depth", 4.0)) + float(ks.get("cap_rise", 8.0)) - 2.0
         elif ks.get("kit"):
             h += 6.0
         return h
@@ -328,6 +331,134 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         views.append({"name": f"landmark_{k}", "building": b["id"], "landmark": lm.get("name"),
                       "loc": [float(e[0]), float(e[1]), float(camz)],
                       "look_at": [float(ctr[0]), float(ctr[1]), float(look_z)], "lens": round(lens, 1)})
+    # each landmark straight from the front, at eye level from across its street: what someone
+    # standing there sees (the views above are three-quarter views from higher up)
+    fx0, fy0, fx1, fy1 = layout["frame"]
+    # bridge and flyover decks hide what is behind them, and a camera under one sees only the deck
+    decks = []
+    for el in layout.get("elevated", []):
+        cs, zs = el["coords"], el["z"]
+        for k in range(len(cs) - 1):
+            zz = max(zs[k], zs[k + 1])
+            if zz > 0.5:
+                decks.append((LineString([cs[k], cs[k + 1]]).buffer(el["width"] / 2 + 1.0), zz + 1.2))
+    for b in order[:10]:
+
+        lm = b["landmark"]
+        ext = np.asarray(b["footprint"])
+        poly = Polygon(ext)
+        fr = b.get("fronts", [])
+        bi = max(range(len(ext)), key=lambda i: float(np.hypot(*(ext[(i + 1) % len(ext)] - ext[i])))
+                 * (2.0 if i < len(fr) and fr[i] else 1.0))
+        a, c = ext[bi], ext[(bi + 1) % len(ext)]
+        L = float(np.hypot(*(c - a)))
+        if L < 1e-6:
+            continue
+        def side(nrm, d, W, fmid):
+            far = min(max(W * 0.95, Ht * 1.3, 28.0), 170.0)
+            # a tall tower in a narrow street is seen as from a footbridge or a window across the road
+            cap = min(max(25.0, Ht * 0.45), 40.0) if Ht > 20 else 14.0
+
+            def try_dir(dv):
+                dist = far
+                low = None
+                while dist >= 12.0:
+                    e = fmid + dv * dist
+                    ok = fx0 + 3 < e[0] < fx1 - 3 and fy0 + 3 < e[1] < fy1 - 3
+                    if ok and any(dp.intersects(LineString([e, fmid])) for dp, _ in decks):
+                        ok = False   # a deck across the view hides the front's foot: look elsewhere
+                    if ok and not any(fps[i].buffer(1.0).contains(Point(*e)) for i in btree.query(Point(*e).buffer(1.0))):
+                        # how high the camera has to stand to see the lower third of the front over
+                        # whatever is in between (buildings, from their full height)
+                        ze = zat(*e)
+                        need = 1.7
+                        for o in (-0.35, 0.0, 0.35):
+                            tp = fmid + d * W * o
+                            ln = LineString([e, tp])
+                            tz = Ht * 0.3
+                            for i in btree.query(ln):
+                                if ids[i] == b["id"] or not fps[i].intersects(ln):
+                                    continue
+                                # the far edge of whatever is crossed decides what it hides
+                                cut = fps[i].intersection(ln)
+                                pts = [q for g in getattr(cut, "geoms", [cut]) for q in getattr(g, "coords", [])]
+                                far_d = max((math.hypot(q[0] - e[0], q[1] - e[1]) for q in pts), default=0.0)
+                                t = min(0.97, far_d / dist)
+                                hb = hts[i] - 4.0 + zat(*np.asarray(fps[i].centroid.coords[0])) - ze
+                                need = max(need, (hb + 0.8 - tz * t) / (1 - t))
+                            for dp, dz in decks:
+                                if dp.intersects(ln):
+                                    cut = dp.intersection(ln)
+                                    pts = [q for g in getattr(cut, "geoms", [cut]) for q in getattr(g, "coords", [])]
+                                    far_d = max((math.hypot(q[0] - e[0], q[1] - e[1]) for q in pts), default=0.0)
+                                    t = min(0.97, far_d / dist)
+                                    need = max(need, (dz + 0.8 - tz * t) / (1 - t))
+                        # past the cap a raised view still shows the front, as from a drone; it
+                        # loses a little for each metre higher, and a close one loses more
+                        if need <= max(cap, 30.0, Ht * 0.9):
+                            sc = min(dist, far) / far - max(0.0, need - cap) / 60.0
+                            if low is None or sc > low[3]:
+                                low = (dist, e, need, sc)
+                        if need <= cap:
+                            break
+                    dist *= 0.85
+                return low
+
+            # straight on first; when the street in front is too tight, turn up or down the street
+            pick, best = None, -1e9
+            for ang in (0, 20, -20, 35, -35, 50, -50):
+                ra = math.radians(ang)
+                dv = np.array([nrm[0] * math.cos(ra) - nrm[1] * math.sin(ra), nrm[0] * math.sin(ra) + nrm[1] * math.cos(ra)])
+                got = try_dir(dv)
+                if got is not None:
+                    score = got[3] - abs(ang) / 110.0
+                    if score > best:
+                        best, pick = score, got[:3]
+                    if ang == 0 and got[0] >= far * 0.6 and got[2] <= cap:
+                        break
+            return None if pick is None else (*pick, best)
+
+        d0 = (c - a) / L
+        n0 = np.array([d0[1], -d0[0]])
+        if poly.contains(Point(*((a + c) / 2 + n0 * 0.5))):
+            n0 = -n0
+        # parts that stand out past the front edge (a stadium's stands fill its whole box)
+        ext_s = ext
+        if ((lm.get("shape") or {}).get("kit")) == "stadium":
+            ext_s = np.asarray(poly.minimum_rotated_rectangle.exterior.coords[:-1])
+        Ht = _full_h(b) - 2.0
+        # the main front first; if the ground in front of it is built up, another side
+        pick, best = None, -1e9
+        for nrm, side_pen in ((n0, 0.0), (np.array([-n0[1], n0[0]]), 0.22), (np.array([n0[1], -n0[0]]), 0.22), (-n0, 0.3)):
+            d = np.array([-nrm[1], nrm[0]])
+            proj = ext @ d
+            W = float(proj.max() - proj.min())
+            off = float((ext_s @ nrm).max())
+            fmid = d * float((proj.max() + proj.min()) / 2) + nrm * off
+            got = side(nrm, d, W, fmid)
+            if got is not None and got[3] - side_pen > best:
+                best, pick = got[3] - side_pen, (got[0], got[1], got[2], nrm, d, W, fmid)
+            if best >= 0.55:
+                break
+        if pick is None:
+            continue
+        dist, e, need, nrm, d, W, fmid = pick
+        zg = zat(*fmid)
+        # eye level when nothing is in the way; otherwise as from a first floor or a footbridge
+        camz = zat(*e) + need
+        a_top = math.atan2(zg + Ht - camz, dist)
+        a_base = math.atan2(zg - camz, dist)
+        vf = a_top - a_base + 0.1
+        hf = 2 * math.atan((W / 2 + 3.0) / dist)
+        lens = min(10.125 / math.tan(vf / 2), 18.0 / math.tan(hf / 2))
+        lens = float(min(50.0, max(14.0, lens)))
+        pitch = (a_top + a_base) / 2
+        ctr = fmid
+        views.append({"name": "front_" + re.sub(r"[^a-z0-9]+", "_", lm["name"].lower()).strip("_")[:32],
+                      "building": b["id"], "landmark": lm.get("name"),
+                      "loc": [float(e[0]), float(e[1]), float(camz)],
+                      "look_at": [float(ctr[0]), float(ctr[1]), float(camz + dist * math.tan(pitch))],
+                      "lens": round(lens, 1)})
     # a main-road junction from above: road markings, zebra crossings, stop lines
     from .geometry import _junctions, ZEBRA
     main_ends = []

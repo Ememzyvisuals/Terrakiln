@@ -57,7 +57,60 @@ def _photo_textures(layout: dict, out: Path, log) -> dict:
         rectify(Path(photo), pf.get("corners"), out / f"{name}.jpg", L, H)
         tex[b["id"]] = name
         log(f"  photo texture {name} for building {b['id'][:8]}")
+    for b in layout["buildings"]:
+        lm = b.get("landmark") or {}
+        if lm.get("sign_mat"):
+            sign_images(lm, out)
     return tex
+
+
+def sign_images(lm: dict, out: Path):
+    """Lettering for a structure's sign and the face of its clock, drawn as pictures."""
+    from PIL import Image, ImageDraw, ImageFont
+    out.mkdir(parents=True, exist_ok=True)
+    sh = lm.get("shape") or {}
+    text = sh.get("sign_text") or lm.get("name", "").upper()
+    bg = sh.get("sign_color", "#1d3f8c")
+    fg = sh.get("letter_color", "#f2f2ee")
+    span = float(sh.get("span", 14.0))
+    W = 2048
+    Lb = span + 3.0 + 0.6     # the sign fills the opening between the pylons
+    H = max(160, int(W * 2.3 / Lb))
+    img = Image.new("RGB", (W, H), bg)
+    d = ImageDraw.Draw(img)
+    def font(sz, bold=True):
+        for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                  "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
+            try:
+                return ImageFont.truetype(f, sz)
+            except OSError:
+                continue
+        return ImageFont.load_default()
+    # a round crest at the left, then the name, sized to fill the panel
+    r = int(H * 0.36)
+    cx, cy = int(H * 0.55), H // 2
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#d9a521", outline=fg, width=max(3, H // 60))
+    d.ellipse([cx - r * 0.62, cy - r * 0.62, cx + r * 0.62, cy + r * 0.62], fill=bg)
+    x0 = cx + r + int(H * 0.25)
+    sz = int(H * 0.5)
+    while sz > 10:
+        f = font(sz)
+        w = d.textlength(text, font=f)
+        if w <= W - x0 - int(H * 0.2):
+            break
+        sz -= 4
+    f = font(sz)
+    bb = d.textbbox((0, 0), text, font=f)
+    d.text((x0, (H - (bb[3] - bb[1])) // 2 - bb[1]), text, font=f, fill=fg)
+    img.save(out / f"{lm['sign_mat']}.png")
+    if lm.get("clock_mat"):
+        ci = Image.new("RGB", (512, 224), "#0b0b0c")
+        dc = ImageDraw.Draw(ci)
+        f = font(150)
+        bb = dc.textbbox((0, 0), "07:45", font=f)
+        dc.text(((512 - (bb[2] - bb[0])) // 2 - bb[0], (224 - (bb[3] - bb[1])) // 2 - bb[1]), "07:45", font=f, fill="#ff3b22")
+        ci.save(out / f"{lm['clock_mat']}.png")
 
 
 def compress_glbs(folder: Path, log=print) -> bool:
@@ -148,6 +201,11 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     else:
         layout = json.loads(lp.read_text())
     ensure_ids(layout)
+    from .landmarks import place_structures, refresh_landmarks
+    had = any((b.get("landmark") or {}).get("structure") for b in layout["buildings"])
+    placed = place_structures(layout, folder, log)
+    if refresh_landmarks(layout, folder) or placed or had:
+        lp.write_text(json.dumps(layout))
     if relayout or "markers" not in layout:
         from .geometry import TerrainField
         layout["markers"] = build_markers(layout, TerrainField(layout))
