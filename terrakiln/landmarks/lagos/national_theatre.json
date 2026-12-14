@@ -11,24 +11,25 @@
   "recipe": {
     "floors": 2,
     "floor_height": 4.5,
-    "ground_floor": "plain",
+    "ground_floor": "glass",
     "window_style": "glass",
-    "wall_color": "#d9d5cc",
-    "trim_color": "#4a4844",
+    "wall_color": "#5a5248",
+    "trim_color": "#ecebe4",
     "roof": "flat_parapet",
     "water_tanks": 0
   },
   "shape": {
     "kit": "rotunda",
-    "accent": "#cbbd9f",
-    "trim": "#efede6",
+    "accent": "#d8d5cd",
+    "trim": "#eeede6",
     "folds": 28,
-    "drum_height": 15.0,
-    "drum_radius": 0.7,
-    "rib_lean": 6.0,
-    "fold_depth": 4.5,
-    "cap_rise": 7.0,
-    "glass": "#2a2f33"
+    "drum_height": 22.0,
+    "drum_radius": 33.0,
+    "rib_lean": 12.0,
+    "cap_rise": 3.5,
+    "glass": "#3b3553",
+    "mural": "#4d463d",
+    "low_glass": "#6a5644"
   },
-  "notes": "Shaped like a military cap, set from open reference photos: a wide two-storey podium with a band of dark windows; on it a dark glazed drum ringed by white ribs that lean outwards, their tops joined by a white rim that dips in a V between ribs; a shallow tan roof with a small crown. Alone in open lawns beside the expressway."
+  "notes": "Shaped like a military cap, set from open reference photos: a wide two-storey podium with a dark relief band under a deep white roof slab; on it a bowl that flares outward, ringed by curving white ribs, dark violet glazing, a white band with round-headed windows low down, and big glazed panels arching up to a continuous white rim; a shallow pleated roof. Alone in open lawns beside the expressway."
 }

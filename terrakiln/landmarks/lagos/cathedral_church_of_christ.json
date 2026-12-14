@@ -13,10 +13,10 @@
     "floor_height": 11.0,
     "ground_floor": "plain",
     "window_style": "none",
-    "wall_color": "#8e959b",
-    "trim_color": "#b8bdc1",
+    "wall_color": "#bcc4bf",
+    "trim_color": "#f1f1ec",
     "roof": "gable_zinc",
-    "roof_color": "#5d6267",
+    "roof_color": "#5f656b",
     "water_tanks": 0
   },
   "shape": {
@@ -25,9 +25,9 @@
     "tower_height": 22,
     "spire_height": 0,
     "pinnacles": true,
-    "accent": "#6d7378",
-    "trim": "#b8bdc1",
+    "accent": "#9aa29e",
+    "trim": "#f1f1ec",
     "clock": true
   },
-  "notes": "Anglican cathedral on the Marina, Gothic revival in grey render with lighter trim. A tall square front tower with a clock on each face and pointed arched windows, no spire, small pinnacles on the corners; pinnacled buttresses along the nave. Set from open reference photos of the cathedral."
+  "notes": "Anglican cathedral on the Marina, Gothic revival in light grey render with white trim: white string courses, white surrounds on pointed windows, a buttress at every bay rising into a gabled pinnacle, a pierced parapet, a tall square front tower in storeys with paired lancets, a clock on each face and a battlemented top with corner pinnacles, no spire. Set from open reference photos of the cathedral."
 }

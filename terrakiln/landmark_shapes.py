@@ -189,6 +189,69 @@ def minaret(buf, x, y, z, H, R, wall, accent, trim):
     dome(buf, x, y, z + H * 0.9, R * 0.85, accent, shape="onion", finial="crescent", segs=16)
 
 
+def minaret_slotted(buf, x, y, z, H, R, wall, accent, trim, segs=24):
+    """The Lagos Central Mosque's minarets: a plain concrete shaft, a wide drum high up pierced by
+    two rows of tall arched slots, a narrower shaft above, a small slotted lantern and a gold
+    cap with a crescent."""
+    from .geometry import box_oriented
+    dark = _rgb("#2a2622")
+    z1 = z + H * 0.58
+    lathe(buf, "plaster", x, y, [(R * 1.15, z), (R * 1.15, z + 1.6), (R, z + 1.8), (R, z1)], wall, segs=segs)
+    # the drum, flaring out from the shaft on a chamfered collar
+    Rd, hd = R * 1.55, max(6.0, H * 0.13)
+    lathe(buf, "plaster", x, y, [(R, z1 - 1.2), (Rd, z1), (Rd, z1 + hd), (Rd + 0.15, z1 + hd + 0.1),
+                                 (Rd + 0.15, z1 + hd + 0.5), (R * 0.85, z1 + hd + 0.6)], wall, segs=segs)
+
+    def slots(r, za, zb, n):
+        for k in range(n):
+            a = 2 * math.pi * (k + 0.5) / n
+            px, py = x + math.cos(a) * (r + 0.01), y + math.sin(a) * (r + 0.01)
+            box_oriented(buf, "glass", (px, py, za), (0.12, 2 * math.pi * r / n * 0.38, zb - za), a, dark)
+    for row in range(2):
+        za = z1 + 0.6 + row * hd * 0.48
+        slots(Rd, za, za + hd * 0.38, 14)
+    z2 = z1 + hd + 0.6
+    z3 = z + H * 0.9
+    lathe(buf, "plaster", x, y, [(R * 0.85, z2), (R * 0.85, z3)], wall, segs=segs)
+    # the lantern at the top
+    Rl = R * 1.1
+    lathe(buf, "plaster", x, y, [(R * 0.85, z3), (Rl, z3 + 0.4), (Rl, z3 + 3.2), (Rl + 0.12, z3 + 3.3), (Rl + 0.12, z3 + 3.6),
+                                 (R * 0.7, z3 + 3.7)], wall, segs=segs)
+    slots(Rl, z3 + 0.8, z3 + 2.9, 10)
+    dome(buf, x, y, z3 + 3.6, R * 0.75, accent, shape="onion", finial="crescent", segs=16)
+
+
+def mosque_hall(buf, b, poly, base, top, wall, trim, band=None, entrance=True):
+    """A mosque's hall walls: tall round-headed windows in every bay, a patterned band under the
+    parapet, and a row of big arches over the entrance."""
+    from .geometry import box_oriented
+    ext = np.asarray(b["footprint"], dtype=float)
+    glass = _rgb("#2b2a2c")
+    H = top - base
+    bandc = band if band is not None else _rgb("#7a6a55")
+    for i in range(len(ext)):
+        a, c = ext[i], ext[(i + 1) % len(ext)]
+        L = float(np.hypot(*(c - a)))
+        if L < 4.0:
+            continue
+        d = (c - a) / L
+        nrm = np.array([d[1], -d[0]])
+        if poly.contains(Point(*((a + c) / 2 + nrm * 0.3))):
+            nrm = -nrm
+        hd = math.atan2(d[1], d[0])
+        # the patterned band: a dark strip with a row of small white diamonds on it
+        q = (a + c) / 2 + nrm * 0.06
+        box_oriented(buf, "plaster", (q[0], q[1], top - 2.0), (L, 0.14, 1.1), hd, bandc)
+        nd = int(L / 1.1)
+        for k in range(nd):
+            m = a + d * ((k + 0.5) * L / nd) + nrm * 0.14
+            box_oriented(buf, "paint", (m[0], m[1], top - 1.62), (0.35, 0.05, 0.35), hd + math.pi / 4, trim)
+        nb = max(1, int(L / 3.2))
+        for k in range(nb):
+            m = a + d * ((k + 0.5) * L / nb)
+            lancet(buf, m, d, nrm, base + 1.2, base + H * 0.74, 0.42, trim, glass, surround=0.1)
+
+
 def minaret_spots(poly, ctr, mr=1.15):
     """Where a mosque's minarets stand: in from each corner of the footprint's bounding
     rectangle until the whole base is on the footprint."""
@@ -205,15 +268,49 @@ def minaret_spots(poly, ctr, mr=1.15):
     return out
 
 
-def gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=None):
-    """Buttresses and tall pointed (lancet) windows along a church's long walls."""
+def lancet(buf, m, d, nrm, z0, z1, hw, trim, glass, surround=0.18):
+    """One pointed (lancet) window on a wall: a stone surround, the glass, the pointed head.
+    d runs to the viewer's right, nrm out of the wall."""
+    tip = min(hw * 1.4, (z1 - z0) * 0.3)
+    m = m + nrm * 0.04
+    sl, sr = m - d * (hw + surround), m + d * (hw + surround)
+    buf.quad("plaster", [*sl, z0 - 0.15], [*sr, z0 - 0.15], [*sr, z1 - tip], [*sl, z1 - tip],
+             [(0, 0), (1, 0), (1, 1), (0, 1)], trim)
+    buf.add("plaster", [[*sl, z1 - tip], [*sr, z1 - tip], [*m, z1 + surround * 1.6]],
+            [(0, 0), (1, 0), (0.5, 1)], trim, [[0, 1, 2]])
+    l2, r2, m2 = m - d * hw + nrm * 0.02, m + d * hw + nrm * 0.02, m + nrm * 0.02
+    buf.quad("glass", [*l2, z0], [*r2, z0], [*r2, z1 - tip], [*l2, z1 - tip], [(0, 0), (1, 0), (1, 1), (0, 1)], glass)
+    buf.add("glass", [[*l2, z1 - tip], [*r2, z1 - tip], [*m2, z1]], [(0, 0), (1, 0), (0.5, 1)], glass, [[0, 1, 2]])
+    # a white mullion down the middle of wider ones
+    if hw > 0.55:
+        q = m + nrm * 0.05
+        buf.quad("plaster", [*(q - d * 0.06), z0], [*(q + d * 0.06), z0], [*(q + d * 0.06), z1 - 0.1],
+                 [*(q - d * 0.06), z1 - 0.1], [(0, 0), (1, 0), (1, 1), (0, 1)], trim)
+
+
+def pinnacle(buf, x, y, z, w, h, heading, wall, trim):
+    """A square Gothic turret: a shaft with white bands, then a gabled cap and a small spike."""
+    from .geometry import box_oriented
+    box_oriented(buf, "plaster", (x, y, z), (w, w, h), heading, wall, uvscale=2.0)
+    for f in (0.55, 1.0):
+        box_oriented(buf, "plaster", (x, y, z + h * f - 0.25), (w + 0.18, w + 0.18, 0.3), heading, trim)
+    lathe(buf, "plaster", x, y, [(w * 0.74, z + h), (0.0, z + h + w * 1.15)], trim, segs=4, phase=heading + math.pi / 4)
+    lathe(buf, "plaster", x, y, [(0.06, z + h + w * 1.05), (0.0, z + h + w * 1.15 + 0.5)], trim, segs=4)
+
+
+def gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=None, door_edge=None):
+    """A Gothic revival church's walls: a buttress at every bay that rises past the parapet into a
+    pinnacle, white string courses, a pierced parapet, two tiers of lancet windows, and a big
+    pointed doorway on the entrance front."""
     from .geometry import box_oriented
     ext = np.asarray(b["footprint"], dtype=float)
-    glass = _rgb("#2c3540")
+    glass = _rgb("#323b45")
+    H = top - base
+    zs = base + H * 0.46            # string course between the lower and upper windows
     for i in range(len(ext)):
         a, c = ext[i], ext[(i + 1) % len(ext)]
         L = float(np.hypot(*(c - a)))
-        if L < 6.0:
+        if L < 4.0:
             continue
         d = (c - a) / L
         nrm = np.array([d[1], -d[0]])
@@ -222,67 +319,106 @@ def gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=None):
         hd = math.atan2(nrm[1], nrm[0])
         if float(np.dot(d, [-nrm[1], nrm[0]])) < 0:   # d runs to the viewer's right, for front-facing quads
             a, c, d = c, a, -d
-        n = max(1, int(L // 4.6))
+        mid = (a + c) / 2
+        # parapet and string courses along the whole wall
+        for zz, hh, out in ((top - 0.1, 1.1, 0.12), (zs - 0.18, 0.36, 0.18), (base + 0.6, 0.4, 0.15)):
+            q = mid + nrm * out
+            box_oriented(buf, "plaster", (q[0], q[1], zz), (out * 2 + 0.05, L, hh), hd, trim)
+        n = max(1, int(L // 5.0))
         step = L / n
-        H = top - base
         for k in range(n + 1):
             q = a + d * (k * step)
             if tower_box is not None and tower_box.distance(Point(*q)) < 1.0:
                 continue
-            box_oriented(buf, "plaster", (q[0] + nrm[0] * 0.35, q[1] + nrm[1] * 0.35, base - 0.3),
-                         (0.7, 0.8, H * 0.82), hd, wall, uvscale=2.0)
-            box_oriented(buf, "concrete", (q[0] + nrm[0] * 0.25, q[1] + nrm[1] * 0.25, base + H * 0.82 - 0.3),
-                         (0.5, 0.85, 0.5), hd, trim)
-        if H < 5.0:
+            q = q + nrm * 0.45
+            pinnacle(buf, q[0], q[1], base - 0.3, 0.85 if 0 < k < n else 1.1, H + 2.4, hd, wall, trim)
+        if H < 5.0 or L < 6.0:
             continue
-        z0, z1 = base + 1.8, top - 2.2
-        tip = min(1.2, (z1 - z0) * 0.2)
+        door = door_edge is not None and np.allclose(sorted(map(tuple, (a, c))), sorted(map(tuple, door_edge)), atol=0.01)
         for k in range(n):
-            m = a + d * ((k + 0.5) * step) + nrm * 0.04
+            m = a + d * ((k + 0.5) * step)
             if tower_box is not None and tower_box.distance(Point(*m)) < 2.0:
                 continue
-            hw = min(0.65, step * 0.16)
-            l, r = m - d * hw, m + d * hw
-            # stone surround, then the glass, then the pointed head
-            sl, sr = m - d * (hw + 0.18), m + d * (hw + 0.18)
-            buf.quad("concrete", [*sl, z0 - 0.15], [*sr, z0 - 0.15], [*sr, z1 - tip], [*sl, z1 - tip],
-                     [(0, 0), (1, 0), (1, 1), (0, 1)], trim)
-            buf.add("concrete", [[*sl, z1 - tip], [*sr, z1 - tip], [*m, z1 + 0.25]],
-                    [(0, 0), (1, 0), (0.5, 1)], trim, [[0, 1, 2]])
-            l2, r2 = l + nrm * 0.02, r + nrm * 0.02
-            m2 = m + nrm * 0.02
-            buf.quad("glass", [*l2, z0], [*r2, z0], [*r2, z1 - tip], [*l2, z1 - tip],
-                     [(0, 0), (1, 0), (1, 1), (0, 1)], glass)
-            buf.add("glass", [[*l2, z1 - tip], [*r2, z1 - tip], [*m2, z1]], [(0, 0), (1, 0), (0.5, 1)], glass, [[0, 1, 2]])
+            hw = min(0.55, step * 0.12)
+            if door and k == n // 2:
+                # the main doorway: a deep pointed arch with a white moulded surround
+                dw = min(step * 0.32, 1.9)
+                lancet(buf, m, d, nrm, base + 0.1, base + min(H * 0.42, 6.5), dw, trim, _rgb("#2a2622"), surround=0.45)
+            else:
+                lancet(buf, m, d, nrm, base + 1.6, zs - 0.9, hw * 1.25, trim, glass)
+            # the upper tier: a pair of lancets in each bay
+            for o in (-1, 1):
+                lancet(buf, m + d * o * hw * 1.3, d, nrm, zs + 0.7, top - 1.2, hw * 0.85, trim, glass)
+        # a round rose window high on a short end wall
+        if L < 16.0 and n >= 1:
+            r = min(1.6, L * 0.12)
+            zc = top - r - 0.9
+            q = mid + nrm * 0.06
+            ring = [(*(q + d * r * math.cos(t)), zc + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 25)[:-1]]
+            buf.add("plaster", [(*(q - nrm * 0.01), zc)] + [(*(q + d * (r + 0.3) * math.cos(t)), zc + (r + 0.3) * math.sin(t))
+                                                              for t in np.linspace(0, 2 * math.pi, 25)[:-1]],
+                    [(0.5, 0.5)] * 25, trim, [[0, 1 + i, 1 + (i + 1) % 24] for i in range(24)])
+            q2 = q + nrm * 0.03
+            buf.add("glass", [(*q2, zc)] + [(x + nrm[0] * 0.03, y + nrm[1] * 0.03, z) for x, y, z in ring],
+                    [(0.5, 0.5)] * 25, glass, [[0, 1 + i, 1 + (i + 1) % 24] for i in range(24)])
 
 
-def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinnacles=True, clock=False):
+def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinnacles=True, clock=False, door_dir=None):
+    """A church tower in tiers: a white band at each storey, paired lancets on every face, a clock
+    face near the top, belfry openings, then a spire or a battlemented top with corner turrets."""
     from .geometry import box_oriented
     box_oriented(buf, "plaster", (cx, cy, z0), (w, w, h), heading, wall, uvscale=3.0)
-    # belfry louvres on each face
     c, s = math.cos(heading), math.sin(heading)
-    for k in range(4):
-        a = heading + k * math.pi / 2
+    glass = _rgb("#323b45")
+    tier = 5.2
+    nt = max(2, int(h // tier))
+    th = h / nt
+    for k in range(1, nt + 1):
+        box_oriented(buf, "plaster", (cx, cy, z0 + k * th - 0.35), (w + 0.35, w + 0.35, 0.4), heading, trim)
+    # corner buttresses up the full height
+    for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        px = cx + (dx * c - dy * s) * (w / 2)
+        py = cy + (dx * s + dy * c) * (w / 2)
+        box_oriented(buf, "plaster", (px, py, z0), (0.9, 0.9, h), heading, wall, uvscale=2.0)
+    clock_tier = nt - 2 if nt >= 4 else nt - 1
+    for f in range(4):
+        a = heading + f * math.pi / 2
         nx, ny = math.cos(a), math.sin(a)
-        px, py = cx + nx * (w / 2 + 0.02), cy + ny * (w / 2 + 0.02)
-        box_oriented(buf, "louvre", (px, py, z0 + h - 4.2), (0.04, w * 0.38, 2.6), a, _rgb("#3a3530"))
-        box_oriented(buf, "concrete", (px, py, z0 + h - 0.6), (0.25, w + 0.1, 0.6), a, trim)
+        nrm = np.array([nx, ny])
+        d = np.array([-ny, nx])
+        face = np.array([cx, cy]) + nrm * (w / 2 + 0.02)
+        for k in range(nt):
+            zb = z0 + k * th
+            if k == 0:
+                # the doorway storey: the main door on the street side
+                if door_dir is not None and float(nrm @ np.asarray(door_dir)) > 0.7:
+                    lancet(buf, face, d, nrm, zb + 0.15, zb + th + 0.6, w * 0.16, trim, _rgb("#2a2622"), surround=0.4)
+                continue
+            if clock and k == clock_tier:
+                continue
+            belfry = k == nt - 1
+            for o in (-1, 1):
+                lancet(buf, face + d * o * w * 0.17, d, nrm, zb + 0.9, zb + th - 0.9,
+                       w * (0.075 if not belfry else 0.09), trim, _rgb("#2a2724") if belfry else glass)
     if clock:
-        # a white clock face with dark hands on each side, below the belfry
-        for k in range(4):
-            a = heading + k * math.pi / 2
+        for f in range(4):
+            a = heading + f * math.pi / 2
             nx, ny = math.cos(a), math.sin(a)
-            r = w * 0.27
-            zc = z0 + h - 4.2 - r - 1.2
+            r = min(w * 0.22, th * 0.36)
+            zc = z0 + clock_tier * th + th / 2
             px, py = cx + nx * (w / 2 + 0.06), cy + ny * (w / 2 + 0.06)
             tx, ty = -ny, nx
-            ring = [(px + tx * r * math.cos(t) , py + ty * r * math.cos(t), zc + r * math.sin(t))
+            rim = [(px + tx * (r + 0.25) * math.cos(t), py + ty * (r + 0.25) * math.cos(t), zc + (r + 0.25) * math.sin(t))
+                   for t in np.linspace(0, 2 * math.pi, 25)[:-1]]
+            buf.add("plaster", [(px - nx * 0.01, py - ny * 0.01, zc)] + rim, [(0.5, 0.5)] * 25, trim,
+                    [[0, 1 + i, 1 + (i + 1) % 24] for i in range(24)])
+            ring = [(px + nx * 0.02 + tx * r * math.cos(t), py + ny * 0.02 + ty * r * math.cos(t), zc + r * math.sin(t))
                     for t in np.linspace(0, 2 * math.pi, 25)[:-1]]
-            buf.add("paint", [(px, py, zc)] + ring, [(0.5, 0.5)] * 25, _rgb("#f1efe8"),
+            buf.add("paint", [(px + nx * 0.02, py + ny * 0.02, zc)] + ring, [(0.5, 0.5)] * 25, _rgb("#f1efe8"),
                     [[0, 1 + i, 1 + (i + 1) % 24] for i in range(24)])
             for ang, ln in ((math.pi / 2 - 0.5, 0.8), (math.pi / 2 + 1.9, 0.55)):
                 ex, ez = math.cos(ang) * r * ln, math.sin(ang) * r * ln
-                q0 = np.array([px + nx * 0.03, py + ny * 0.03])
+                q0 = np.array([px + nx * 0.05, py + ny * 0.05])
                 hx, hy = tx * ex, ty * ex
                 buf.quad("paint", (q0[0] - tx * 0.06, q0[1] - ty * 0.06, zc), (q0[0] + tx * 0.06, q0[1] + ty * 0.06, zc),
                          (q0[0] + hx + tx * 0.04, q0[1] + hy + ty * 0.04, zc + ez), (q0[0] + hx - tx * 0.04, q0[1] + hy - ty * 0.04, zc + ez),
@@ -294,79 +430,142 @@ def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinna
               _rgb("#c9a34a"), segs=6)
         box_oriented(buf, "frame", (cx, cy, z0 + h + spire + 1.0), (0.08, 0.7, 0.08), heading, _rgb("#c9a34a"))
     else:
-        # a flat top behind a parapet, as on towers that never got their spire
-        box_oriented(buf, "concrete", (cx, cy, z0 + h - 0.1), (w + 0.5, w + 0.5, 1.3), heading, trim)
+        # a battlemented parapet: a solid band, then merlons with gaps between
+        box_oriented(buf, "plaster", (cx, cy, z0 + h - 0.1), (w + 0.5, w + 0.5, 0.9), heading, trim)
+        nm = max(3, int(w // 1.3))
+        for f in range(4):
+            a = heading + f * math.pi / 2
+            nx, ny = math.cos(a), math.sin(a)
+            for j in range(nm):
+                o = (j + 0.5) / nm - 0.5
+                px = cx + nx * (w / 2 + 0.05) - ny * o * (w + 0.3)
+                py = cy + ny * (w / 2 + 0.05) + nx * o * (w + 0.3)
+                box_oriented(buf, "plaster", (px, py, z0 + h + 0.8), (0.45, (w + 0.3) / nm * 0.55, 0.8), a, trim)
     if pinnacles:
         for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
-            px = cx + (dx * c - dy * s) * w / 2
-            py = cy + (dx * s + dy * c) * w / 2
-            lathe(buf, "plaster", px, py, [(0.35, z0 + h), (0.35, z0 + h + 1.0), (0.0, z0 + h + 2.6)], wall, segs=4,
-                  phase=heading + math.pi / 4)
+            px = cx + (dx * c - dy * s) * (w / 2)
+            py = cy + (dx * s + dy * c) * (w / 2)
+            pinnacle(buf, px, py, z0 + h - 0.5, 1.0, 2.6, heading, wall, trim)
 
 
 def rib_crown(buf, cx, cy, z, R, sh, accent, trim, detail=0):
-    """The National Theatre as it stands: on a wide low podium, a dark glazed drum ringed by white
-    ribs that lean outwards as they rise; their tops carry a white rim that dips in a V between
-    every two ribs, and a shallow roof with a small crown covers it all."""
+    """The National Theatre as it stands: on a wide podium with a deep white roof slab, a bowl
+    that flares outwards as it rises. White ribs curve up and out round the bowl; between them
+    dark glazing, a white band with a row of round-headed windows low down, and big glazed
+    panels whose tops arch up to a continuous white rim. A shallow pleated roof covers it."""
     n = max(8, int(sh.get("folds", 28)))
-    Rd = R * float(sh.get("drum_radius", 0.72))
-    hd = float(sh.get("drum_height", 14.0))
-    lean = float(sh.get("rib_lean", 6.0))
-    rise = float(sh.get("cap_rise", 8.0))
-    dip = float(sh.get("fold_depth", 4.0))
+    Rd = float(sh.get("drum_radius", 0.45))
+    Rd = Rd * R if Rd <= 1.0 else Rd          # a fraction of the podium, or metres
+    hd = float(sh.get("drum_height", 15.0))
+    lean = float(sh.get("rib_lean", 12.0))
+    rise = float(sh.get("cap_rise", 4.0))
     white = trim
-    glass = _rgb(sh.get("glass", "#2b3034"))
-    segs = 2 * n
-    # the glazed drum, set back behind the ribs, with white floor bands
-    lathe(buf, "glass", cx, cy, [(Rd - 1.2, z), (Rd - 1.2 + lean * 0.55, z + hd)], glass, segs=segs)
-    for f in (0.33, 0.66):
-        rr = Rd - 1.0 + lean * 0.55 * f
-        lathe(buf, "concrete", cx, cy, [(rr + 0.5, z + hd * f - 0.35), (rr + 0.5, z + hd * f + 0.35)], white, segs=segs)
-    # the ribs: leaning blades, one at every rim peak
+    glass = _rgb(sh.get("glass", "#2f2b45"))
+    mural = _rgb(sh.get("mural", "#4d463d"))
+    segs = n * 6
+
+    def rad(t):                    # the bowl's radius at height fraction t: upright low, flaring high
+        return Rd + lean * t * t
+
+    # the podium's roof is one deck right across (the map may show a ring round a courtyard),
+    # edged by a deep white slab, with a dark relief band under it
+    Rp = min(R, Rd + lean + 22.0)
+    lathe(buf, "concrete", cx, cy, [(Rp, z - 3.4), (Rp, z - 0.6)], mural, segs=96)
+    lathe(buf, "concrete", cx, cy, [(Rp + 5.0, z - 0.9), (Rp + 5.0, z + 0.5), (0.0, z + 0.55)], white, segs=96)
+    lathe(buf, "concrete", cx, cy, [(0.0, z - 0.9), (Rp + 5.0, z - 0.9)], white, segs=96)
+    lathe(buf, "concrete", cx, cy, [(Rp - 0.4, z - 6.5), (Rp - 0.4, z - 3.3)], _rgb("#3b3f44"), segs=96)
+    # a low plinth round the foot of the bowl
+    lathe(buf, "concrete", cx, cy, [(Rd + 1.5, z + 0.5), (Rd + 1.5, z + 1.6), (Rd - 1, z + 1.7)], white, segs=96)
+    # the glazed bowl, a little inside the ribs
+    prof = [(rad(k / 8) - 0.7, z + hd * k / 8) for k in range(9)]
+    lathe(buf, "glass", cx, cy, prof, glass, segs=segs)
+    # the white band with round-headed windows low down: a band, then arches between the ribs
+    # the low windows are lighter, warm glass behind white frames
+    lathe(buf, "glass", cx, cy, [(rad(t / 10) - 0.6, z + hd * t / 10) for t in range(1, 4)],
+          _rgb(sh.get("low_glass", "#6a5644")), segs=segs)
+    for t0, t1 in ((0.29, 0.38), (0.0, 0.10)):
+        lathe(buf, "concrete", cx, cy, [(rad(t0) - 0.35, z + hd * t0), (rad(t1) - 0.35, z + hd * t1)], white, segs=segs)
+    zb0, zb1 = z + hd * 0.10, z + hd * 0.30
+    for j in range(n):
+        for side in range(2):
+            a0 = 2 * math.pi * (j + side * 0.5) / n
+            a1 = 2 * math.pi * (j + side * 0.5 + 0.5) / n
+            am = (a0 + a1) / 2
+            # an arch frame: two jambs and a round head, as thin white strips on the glass
+            r = rad(0.2) - 0.55
+            for aa in (a0 + 0.012, a1 - 0.012):
+                ca, sa = math.cos(aa), math.sin(aa)
+                buf.quad("concrete", (cx + ca * r, cy + sa * r, zb0), (cx + ca * r, cy + sa * r, zb1 - 0.9),
+                         (cx + ca * r, cy + sa * r, zb1 - 0.9), (cx + ca * r, cy + sa * r, zb0),
+                         [(0, 0), (1, 0), (1, 1), (0, 1)], white)
+            pts = []
+            for k in range(9):
+                f = k / 8
+                aa = a0 + (a1 - a0) * f
+                zz = zb1 - 0.9 + 0.9 * math.sin(math.pi * f)
+                pts.append((cx + math.cos(aa) * r, cy + math.sin(aa) * r, zz))
+            vv = []
+            for (x, y, zz) in pts:
+                vv += [(x, y, zz), (x, y, zz + 0.35)]
+            buf.add("concrete", vv, [(k % 2, k // 2) for k in range(len(vv))], white,
+                    [t for k in range(8) for t in ((2 * k, 2 * k + 2, 2 * k + 3), (2 * k, 2 * k + 3, 2 * k + 1))])
+            # and the jamb strips proper (outward-facing boxes)
+            from .geometry import box_oriented
+            for aa in (a0, a1):
+                ca, sa = math.cos(aa), math.sin(aa)
+                box_oriented(buf, "concrete", (cx + ca * (r + 0.05), cy + sa * (r + 0.05), zb0),
+                             (0.2, 0.25, zb1 - zb0 - 0.5), aa, white)
+    # the ribs: curving blades on the outside of the bowl, one at each bay line
     for j in range(n):
         a = 2 * math.pi * j / n
         ca, sa = math.cos(a), math.sin(a)
         ta = np.array([-sa, ca])
         rdir = np.array([ca, sa])
-        def ring(r, zz, wt, dp):
-            c0 = np.array([cx, cy]) + rdir * r
+
+        def ring(t, wt, dp):
+            c0 = np.array([cx, cy]) + rdir * (rad(t) + 0.2)
+            zz = z + 1.4 + (hd + 0.4 - 1.4) * t
             return [(*(c0 - ta * wt - rdir * dp), zz), (*(c0 - ta * wt + rdir * dp), zz),
                     (*(c0 + ta * wt + rdir * dp), zz), (*(c0 + ta * wt - rdir * dp), zz)]
-        hexa(buf, "concrete", ring(Rd, z - 0.2, 0.75, 0.8) + ring(Rd + lean, z + hd + dip, 0.55, 0.6), white)
-    # the rim: a white band whose top and bottom zigzag, high at each rib and low between them
-    Rr = Rd + lean
-    top_v, uv, tris = [], [], []
+        for k in range(6):
+            t0, t1 = k / 6, (k + 1) / 6
+            hexa(buf, "concrete", ring(t0, 0.7 - 0.2 * t0, 0.9 - 0.35 * t0) + ring(t1, 0.7 - 0.2 * t1, 0.9 - 0.35 * t1), white)
+    # the rim: a white band, flat on top, whose lower edge arches up over each glazed panel
+    Rr = rad(1.0) + 0.45
+    zt = z + hd + 1.4
+    vv, tris = [], []
     for j in range(segs + 1):
-        a = 2 * math.pi * j / segs
-        up = dip if j % 2 == 0 else 0.0
-        x, y = cx + (Rr + 0.7) * math.cos(a), cy + (Rr + 0.7) * math.sin(a)
-        top_v += [(x, y, z + hd - 1.8 + up), (x, y, z + hd + 0.6 + up)]
-        uv += [(j * 0.5, 0), (j * 0.5, 1)]
+        f = (j % 6) / 6
+        aa = 2 * math.pi * j / segs
+        low = zt - 3.2 + 1.6 * math.sin(math.pi * f)
+        x, y = cx + Rr * math.cos(aa), cy + Rr * math.sin(aa)
+        vv += [(x, y, low), (x, y, zt)]
     for j in range(segs):
         q = 2 * j
         tris += [(q, q + 2, q + 3), (q, q + 3, q + 1)]
-    buf.add("concrete", top_v, uv, white, tris)
-    # the roof: from the rim's top, a shallow dome, then a small crown
-    rows = []
-    for k in range(6):
-        t = k / 5
-        rows.append((Rr * (1 - 0.82 * t), z + hd + 0.6 + rise * math.sin(t * math.pi / 2)))
+    buf.add("concrete", vv, [(j % 2, j // 2) for j in range(len(vv))], white, tris)
+    lathe(buf, "concrete", cx, cy, [(Rr, zt), (Rr + 0.6, zt + 0.1), (Rr + 0.6, zt + 0.7), (Rr - 0.8, zt + 0.8)], white, segs=segs)
+    # the roof: shallow and pleated, rising to a small round lantern
     verts, ruv, rt = [], [], []
+    rows = 6
     w = segs + 1
-    for i, (r, h) in enumerate(rows):
+    for i in range(rows):
+        tt = i / (rows - 1)
+        r = (Rr - 0.8) * (1 - 0.85 * tt)
+        h0 = zt + 0.8 + rise * math.sin(tt * math.pi / 2)
         for j in range(segs + 1):
-            a = 2 * math.pi * j / segs
-            up = dip * (1 - i / 5) ** 2 if j % 2 == 0 else 0.0
-            verts.append((cx + r * math.cos(a), cy + r * math.sin(a), h + up))
+            pleat = 0.9 * math.sin(math.pi * tt) * (1.0 if (j // 3) % 2 == 0 else 0.0)
+            aa = 2 * math.pi * j / segs
+            verts.append((cx + r * math.cos(aa), cy + r * math.sin(aa), h0 + pleat))
             ruv.append((j * 0.5, i))
-    for i in range(len(rows) - 1):
+    for i in range(rows - 1):
         for j in range(segs):
             q = i * w + j
             rt += [(q, q + 1, q + w + 1), (q, q + w + 1, q + w)]
     buf.add("paint", verts, ruv, accent, rt)
-    zc = rows[-1][1]
-    Rc = rows[-1][0]
-    lathe(buf, "concrete", cx, cy, [(Rc, zc - 0.5), (Rc, zc + 2.2), (Rc * 0.7, zc + 3.2), (0.0, zc + 3.6)], white, segs=segs)
+    zc = zt + 0.8 + rise
+    Rc = (Rr - 0.8) * 0.15
+    lathe(buf, "concrete", cx, cy, [(Rc, zc - 0.3), (Rc, zc + 1.8), (Rc * 0.6, zc + 2.4), (0.0, zc + 2.6)], white, segs=48)
 
 
 def folded_cap(buf, cx, cy, z, R, rise, folds, overhang, accent, wall, fold_depth=None, detail=0):
@@ -543,9 +742,17 @@ def add_features(buf, b, detail=0):
                  drum_col=wall, finial=sh.get("finial", "crescent"), segs=40 if not detail else 16)
         nm = max(0, min(4, int(sh.get("minarets", 4))))
         mh = float(sh.get("minaret_height", max(roof_z - base + 14, 30)))
-        mr = 1.15
-        for p in minaret_spots(poly, ctr, mr)[:nm]:
-            minaret(buf, p[0], p[1], base - 0.3, mh, mr, wall, accent, trim)
+        mstyle = sh.get("minaret_style", "balcony")
+        mr = float(sh.get("minaret_radius", 1.15))
+        mcol = _rgb(sh["minaret_color"]) if sh.get("minaret_color") else wall
+        for p in minaret_spots(poly, ctr, mr * (1.6 if mstyle == "slotted" else 1.0))[:nm]:
+            if mstyle == "slotted":
+                minaret_slotted(buf, p[0], p[1], base - 0.3, mh, mr, mcol, accent, trim, segs=24 if not detail else 10)
+            else:
+                minaret(buf, p[0], p[1], base - 0.3, mh, mr, mcol, accent, trim)
+        if sh.get("hall_detail") and not detail:
+            mosque_hall(buf, b, poly, base, top, wall, trim,
+                        band=_rgb(sh["band_color"]) if sh.get("band_color") else None)
     elif kit == "church":
         if sh.get("tower", "front") == "front":
             mid, n, d, L = _front(b, poly, ctr)
@@ -554,12 +761,18 @@ def add_features(buf, b, detail=0):
             th = float(sh.get("tower_height", 12.0))
             spire_tower(buf, p[0], p[1], base - 0.3, w, (top - base) + th, float(sh.get("spire_height", 14.0)),
                         math.atan2(d[1], d[0]), wall, accent, trim, pinnacles=bool(sh.get("pinnacles", True)) and not detail,
-                        clock=bool(sh.get("clock", False)) and not detail)
+                        clock=bool(sh.get("clock", False)) and not detail, door_dir=n)
             tb = Point(*p).buffer(w * 0.75)
         else:
             tb = None
         if not detail:
-            gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=tb)
+            fe = None
+            try:
+                mid_, n_, d_, L_ = _front(b, poly, ctr)
+                fe = [mid_ - d_ * L_ / 2, mid_ + d_ * L_ / 2]
+            except Exception:
+                pass
+            gothic_walls(buf, b, poly, base, top, wall, trim, tower_box=tb, door_edge=fe)
     elif kit == "tower":
         crown = sh.get("crown", "plant")
         from .geometry import box_oriented
@@ -601,7 +814,8 @@ def add_features(buf, b, detail=0):
                          _rgb("#6f8796"))
             box_oriented(buf, "concrete", (ctr[0], ctr[1], zp), (Lu + 5.4, Lv + 5.4, 0.8), heading, trim)
     elif kit == "rotunda" and float(sh.get("drum_height", 0) or 0) > 0:
-        R = math.sqrt(poly.area / math.pi)
+        # the podium's outer radius (its footprint may be a ring round a courtyard)
+        R = float(np.max(np.hypot(*(np.asarray(b["footprint"], dtype=float) - ctr).T)))
         rib_crown(buf, ctr[0], ctr[1], roof_z, R, sh, accent, trim, detail=detail)
     elif kit == "rotunda":
         R = math.sqrt(poly.area / math.pi)
@@ -649,6 +863,8 @@ def gate(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
     from .geometry import box_oriented
     if u[0] * v[1] - u[1] * v[0] < 0:
         v = -v                      # keep u, v, up right-handed so every ring winds the same way
+    if sh.get("style") == "v_pylon":
+        return gate_v(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail)
     span = float(sh.get("span", 14.0))
     H = float(sh.get("height", 10.0))
     lean = float(sh.get("lean", 1.4))
@@ -739,6 +955,170 @@ def gate(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
                 t1 = 0.3 + (half - 0.5) * (j + 1) / n_seg
                 p = post - u * side * (t0 + t1) / 2
                 box_oriented(buf, "paint", (p[0], p[1], z0 + 1.15), (t1 - t0, 0.1, 0.1), hd, red if j % 2 == 0 else white)
+
+
+def bar(buf, mat, p, q, w, col, h=None):
+    """A straight square-section member from point p to point q (a truss chord or a brace)."""
+    p, q = np.asarray(p, dtype=float), np.asarray(q, dtype=float)
+    t = q - p
+    L = float(np.linalg.norm(t))
+    if L < 1e-6:
+        return
+    t /= L
+    ref = np.array([0.0, 0.0, 1.0]) if abs(t[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    a = np.cross(ref, t)
+    a /= np.linalg.norm(a)
+    bb = np.cross(t, a)
+    hw, hh = w / 2, (h if h is not None else w) / 2
+    # corners counter-clockwise seen from the q end, so hexa's faces point outwards
+    ring = [a * hw + bb * hh, -a * hw + bb * hh, -a * hw - bb * hh, a * hw - bb * hh]
+    hexa(buf, mat, [p + c for c in ring] + [q + c for c in ring], col)
+
+
+def gate_v(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
+    """The University of Lagos main gate as it stands: a tall yellow pylon on the island between
+    the two carriageways, its top split into two horns like a V, with the crest in the notch and
+    the name on a gold plaque; maroon wedges at its foot; dark steel trusses sloping out over
+    each carriageway to a pair of yellow posts with maroon slats between them; small maroon
+    gatehouses with flat roofs; black and white kerbs round a grassed island."""
+    from .geometry import box_oriented
+    yel = _rgb(sh.get("pylon_color", "#e3bf3c"))
+    mar = _rgb(sh.get("base_color", "#7e3524"))
+    steel = _rgb(sh.get("truss_color", "#3f4246"))
+    gold = _rgb(sh.get("crest_rim", "#c79f2e"))
+    blue = _rgb(sh.get("crest_color", "#3f86bd"))
+    span = float(sh.get("span", 14.0))
+    H = float(sh.get("height", 15.0))
+    S = max(span + 3.0, float(sh.get("min_opening", 20.0)))
+    hd = math.atan2(u[1], u[0])
+    z0 = base - 0.3
+    th = float(sh.get("thickness", 1.8))
+    vv = [-th / 2, -th / 2, th / 2, th / 2]
+    zN = z0 + H * 0.56                       # bottom of the V notch
+    wb, wn = 2.7, 3.3                        # half width of the body at the ground and at the notch
+    # the body: a block that widens a little as it rises
+    P = _ring(ctr, u, v, [-wb, wb, wb, -wb], vv, z0) + _ring(ctr, u, v, [-wn, wn, wn, -wn], vv, zN)
+    hexa(buf, "plaster", P, yel)
+    # the two horns: outer edge leaning out, top cut sloping down into the V
+    for side in (1, -1):
+        uo, ui = wn + 1.3, 2.1               # outer and inner corners at the top
+        if side > 0:
+            bot = [0.0, wn, wn, 0.0]
+            top = [ui, uo, uo, ui]
+            zt = [z0 + H - 2.8, z0 + H, z0 + H, z0 + H - 2.8]
+        else:
+            bot = [-wn, 0.0, 0.0, -wn]
+            top = [-uo, -ui, -ui, -uo]
+            zt = [z0 + H, z0 + H - 2.8, z0 + H - 2.8, z0 + H]
+        Pb = _ring(ctr, u, v, bot, vv, zN)
+        Pt = [(*(ctr + u * a + v * c), zz) for a, c, zz in zip(top, vv, zt)]
+        hexa(buf, "plaster", Pb + Pt, yel)
+    # maroon wedges at the foot, sloping down outwards from each side of the body
+    for side in (1, -1):
+        a_in, a_out = wb - 0.05, wb + 3.0
+        vw = [-th / 2 + 0.15, -th / 2 + 0.15, th / 2 - 0.15, th / 2 - 0.15]
+        if side > 0:
+            bu, tu, tz = [a_in, a_out, a_out, a_in], [a_in, a_in + 0.4, a_in + 0.4, a_in], [z0 + 7.0, z0 + 0.6, z0 + 0.6, z0 + 7.0]
+        else:
+            bu, tu, tz = [-a_out, -a_in, -a_in, -a_out], [-a_in - 0.4, -a_in, -a_in, -a_in - 0.4], [z0 + 0.6, z0 + 7.0, z0 + 7.0, z0 + 0.6]
+        Pb = _ring(ctr, u, v, bu, vw, z0)
+        Pt = [(*(ctr + u * a + v * c), zz) for a, c, zz in zip(tu, vw, tz)]
+        hexa(buf, "plaster", Pb + Pt, mar)
+    # the name on a gold plaque below the notch, and the crest in the notch, on both faces
+    sign = b["landmark"].get("sign_mat")
+    for f in (-1, 1):
+        n = v * f
+        if sign:
+            pg = ctr + n * (th / 2 + 0.06)
+            p = ctr + n * (th / 2 + 0.14)
+            za, zb = zN - 2.0, zN - 0.9
+            pa, pb = p + u * 2.6 * f, p - u * 2.6 * f
+            box_oriented(buf, "paint", (pg[0], pg[1], za - 0.1), (5.5, 0.12, zb - za + 0.2), hd, gold)
+            buf.quad(sign, (*pa, za), (*pb, za), (*pb, zb), (*pa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], np.ones(4, np.float32))
+        cz = zN + 1.0
+        for r0, r1, col, off in ((1.55, 1.15, gold, 0.10), (1.15, 0.3, blue, 0.08), (0.3, 0.02, gold, 0.09)):
+            vs, tr = [], []
+            m = 32
+            for k in range(m + 1):
+                a = 2 * math.pi * k / m
+                for rr in (r0, r1):
+                    q = ctr + n * (th / 2 + off) + u * rr * math.cos(a) * f
+                    vs.append((q[0], q[1], cz + rr * math.sin(a)))
+            for k in range(m):
+                i0 = 2 * k
+                tr += [(i0, i0 + 2, i0 + 3), (i0, i0 + 3, i0 + 1)]
+            buf.add("paint", vs, [(k % 2, k // 2) for k in range(len(vs))], col, tr)
+    # posts beside the road: two yellow posts each side, maroon slats between them
+    xo = S / 2
+    for side in (1, -1):
+        posts = ((xo + 0.7, H * 0.78), (xo + 3.3, H * 0.9))
+        for (a, hh) in posts:
+            hw = 0.6
+            bu = [a - hw, a + hw, a + hw, a - hw]
+            if side < 0:
+                bu = [-(a + hw), -(a - hw), -(a - hw), -(a + hw)]
+            pv = [-0.8, -0.8, 0.8, 0.8]
+            # tops cut at a slant, high on the outside
+            zt = [z0 + hh - 1.2, z0 + hh, z0 + hh, z0 + hh - 1.2] if side > 0 else [z0 + hh, z0 + hh - 1.2, z0 + hh - 1.2, z0 + hh]
+            Pb = _ring(ctr, u, v, bu, pv, z0)
+            Pt = [(*(ctr + u * aa + v * c), zz) for aa, c, zz in zip(bu, pv, zt)]
+            hexa(buf, "plaster", Pb + Pt, yel)
+        mid = ctr + u * side * (xo + 2.0)
+        box_oriented(buf, "plaster", (mid[0], mid[1], z0), (2.0, 1.2, 2.8), hd, mar)
+        for k in range(5):
+            box_oriented(buf, "plaster", (mid[0], mid[1], z0 + 4.2 + k * 1.25), (2.2, 0.5, 0.32), hd, mar)
+        # the truss from the horn's side out to the posts, sloping down a little
+        pa = np.array([*(ctr + u * side * (wn + 0.2)), z0 + H * 0.74])
+        pb = np.array([*(ctr + u * side * (xo + 2.0)), z0 + H * 0.66])
+        dep, wid = 1.3, 2.2
+        nseg = max(4, int(abs(pb[0] - pa[0] + 1j * (pb[1] - pa[1])) / 1.6))
+        for f in (-1, 1):
+            off = np.array([*(v * f * wid / 2), 0.0])
+            top0, top1 = pa + off + [0, 0, dep / 2], pb + off + [0, 0, dep / 2]
+            bot0, bot1 = pa + off - [0, 0, dep / 2], pb + off - [0, 0, dep / 2]
+            bar(buf, "iron", top0, top1, 0.22, steel)
+            bar(buf, "iron", bot0, bot1, 0.22, steel)
+            for k in range(nseg):
+                t0, t1 = k / nseg, (k + 1) / nseg
+                lo0, hi1 = bot0 + (bot1 - bot0) * t0, top0 + (top1 - top0) * t1
+                hi0 = top0 + (top1 - top0) * t0
+                bar(buf, "iron", lo0, hi1 if k % 2 == 0 else hi0, 0.1, steel)
+                if k % 2:
+                    bar(buf, "iron", hi0, bot0 + (bot1 - bot0) * t1, 0.1, steel)
+        if not detail:
+            for k in range(0, nseg + 1, 2):
+                t = k / nseg
+                c = pa + (pb - pa) * t
+                bar(buf, "iron", c + [*(v * -wid / 2), dep / 2], c + [*(v * wid / 2), dep / 2], 0.1, steel)
+                bar(buf, "iron", c + [*(v * -wid / 2), -dep / 2], c + [*(v * wid / 2), -dep / 2], 0.1, steel)
+            # the roof sheeting laid on the truss
+            box_oriented(buf, "iron", ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2 + dep / 2 + 0.05),
+                         (float(np.hypot(pb[0] - pa[0], pb[1] - pa[1])), wid + 0.6, 0.06), hd, np.array([*(steel[:3] * 0.8 + 0.05), 1.0], np.float32))
+    if detail:
+        return
+    # the island: grass inside black and white kerb blocks, a little longer than the pylon
+    ins = -np.asarray(sh["out"], dtype=float) if sh.get("out") else v
+    il, iw = float(sh.get("island_length", 22.0)), 2 * wb + 3.0
+    box_oriented(buf, "grass", (ctr[0], ctr[1], z0 + 0.2), (iw - 0.4, il - 0.4, 0.3), hd, np.array([0.33, 0.45, 0.2, 1.0], np.float32))
+    blk, wht = np.array([0.06, 0.06, 0.06, 1.0], np.float32), np.array([0.9, 0.9, 0.88, 1.0], np.float32)
+    nk = int(il / 1.0)
+    for k in range(nk):
+        t = -il / 2 + (k + 0.5) * il / nk
+        for side in (1, -1):
+            p = ctr + u * side * (iw / 2 - 0.15) + v * t
+            box_oriented(buf, "paint", (p[0], p[1], z0 + 0.15), (0.3, il / nk - 0.02, 0.45), hd, blk if k % 2 else wht)
+    nk = int(iw / 1.0)
+    for k in range(nk):
+        t = -iw / 2 + (k + 0.5) * iw / nk
+        for side in (1, -1):
+            p = ctr + u * t + v * side * (il / 2 - 0.15)
+            box_oriented(buf, "paint", (p[0], p[1], z0 + 0.15), (iw / nk - 0.02, 0.3, 0.45), hd, blk if k % 2 else wht)
+    # gatehouses: maroon boxes with a flat overhanging roof, either side of the pylon's foot, inside
+    for side in (1, -1)[: int(sh.get("booths", 2))]:
+        p = ctr + u * side * (wb + 1.2) + ins * 4.5
+        box_oriented(buf, "plaster", (p[0], p[1], z0 + 0.25), (2.6, 3.2, 2.6), hd, mar)
+        box_oriented(buf, "glass", (p[0], p[1], z0 + 1.2), (2.7, 2.4, 1.1), hd, np.array([0.3, 0.34, 0.36, 1.0], np.float32))
+        box_oriented(buf, "concrete", (p[0], p[1], z0 + 2.85), (3.6, 4.2, 0.35), hd, np.array([*(mar[:3] * 0.7 + 0.03), 1.0], np.float32))
 
 
 # ------------------------------------------------------------------ stadium

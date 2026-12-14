@@ -10,23 +10,28 @@
   "mode": "shape",
   "recipe": {
     "floors": 2,
-    "floor_height": 5.0,
+    "floor_height": 6.0,
     "ground_floor": "plain",
-    "window_style": "glass",
-    "wall_color": "#f1efe8",
-    "trim_color": "#3f7d5a",
+    "window_style": "none",
+    "wall_color": "#c4b392",
+    "trim_color": "#e6dcc6",
     "roof": "flat_parapet",
     "water_tanks": 0
   },
   "shape": {
     "kit": "mosque",
     "domes": 1,
-    "dome_size": 0.5,
+    "dome_size": 0.3,
     "dome_shape": "round",
     "minarets": 4,
-    "minaret_height": 38,
-    "accent": "#c9a74c",
-    "trim": "#f4f1ea"
+    "minaret_height": 52,
+    "accent": "#cdbb86",
+    "trim": "#e6dcc6",
+    "minaret_style": "slotted",
+    "minaret_radius": 1.7,
+    "minaret_color": "#b8a88c",
+    "hall_detail": true,
+    "band_color": "#6e5c47"
   },
-  "notes": "Mosque on Nnamdi Azikiwe Street, Lagos Island, with a large central dome and four tall minarets; dome colour is a first guess, set it from photos."
+  "notes": "Mosque on Nnamdi Azikiwe Street, Lagos Island. Built from photos: four very tall plain concrete minarets, each with a wide drum pierced by two rows of tall arched slots and a small slotted lantern under a gold cap; a tan stone hall with tall round-headed windows and a patterned band under the parapet; a modest gold dome on a drum. Market stalls and umbrellas crowd the street in front."
 }

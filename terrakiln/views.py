@@ -154,7 +154,7 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         elif ks.get("kit") == "stadium":
             h = float(ks.get("stand_height", 20.0)) + 8.0
         elif ks.get("kit") == "rotunda" and ks.get("drum_height"):
-            h += float(ks["drum_height"]) + float(ks.get("fold_depth", 4.0)) + float(ks.get("cap_rise", 8.0)) - 2.0
+            h += float(ks["drum_height"]) + float(ks.get("cap_rise", 4.0)) + 2.0
         elif ks.get("kit"):
             h += 6.0
         return h
@@ -342,6 +342,37 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             zz = max(zs[k], zs[k + 1])
             if zz > 0.5:
                 decks.append((LineString([cs[k], cs[k + 1]]).buffer(el["width"] / 2 + 1.0), zz + 1.2))
+    # compound walls go up along the back of sidewalks: a camera just behind one sees only the wall
+    from .geometry import _poly_from
+    walls = []
+    for sw in layout.get("sidewalks") or []:
+        try:
+            sp = _poly_from(sw)
+        except Exception:
+            continue
+        for g in getattr(sp, "geoms", [sp]):
+            if getattr(g, "exterior", None) is not None:
+                walls.append(LineString(g.exterior.coords))
+    wtree = STRtree(walls) if walls else None
+    import shapely
+    rp = []
+    for r in layout.get("roads") or []:
+        try:
+            rp.append(_poly_from(r))
+        except Exception:
+            pass
+    roads_u = shapely.union_all([g.buffer(0) for g in rp]) if rp else Polygon()
+
+    def behind_wall(seg):
+        """True when seg crosses the back edge of a sidewalk (where compound walls stand), not
+        the kerb on the road side."""
+        for i in wtree.query(seg):
+            cut = walls[i].intersection(seg)
+            for g in getattr(cut, "geoms", [cut]):
+                for q in getattr(g, "coords", []):
+                    if roads_u.distance(Point(*q)) > 1.5:
+                        return True
+        return False
     for b in order[:10]:
 
         lm = b["landmark"]
@@ -355,7 +386,8 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         if L < 1e-6:
             continue
         def side(nrm, d, W, fmid):
-            far = min(max(W * 0.95, Ht * 1.3, 28.0), 170.0)
+            # a wide front need not be backed away from: a wide lens takes it in from nearer
+            far = min(max(min(W * 0.95, 70.0 + W * 0.3), Ht * 1.3, 28.0), 170.0)
             # a tall tower in a narrow street is seen as from a footbridge or a window across the road
             cap = min(max(25.0, Ht * 0.45), 40.0) if Ht > 20 else 14.0
 
@@ -367,6 +399,10 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                     ok = fx0 + 3 < e[0] < fx1 - 3 and fy0 + 3 < e[1] < fy1 - 3
                     if ok and any(dp.intersects(LineString([e, fmid])) for dp, _ in decks):
                         ok = False   # a deck across the view hides the front's foot: look elsewhere
+                    if ok and wtree is not None:
+                        near = LineString([e, e + (fmid - e) * min(1.0, 9.0 / max(dist, 1e-6))])
+                        if behind_wall(near):
+                            ok = False   # a compound wall a few steps in front of the camera
                     if ok and not any(fps[i].buffer(1.0).contains(Point(*e)) for i in btree.query(Point(*e).buffer(1.0))):
                         # how high the camera has to stand to see the lower third of the front over
                         # whatever is in between (buildings, from their full height)
@@ -396,7 +432,9 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                         # past the cap a raised view still shows the front, as from a drone; it
                         # loses a little for each metre higher, and a close one loses more
                         if need <= max(cap, 30.0, Ht * 0.9):
-                            sc = min(dist, far) / far - max(0.0, need - cap) / 60.0
+                            # eye level with nothing in the way reads like a photo; every metre the
+                            # camera has to climb over roofs costs a little
+                            sc = min(dist, far) / far - max(0.0, need - cap) / 60.0 - max(0.0, need - 2.5) / 30.0
                             if low is None or sc > low[3]:
                                 low = (dist, e, need, sc)
                         if need <= cap:
@@ -429,7 +467,19 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         Ht = _full_h(b) - 2.0
         # the main front first; if the ground in front of it is built up, another side
         pick, best = None, -1e9
-        for nrm, side_pen in ((n0, 0.0), (np.array([-n0[1], n0[0]]), 0.22), (np.array([n0[1], -n0[0]]), 0.22), (-n0, 0.3)):
+        kit = (lm.get("shape") or {}).get("kit")
+        sides = [(n0, 0.0), (np.array([-n0[1], n0[0]]), 0.22), (np.array([n0[1], -n0[0]]), 0.22), (-n0, 0.3)]
+        if kit in ("rotunda", "stadium"):
+            # a round building looks the same from every side: try eight, and only lean a little
+            # toward the mapped front
+            sides = [(np.array([math.cos(a) * n0[0] - math.sin(a) * n0[1], math.sin(a) * n0[0] + math.cos(a) * n0[1]]),
+                      0.04 * min(k, 8 - k)) for k, a in enumerate(np.arange(8) * math.pi / 4)]
+        fb = (lm.get("shape") or {}).get("front_bearing")
+        if fb is not None:
+            # the template says where the photos were taken from (degrees clockwise from north)
+            ra = math.radians(float(fb))
+            sides = [(np.array([math.sin(ra), math.cos(ra)]), 0.0)]
+        for nrm, side_pen in sides:
             d = np.array([-nrm[1], nrm[0]])
             proj = ext @ d
             W = float(proj.max() - proj.min())
@@ -438,7 +488,7 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             got = side(nrm, d, W, fmid)
             if got is not None and got[3] - side_pen > best:
                 best, pick = got[3] - side_pen, (got[0], got[1], got[2], nrm, d, W, fmid)
-            if best >= 0.55:
+            if best >= 0.55 and pick[2] <= 3.0:
                 break
         if pick is None:
             continue

@@ -374,6 +374,33 @@ def place_structures(layout: dict, area_folder: Path | None = None, log=print) -
     return n
 
 
+def clear_inside_landmarks(layout: dict, log=print) -> int:
+    """Drop plain buildings that stand inside a single landmark's outline (its courtyard included):
+    map data often has the hall of a ring building as a second, unnamed block, which would show
+    through the landmark's own shape."""
+    blds = layout["buildings"]
+    zones = []
+    for b in blds:
+        lm = b.get("landmark") or {}
+        if lm.get("mode") != "shape" or lm.get("structure") or lm.get("group"):
+            continue
+        zones.append(Polygon(b["footprint"]).buffer(-1.0))
+    if not zones:
+        return 0
+    keep, n = [], 0
+    for b in blds:
+        if not b.get("landmark"):
+            c = Polygon(b["footprint"]).centroid
+            if any(z.contains(c) for z in zones):
+                n += 1
+                continue
+        keep.append(b)
+    if n:
+        blds[:] = keep
+        log(f"  landmarks: cleared {n} building(s) inside a landmark outline")
+    return n
+
+
 def refresh_landmarks(layout: dict, area_folder: Path | None = None) -> int:
     """Carry template edits onto a layout that is being kept: a landmark's shape block and the
     colours and storeys of its recipe are read again from its template, so changing a template

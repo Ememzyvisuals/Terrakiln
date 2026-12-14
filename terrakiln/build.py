@@ -201,10 +201,10 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     else:
         layout = json.loads(lp.read_text())
     ensure_ids(layout)
-    from .landmarks import place_structures, refresh_landmarks
+    from .landmarks import place_structures, refresh_landmarks, clear_inside_landmarks
     had = any((b.get("landmark") or {}).get("structure") for b in layout["buildings"])
     placed = place_structures(layout, folder, log)
-    if refresh_landmarks(layout, folder) or placed or had:
+    if refresh_landmarks(layout, folder) | clear_inside_landmarks(layout, log) or placed or had:
         lp.write_text(json.dumps(layout))
     if relayout or "markers" not in layout:
         from .geometry import TerrainField
