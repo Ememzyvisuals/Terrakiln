@@ -15,6 +15,7 @@ import numpy as np
 from .fetch import area_dir
 from .geometry import build_chunks
 from .layout import build_layout
+from .markers import build_markers, counts as marker_counts
 from .photos import rectify
 from .stylepack import load_stylepack
 from .views import pick_views
@@ -76,8 +77,52 @@ def compress_glbs(folder: Path, log=print) -> bool:
         tmp.replace(f)
         return None
 
+    def clean(f):
+        # a texture Blender could not write comes out with no image; three.js skips it but
+        # gltf-transform stops, so drop it and the material slots that point at it
+        g = json.loads(f.read_text())
+        bad = {i for i, t in enumerate(g.get("textures", []))
+               if "source" not in t and not any("source" in (v or {}) for v in (t.get("extensions") or {}).values())}
+        if not bad:
+            return
+
+        def strip(o):
+            if isinstance(o, dict):
+                for k in [k for k, v in o.items() if isinstance(v, dict) and v.get("index") in bad and k.endswith("Texture")]:
+                    del o[k]
+                for v in o.values():
+                    strip(v)
+            elif isinstance(o, list):
+                for v in o:
+                    strip(v)
+        strip(g.get("materials", []))
+        f.write_text(json.dumps(g))
+
+    def one_sep(f):
+        clean(f)
+        # a .gltf with shared textures: compress the mesh data, keep pointing at chunks/textures/
+        tmpd = folder / ".meshopt" / f.stem
+        tmpd.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run([npx, "-y", "@gltf-transform/cli@4", "meshopt", str(f), str(tmpd / f.name)],
+                           capture_output=True, text=True, cwd=str(folder))
+        res = None
+        if r.returncode != 0 or not (tmpd / f.name).exists():
+            res = (r.stderr or r.stdout)[-300:]
+        else:
+            bins = list(tmpd.glob("*.bin"))
+            old = f.with_suffix(".bin")
+            if old.exists():
+                old.unlink()
+            for bfile in bins:
+                bfile.replace(folder / bfile.name)
+            (tmpd / f.name).replace(f)
+        shutil.rmtree(tmpd, ignore_errors=True)
+        return res
+
     with ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex:
         errors = [e for e in ex.map(one, sorted(folder.glob("*.glb"))) if e]
+        errors += [e for e in ex.map(one_sep, sorted(folder.glob("*.gltf"))) if e]
+    shutil.rmtree(folder / ".meshopt", ignore_errors=True)
     if errors:
         log("  gltf-transform failed on some files, those stay uncompressed: " + errors[0])
         return False
@@ -87,17 +132,28 @@ def compress_glbs(folder: Path, log=print) -> bool:
 def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, render: bool = True,
                export: bool = True, blend: bool = True, compress: bool = True, samples: int = 24,
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
-               relayout: bool = True, log=print) -> dict:
+               relayout: bool | None = None, night: bool = False, log=print) -> dict:
     t0 = time.time()
     folder = area_dir(slug)
     out = Path(out) if out else folder / "build"
     out.mkdir(parents=True, exist_ok=True)
     log(f"[1/4] layout for {slug}")
     lp = folder / "layout.json"
+    if relayout is None:  # keep a layout that someone has edited by hand
+        relayout = not (lp.exists() and json.loads(lp.read_text()).get("edits"))
+        if not relayout:
+            log("  layout.json has edits: keeping it (pass relayout=True to start again from the map)")
     if relayout or not lp.exists():
         layout = build_layout(slug, pack, log=log)
     else:
         layout = json.loads(lp.read_text())
+    ensure_ids(layout)
+    if relayout or "markers" not in layout:
+        from .geometry import TerrainField
+        layout["markers"] = build_markers(layout, TerrainField(layout))
+        lp.write_text(json.dumps(layout))
+    log(f"  markers: {marker_counts(layout['markers'])}")
+    (out / "markers.json").write_text(json.dumps(layout["markers"]))
     photos_dir = out / "photos"
     photo_tex = _photo_textures(layout, photos_dir, log)
     log("[2/4] geometry")
@@ -116,10 +172,17 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
         cmd.append("--blend")
     if not export:
         cmd.append("--no-export")
+    else:   # old chunk files from an earlier build would be served beside the new ones
+        cd = out / "chunks"
+        if cd.exists():
+            shutil.rmtree(cd)
     if not render:
         cmd.append("--no-render")
     if only_views:
         cmd += ["--only-views", *only_views]
+    if night:
+        cmd.append("--night")
+    cmd += ["--markers", str(out / "markers.json")]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(out))
     tail = []
     for line in p.stdout:
@@ -129,6 +192,8 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     if p.wait() != 0:
         raise RuntimeError("Blender step failed:\n" + "\n".join(tail))
     result = json.loads((out / "build_result.json").read_text())
+    if export:   # a three.js page that loads the chunks with their levels of detail
+        shutil.copytree(Path(__file__).parent / "viewer", out / "viewer", dirs_exist_ok=True)
     if export and compress:
         log("[4/4] compressing GLB chunks")
         if compress_glbs(out / "chunks", log):
@@ -148,5 +213,88 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     (out / "chunks.json").write_text(json.dumps({"frame": layout["frame"], "origin_lonlat": layout["origin_lonlat"],
                                                  "epsg": layout["epsg"], "chunk_size": layout["chunk_size"],
                                                  "chunks": result["chunks"]}, indent=1))
+    write_scene(layout, manifest, result, out)
+    summary["scene"] = str(out / "scene.json")
     log(f"done in {summary['seconds']} s")
     return summary
+
+
+def ensure_ids(layout: dict) -> None:
+    """Give every prop a stable id (kind_n) so tools and games can name it."""
+    for kind, items in layout.get("props", {}).items():
+        used = {p["id"] for p in items if p.get("id")}
+        n = 0
+        for p in items:
+            if not p.get("id"):
+                while f"{kind}_{n}" in used:
+                    n += 1
+                p["id"] = f"{kind}_{n}"
+                used.add(p["id"])
+
+
+def write_scene(layout: dict, manifest: dict, result: dict, out: Path) -> Path:
+    """scene.json: a readable list of everything in the build, for people, agents and game code.
+    Building numbers match the _BUILDING vertex attribute in the chunk GLBs (index + 1)."""
+    from shapely.geometry import Polygon
+    blds = []
+    for i, b in enumerate(layout["buildings"]):
+        poly = Polygon(b["footprint"])
+        c = poly.centroid
+        H = b["style"].get("ground_height", 3.6) + (b["floors"] - 1) * b["style"].get("floor_height", 3.0)
+        lm = b.get("landmark") or {}
+        blds.append({"n": i + 1, "id": b["id"], "name": b.get("name") or lm.get("name"), "class": b.get("class"),
+                     "floors": b["floors"], "height_m": round(H, 1), "area_m2": round(poly.area),
+                     "centre": [round(c.x, 1), round(c.y, 1), round(float(b.get("base_z", 0)), 1)],
+                     "shops": b.get("shops", 0), "ground_floor": b["style"].get("ground_floor"),
+                     "window_style": b["style"].get("window_style"),
+                     "recipe": bool(b.get("recipe")), "landmark": lm.get("template") or lm.get("name"),
+                     "source": _provenance(b)})
+    props = [{"id": p["id"], "kind": k, "file": p["file"], "pos": [p["x"], p["y"], p.get("z", 0.0)],
+              "heading": p.get("heading", 0.0)} for k, items in layout["props"].items() for p in items]
+    scene = {
+        "about": "Terrakiln scene. Units are metres, z up, x east, y north, origin at origin_lonlat. "
+                 "In the GLBs the axes are glTF's (y up, -z north). Building n matches the _BUILDING "
+                 "vertex attribute in the chunk meshes. Markers are also empties in markers.glb.",
+        "slug": layout["slug"], "origin_lonlat": layout["origin_lonlat"], "epsg": layout["epsg"],
+        "frame": layout["frame"], "chunks": result.get("chunks", []),
+        "night": {"lit_window_materials": ["glass_lit_warm", "glass_lit_cool", "louvre_lit_warm", "louvre_lit_cool"],
+                  "warm": [1.0, 0.48, 0.18], "cool": [0.80, 0.92, 1.0],
+                  "glow_materials": ["signs"], "street_lights": "markers.street_light"},
+        "buildings": blds, "props": props, "markers": layout.get("markers", {}),
+    }
+    p = out / "scene.json"
+    p.write_text(json.dumps(scene, indent=1))
+    write_geojson(layout, blds, out)
+    return p
+
+
+def _provenance(b: dict) -> dict:
+    """Where each part of a building came from, in OpenGeoWorld's words: measured (satellite
+    heights), mapped (OpenStreetMap / Overture tags), estimated (filled in from the area's style
+    pack) or generated (detail made up to look right: windows, shops, props)."""
+    hs = b.get("height_source") or "estimated"
+    height = "measured" if hs in ("google_2.5d", "ghsl") else "estimated" if hs == "estimated" else "mapped"
+    mapped = set(b.get("mapped") or [])
+    return {"footprint": "mapped", "height": height,
+            "roof": "mapped" if "roof" in mapped else "estimated",
+            "colour": "mapped" if "wall_color" in mapped else ("photo" if b.get("recipe") else "estimated"),
+            "facade_detail": "generated"}
+
+
+def write_geojson(layout: dict, blds: list, out: Path) -> Path:
+    """buildings.geojson: every building footprint in real longitude and latitude with its height,
+    floors, name and sources, so the build opens in QGIS, kepler.gl or a web map next to the 3D."""
+    from pyproj import Transformer
+    tr = Transformer.from_crs(layout["epsg"], 4326, always_xy=True)
+    fwd = Transformer.from_crs(4326, layout["epsg"], always_xy=True)
+    x0, y0 = fwd.transform(*layout["origin_lonlat"])
+    feats = []
+    for b, info in zip(layout["buildings"], blds):
+        ring = list(b["footprint"]) + [b["footprint"][0]]
+        lon, lat = tr.transform([x0 + q[0] for q in ring], [y0 + q[1] for q in ring])
+        props = {k: info[k] for k in ("n", "id", "name", "class", "floors", "height_m", "area_m2", "landmark", "source")}
+        feats.append({"type": "Feature", "properties": props,
+                      "geometry": {"type": "Polygon", "coordinates": [[[round(a, 7), round(c, 7)] for a, c in zip(lon, lat)]]}})
+    p = out / "buildings.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    return p

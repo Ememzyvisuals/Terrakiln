@@ -49,6 +49,10 @@ class StylePack:
             roof = "flat_parapet"
         elif rect >= rr["hipped_min_rectangularity"]:
             roof = str(rng.choice(["hipped_zinc", "hipped_zinc", "gable_zinc"]))
+        elif rect >= rr.get("compound_min_rectangularity", 0.5) and area_m2 >= 40 and int(area_m2 * 997) % 10 < 6:
+            # L and T shaped houses: a hipped roof over rectangles (geometry falls back to flat when
+            # the shape does not break into rectangles). No rng draw, so the rest of the style holds.
+            roof = "hipped_zinc"
         else:
             roof = "flat_parapet"
         shop_ground = has_front and (shops > 0 or rng.random() < c["shop_ground_chance_on_front"]) and area_m2 >= 25

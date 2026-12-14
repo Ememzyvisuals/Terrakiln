@@ -9,21 +9,23 @@
   },
   "mode": "shape",
   "recipe": {
-    "floors": 3,
-    "floor_height": 4.2,
+    "floors": 4,
+    "floor_height": 4.5,
     "ground_floor": "plain",
     "window_style": "glass",
-    "wall_color": "#d9d4c7",
+    "wall_color": "#cfc9bc",
     "trim_color": "#5d5a55",
     "roof": "flat_parapet",
     "water_tanks": 0
   },
   "shape": {
     "kit": "rotunda",
-    "accent": "#8c8f94",
+    "accent": "#9a9ea3",
     "trim": "#e3ddd0",
-    "folds": 28,
-    "overhang": 5.0
+    "folds": 26,
+    "overhang": 7.0,
+    "fold_depth": 5.5,
+    "cap_rise": 16.0
   },
   "notes": "Round building shaped like a military cap: pleated roof panels over a ring of columns and a band of windows, alone in open ground beside the expressway."
 }

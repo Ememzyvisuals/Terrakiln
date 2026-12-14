@@ -1,0 +1,22 @@
+{
+  "name": "University of Lagos halls of residence",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "\\bhall\\b",
+      "hostel"
+    ],
+    "many": true,
+    "min_area": 300
+  },
+  "mode": "recipe",
+  "recipe": {
+    "ground_floor": "plain",
+    "window_style": "louvre",
+    "wall_color": "#e6dfcf",
+    "trim_color": "#7c3b2a",
+    "roof": "flat_parapet",
+    "water_tanks": 2
+  },
+  "notes": "Campus halls: long cream blocks with louvred windows and maroon trim."
+}

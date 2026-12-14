@@ -20,8 +20,12 @@ an area's own `landmarks/` folder (those win). Fields:
                           crown and mast, folded cap, canopy, colonnade) sized from the real footprint;
                           see landmark_shapes.py for the fields
     shape        for mode "shape": the kit and its numbers
-    photos       optional photo files next to the template (people's own pictures of the place);
-                 colours the template leaves out are taken from them
+    photos       optional photo files next to the template (people's own pictures of the place,
+                 as many as they have, from different sides); colours the template leaves out
+                 are taken from them, and so are the grounds (lawn, paving) when not set.
+                 photo_views can say which side each was taken from: {"photo_1.jpg": "north"}
+    surroundings the grounds round the building: plaza, lawn, trees, parking, fence (see
+                 surroundings.py); a kit has defaults
     model        for mode "model": GLB file next to the template, front facing +X, origin at the
                  bottom centre, real size in metres
     fit          for mode "model": "none" keeps the model's own size, "footprint" scales it so its
@@ -73,9 +77,11 @@ def _ready(t: dict) -> bool:
     return False
 
 
-def match(templates: list[dict], buildings: list[dict], log=print) -> dict[int, dict]:
+def match(templates: list[dict], buildings: list[dict], log=print, to_xy=None) -> dict[int, dict]:
     """Which building (by index) each ready template lands on. One building per template:
-    the largest footprint among the matches."""
+    the largest footprint among the matches, or every match when "many" is true. A template matches by building id, by name, or by
+    place: "near": [lon, lat, radius_m] takes the largest building whose middle is that close
+    (for landmarks the map has no name on)."""
     out = {}
     for t in templates:
         if not _ready(t):
@@ -83,34 +89,61 @@ def match(templates: list[dict], buildings: list[dict], log=print) -> dict[int, 
         m = t.get("match", {})
         ids = set(m.get("building_ids", []))
         pats = [re.compile(p, re.I) for p in m.get("names", [])]
+        near = None
+        if m.get("near") and to_xy is not None:
+            lon, lat, rad = m["near"]
+            near = (np.asarray(to_xy(lon, lat), dtype=float), float(rad))
         best = None
         for i, b in enumerate(buildings):
             hit = b["id"] in ids or (b.get("name") and any(p.search(b["name"]) for p in pats))
+            if not hit and near is not None:
+                c = np.asarray(b["footprint"], dtype=float).mean(0)
+                hit = float(np.hypot(*(c - near[0]))) <= near[1]
             if not hit or b.get("area", 0) < m.get("min_area", 0):
+                continue
+            if m.get("many"):
+                if i not in out:
+                    out[i] = t
                 continue
             if best is None or b["area"] > buildings[best]["area"]:
                 best = i
+        if m.get("many"):
+            n = sum(1 for x in out.values() if x is t)
+            if n:
+                log(f"  landmark: {t['name']} on {n} buildings")
+            continue
         if best is not None:
             out[best] = t
             log(f"  landmark: {t['name']} on building {buildings[best]['id'][:8]}")
     return out
 
 
-def apply(templates: list[dict], buildings: list[dict], props: dict, terrain_z, log=print, recipe_fn=None):
+def apply(templates: list[dict], buildings: list[dict], props: dict, terrain_z, log=print, recipe_fn=None,
+          to_xy=None):
     """Mark matched buildings and add their model as a prop of kind 'landmark'."""
-    for i, t in match(templates, buildings, log).items():
+    for i, t in match(templates, buildings, log, to_xy).items():
         b = buildings[i]
         b["landmark"] = {"name": t["name"], "mode": t["mode"]}
+        if (t.get("match") or {}).get("many"):
+            b["landmark"]["group"] = True     # one look shared by many buildings, not a single landmark
+        if not b.get("name"):
+            b["name"] = t["name"]
         if t["mode"] in ("recipe", "shape") and recipe_fn:
             rec = dict(t.get("recipe") or {})
             shape = dict(t.get("shape") or {})
             photos = [Path(t["_dir"]) / p for p in t.get("photos", []) if (Path(t["_dir"]) / p).exists()]
             if photos:
                 fill_from_photos(rec, shape, photos, log)
+                sur = t.get("surroundings")
+                if sur is not False and (sur or {}).get("from_photos", True):
+                    t = dict(t)
+                    t["surroundings"] = {**grounds_from_photos(photos, log), **(t.get("surroundings") or {})}
             if rec:
                 recipe_fn(b, rec)
             if t["mode"] == "shape":
                 b["landmark"]["shape"] = shape
+            if "surroundings" in t:
+                b["landmark"]["surroundings"] = t["surroundings"]
             continue
         poly = Polygon(b["footprint"])
         mrr = poly.minimum_rotated_rectangle
@@ -145,6 +178,53 @@ def fill_from_photos(recipe: dict, shape: dict, photos: list, log=print):
     log(f"    colours from {len(photos)} photo(s): {', '.join(pal[:3])}")
 
 
+def grounds_from_photos(photos: list, log=print) -> dict:
+    """What the ground looks like round the building in people's photos: grass in the lower part of
+    the pictures means a lawn, plain grey means a paved forecourt. The agent sets the rest (trees,
+    parking, fence) from looking at the photos."""
+    from PIL import Image
+    green = grey = tot = 0
+    for p in photos:
+        im = Image.open(p).convert("RGB")
+        im.thumbnail((200, 200))
+        a = np.asarray(im, dtype=np.float32)
+        low = a[int(a.shape[0] * 0.65):].reshape(-1, 3)
+        r, g, b = low[:, 0], low[:, 1], low[:, 2]
+        green += int(((g > r * 1.08) & (g > b * 1.1) & (g > 50)).sum())
+        mx, mn = low.max(1), low.min(1)
+        grey += int((((mx - mn) < 22) & (mx > 90) & (mx < 215)).sum())
+        tot += len(low)
+    if not tot:
+        return {}
+    out = {"lawn": green / tot > 0.08}
+    if grey / tot > 0.25:
+        out["plaza"] = 14.0 if grey / tot > 0.45 else 8.0
+    log(f"    grounds from photos: lawn {out['lawn']} ({green / tot:.0%} grass), paving {grey / tot:.0%}")
+    return out
+
+
+def photo_sheet(photos: list, views: dict | None = None, size: int = 512):
+    """All of a landmark's photos on one sheet, each labelled with the side it shows, so the agent
+    can read the shape (domes, towers, roof, columns) from every direction at once."""
+    from PIL import Image, ImageDraw
+    ims = []
+    for p in photos:
+        im = Image.open(p).convert("RGB")
+        im.thumbnail((size, size))
+        ims.append((Path(p).name, im))
+    if not ims:
+        return None
+    cols = min(3, len(ims))
+    rows = (len(ims) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * size, rows * (size + 22)), (24, 24, 24))
+    d = ImageDraw.Draw(sheet)
+    for k, (name, im) in enumerate(ims):
+        x, y = (k % cols) * size, (k // cols) * (size + 22)
+        sheet.paste(im, (x + (size - im.width) // 2, y + 22))
+        d.text((x + 6, y + 5), f"{name}  from the {(views or {}).get(name, '?')}", fill=(235, 235, 235))
+    return sheet
+
+
 def list_templates(area_folder: Path | None = None) -> list[dict]:
     """Short list of the templates an area would use: name, city, mode, kit, ready or not."""
     out = []
@@ -155,7 +235,8 @@ def list_templates(area_folder: Path | None = None) -> list[dict]:
     return out
 
 
-def save_landmark(area_folder: Path, template: dict, photos: list | None = None) -> dict:
+def save_landmark(area_folder: Path, template: dict, photos: list | None = None,
+                  photo_views: list | None = None) -> dict:
     """Write a landmark template into an area's own landmarks/ folder (it wins over a built-in
     one with the same name). Photos are copied next to it; colours the template leaves out are
     then read from them at build time."""
@@ -166,8 +247,8 @@ def save_landmark(area_folder: Path, template: dict, photos: list | None = None)
     if not t.get("name"):
         raise ValueError("a landmark needs a name")
     m = t.get("match") or {}
-    if not (m.get("names") or m.get("building_ids")):
-        raise ValueError("match needs names (regular expressions) or building_ids")
+    if not (m.get("names") or m.get("building_ids") or m.get("near")):
+        raise ValueError("match needs names (regular expressions), building_ids or near [lon, lat, metres]")
     mode = t.setdefault("mode", "shape")
     if mode not in ("shape", "recipe", "model"):
         raise ValueError("mode is shape, recipe or model")
@@ -191,6 +272,8 @@ def save_landmark(area_folder: Path, template: dict, photos: list | None = None)
         dst = folder / f"photo_{i + 1}{p.suffix.lower() or '.jpg'}"
         shutil.copyfile(p, dst)
         names.append(dst.name)
+        if photo_views and i < len(photo_views) and photo_views[i]:
+            t.setdefault("photo_views", {})[dst.name] = photo_views[i]
     if names:
         t["photos"] = sorted(set((t.get("photos") or []) + names))
     t.pop("_dir", None)

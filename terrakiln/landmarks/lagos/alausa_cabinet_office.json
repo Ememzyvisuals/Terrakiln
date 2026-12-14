@@ -1,0 +1,28 @@
+{
+  "name": "Cabinet Office, Alausa",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "^cabinet office"
+    ],
+    "min_area": 300
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 7,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#efebe2",
+    "trim_color": "#6d7a86",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "civic",
+    "columns": 0,
+    "column_floors": 2,
+    "pediment": false,
+    "trim": "#f4f1ea"
+  },
+  "notes": "Seat of the Lagos State government at the Alausa Secretariat in Ikeja: pale block with a columned entrance."
+}

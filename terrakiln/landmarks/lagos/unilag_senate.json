@@ -22,7 +22,8 @@
     "crown": "plant",
     "mast_height": 0,
     "podium_floors": 2,
-    "trim": "#d8d2c4"
+    "trim": "#d8d2c4",
+    "fins": 1.6
   },
-  "notes": "Tall slab block on the Akoka campus; floors and colours are a first guess, set them from photos."
+  "notes": "Senate House on the Akoka campus: a tall slab on a wider podium, its faces covered in close vertical fins (mosaic-clad brise-soleil). Floors are a first guess, set them from photos."
 }

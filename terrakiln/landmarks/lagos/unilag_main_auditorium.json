@@ -1,0 +1,29 @@
+{
+  "name": "University of Lagos Main Auditorium",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "main auditorium"
+    ],
+    "min_area": 800
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 3,
+    "floor_height": 4.5,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#e3dccd",
+    "trim_color": "#6b5a48",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "civic",
+    "columns": 0,
+    "column_floors": 3,
+    "pediment": false,
+    "trim": "#efe9dc"
+  },
+  "notes": "Large hall on the Akoka campus used for convocation and big events."
+}

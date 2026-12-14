@@ -1,0 +1,28 @@
+{
+  "name": "Deputy Governor's Office, Alausa",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "deputy governor"
+    ],
+    "min_area": 200
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 4,
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#ece7dc",
+    "trim_color": "#6d7a86",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "shape": {
+    "kit": "civic",
+    "columns": 6,
+    "column_floors": 2,
+    "pediment": true,
+    "trim": "#f4f1ea"
+  },
+  "notes": "Government office in the Alausa Secretariat with a portico and pediment."
+}

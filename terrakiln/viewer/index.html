@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terrakiln viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1f22; color: #e8e6e1; font: 13px system-ui, sans-serif; overflow: hidden; }
+  #hud { position: fixed; left: 10px; top: 10px; background: rgba(20,22,25,.82); padding: 10px 12px; border-radius: 8px; line-height: 1.6; min-width: 230px; }
+  #hud b { font-weight: 600; }
+  label { display: block; cursor: pointer; }
+  #bar { height: 4px; background: #3a3d42; border-radius: 2px; margin: 6px 0; }
+  #bar div { height: 100%; width: 0; background: #e0a43a; border-radius: 2px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud">
+  <b>Terrakiln viewer</b>
+  <div id="bar"><div></div></div>
+  <div id="load">loading…</div>
+  <div id="fps"></div>
+  <div id="info"></div>
+  <label><input type="checkbox" id="night"> night</label>
+  <label><input type="checkbox" id="markers"> spawn points and lanes</label>
+  <label><input type="checkbox" id="lod1"> far level everywhere (test)</label>
+</div>
+<script type="module">
+// Serve the build folder (python3 -m http.server inside it) and open viewer/index.html.
+// Each chunk is a THREE.LOD: full detail near the camera, the light copy beyond SWITCH metres.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const SWITCH = 220;
+const base = new URL('../', location.href);
+THREE.Cache.enabled = true;                     // shared textures download once
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const day = new THREE.Color('#bcd3e6'), dusk = new THREE.Color('#0b1020');
+scene.background = day.clone();
+scene.fog = new THREE.Fog(scene.background, 600, 2200);
+const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 5000);
+const controls = new OrbitControls(cam, renderer.domElement);
+const hemi = new THREE.HemisphereLight('#dfeaf5', '#6b5a45', 1.4);
+const sun = new THREE.DirectionalLight('#fff3df', 2.6);
+sun.position.set(300, 600, 200);
+scene.add(hemi, sun);
+
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const res = await (await fetch(new URL('build_result.json', base))).json();
+const byId = {};
+for (const c of res.chunks) (byId[c.id] ??= {})[c.lod] = c;
+const ids = Object.keys(byId);
+let done = 0, t0 = performance.now();
+const lods = [];
+const box = new THREE.Box3();
+await Promise.all(ids.map(async id => {
+  const lod = new THREE.LOD();
+  for (const l of [0, 1]) {
+    const g = await loader.loadAsync(new URL(byId[id][l].file, base).href);
+    lod.addLevel(g.scene, l ? SWITCH : 0);
+  }
+  lod.userData.id = id;
+  scene.add(lod); lods.push(lod);
+  box.expandByObject(lod.levels[0].object);
+  done++;
+  document.querySelector('#bar div').style.width = `${100 * done / ids.length}%`;
+  document.getElementById('load').textContent = `chunks ${done}/${ids.length}`;
+}));
+const secs = ((performance.now() - t0) / 1000).toFixed(1);
+document.getElementById('load').textContent = `${ids.length} chunks loaded in ${secs} s`;
+const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+controls.target.copy(c);
+cam.position.set(c.x + size.x * 0.35, c.y + Math.max(size.x, size.z) * 0.35, c.z + size.z * 0.35);
+controls.update();
+
+// night: lit windows and signs glow (their materials carry an emissive colour in Blender's
+// night build; here the window and sign materials are found by name and made to glow)
+const glowNames = /glass_lit|louvre_lit|signs|billboard/;
+document.getElementById('night').onchange = e => {
+  const n = e.target.checked;
+  scene.background.copy(n ? dusk : day); scene.fog.color.copy(scene.background);
+  hemi.intensity = n ? 0.12 : 1.4; sun.intensity = n ? 0.05 : 2.6;
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (!glowNames.test(m.name)) continue;
+      m.emissive ??= new THREE.Color();
+      if (n) { m.emissive.set(/cool/.test(m.name) ? '#dce9ff' : '#ffb070'); m.emissiveIntensity = 1.4; if (m.map) m.emissiveMap = m.map; }
+      else { m.emissive.set('#000'); m.emissiveMap = null; }
+      m.needsUpdate = true;
+    }
+  });
+};
+let markers = null;
+document.getElementById('markers').onchange = async e => {
+  if (!markers) { markers = (await loader.loadAsync(new URL('markers.glb', base).href)).scene; scene.add(markers); }
+  markers.visible = e.target.checked;
+};
+document.getElementById('lod1').onchange = e => {
+  for (const l of lods) { l.autoUpdate = !e.target.checked; if (e.target.checked) { l.levels[0].object.visible = false; l.levels[1].object.visible = true; } }
+};
+addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+let frames = 0, last = performance.now();
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, cam);
+  frames++;
+  const now = performance.now();
+  if (now - last > 1000) {
+    const near = lods.filter(l => l.getCurrentLevel() === 0).length;
+    document.getElementById('fps').textContent = `${(frames * 1000 / (now - last)).toFixed(0)} fps`;
+    document.getElementById('info').textContent = `draw calls ${renderer.info.render.calls}, ` +
+      `triangles ${(renderer.info.render.triangles / 1e6).toFixed(2)} M, ${near} chunks near`;
+    frames = 0; last = now;
+  }
+});
+</script>
+</body>
+</html>

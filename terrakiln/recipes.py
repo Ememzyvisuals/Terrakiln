@@ -29,6 +29,9 @@ RECIPE_FIELDS = {
     "trim_color": "hex colour of window frames, cornices and floor bands",
     "base_color": "hex colour of the bottom band (about 1 m) of the wall",
     "water_tanks": "int, black plastic tanks on the roof, 0 to 6",
+    "pilasters": "true | false, raised strips up the walls at the corners and every few metres",
+    "roof_room": "true | false, a stair room on a flat roof",
+    "dishes": "int, satellite dishes on a flat roof, 0 to 3",
     "sign_color": "hex colour of the shop sign board above the ground floor, or none",
     "front": "auto, or the bearing in degrees the photographed side faces (0 = north, 90 = east)",
     "photo": "path of the source photo (kept for reference)",
@@ -79,6 +82,10 @@ def validate(recipe: dict) -> dict:
             out[k] = max(0, min(30, int(v)))
         elif k == "water_tanks":
             out[k] = max(0, min(6, int(v)))
+        elif k == "dishes":
+            out[k] = max(0, min(3, int(v)))
+        elif k in ("pilasters", "roof_room"):
+            out[k] = bool(v)
         elif k in ("shutter_color", "awning_color", "wall_color", "trim_color", "base_color", "sign_color"):
             out[k] = _hex(v, k)
         elif k == "roof_color":

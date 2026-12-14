@@ -50,7 +50,9 @@ class Buf:
         self.uv = defaultdict(list)
         self.c = defaultdict(list)
         self.t = defaultdict(list)
+        self.g = defaultdict(list)  # which building each vertex belongs to (index + 1, 0 = street)
         self.n = defaultdict(int)
+        self.tag = 0
 
     def add(self, mat, verts, uvs, cols, tris):
         verts = np.asarray(verts, dtype=np.float32)
@@ -62,6 +64,7 @@ class Buf:
             cols = np.repeat(cols[None, :], len(verts), axis=0)
         self.c[mat].append(cols)
         self.t[mat].append(np.asarray(tris, dtype=np.int32) + k)
+        self.g[mat].append(np.full(len(verts), self.tag, np.int32))
         self.n[mat] += len(verts)
 
     def quad(self, mat, p0, p1, p2, p3, uv, col):
@@ -70,9 +73,10 @@ class Buf:
 
     def merge(self, other: "Buf"):
         for m in other.v:
-            for a, b, c, d in zip(other.v[m], other.uv[m], other.c[m], other.t[m]):
+            for a, b, c, d, g in zip(other.v[m], other.uv[m], other.c[m], other.t[m], other.g[m]):
                 k = self.n[m]
                 self.v[m].append(a); self.uv[m].append(b); self.c[m].append(c)
+                self.g[m].append(np.full(len(a), self.tag, np.int32) if self.tag else g)
                 self.t[m].append(d - d.min() + k if len(d) else d)
                 self.n[m] += len(a)
 
@@ -82,7 +86,8 @@ class Buf:
             if self.n[m] == 0:
                 continue
             out[m] = {"v": np.concatenate(self.v[m]), "uv": np.concatenate(self.uv[m]),
-                      "c": srgb_to_lin(np.concatenate(self.c[m])), "t": np.concatenate(self.t[m])}
+                      "c": srgb_to_lin(np.concatenate(self.c[m])), "t": np.concatenate(self.t[m]),
+                      "g": np.concatenate(self.g[m])}
         return out
 
     def tri_count(self):
@@ -218,9 +223,12 @@ class BuildingMaker:
         return False
 
     def make(self, b, idx, buf: Buf, photo_tex=None):
-        if (b.get("landmark") or {}).get("mode") == "model":
+        lm = b.get("landmark") or {}
+        if lm.get("mode") == "model":
             return  # the landmark's own model stands here
-        self._make(b, idx, buf, photo_tex)
+        from .landmark_shapes import BODYLESS
+        if not (lm.get("mode") == "shape" and (lm.get("shape") or {}).get("kit") in BODYLESS):
+            self._make(b, idx, buf, photo_tex)
         if (b.get("landmark") or {}).get("mode") == "shape":
             from .landmark_shapes import add_features
             add_features(buf, b, self.detail)
@@ -235,6 +243,12 @@ class BuildingMaker:
         self.roof_tint = rgb(ROOF_TINTS[int(rng.integers(len(ROOF_TINTS)))])
         self.frng = np.random.default_rng(s.get("seed", 1) + 104729)  # window frames and curtains
         self.frame_col = rgb(FRAME_TINTS[int(self.frng.integers(len(FRAME_TINTS)))])
+        # night: which windows have light behind them. Whole buildings sit dark when the power is
+        # out and there is no generator; the rest show a share of rooms lit, mostly by white LED and
+        # fluorescent tubes, some by warm bulbs. Its own rng so the daytime look does not move.
+        self.lrng = np.random.default_rng(s.get("seed", 1) + 15485863)
+        self.lit_frac = float(self.lrng.choice([0.0, 0.0, 0.12, 0.25, 0.4, 0.6]))
+        self.lit_warm = float(self.lrng.uniform(0.35, 0.8))
         ext = np.asarray(b["footprint"], dtype=np.float64)
         n_e = len(ext)
         base = float(b["base_z"])
@@ -363,6 +377,12 @@ class BuildingMaker:
         roof_col = s.get("roof_color", "rusty")
         zmat = ROOF_RUST.get(roof_col, "zinc_galv")
         ztint = WHITE if roof_col in ROOF_RUST else rgb(roof_col)
+        n_tanks0 = len(self.tank_spots)
+        if roof in ("hipped_zinc", "gable_zinc") and poly.area / max(poly.minimum_rotated_rectangle.area, 1e-6) < 0.82:
+            from .roofs import rect_parts
+            parts = rect_parts(poly)
+            if not parts:
+                roof = "flat_parapet"  # no clean pitched roof fits this footprint
         if roof == "flat_parapet" or self.detail >= 1 and roof == "flat_parapet":
             self._flat_roof(buf, poly, ext, top, wall, trim, b, simple)
         else:
@@ -370,6 +390,93 @@ class BuildingMaker:
                 self._pitched(buf, poly, top, roof, zmat, ztint, wall, b)
             else:
                 cap_polygon(buf, "concrete", poly, flat(top), WHITE)
+        if not b.get("landmark"):
+            self._variety(buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, self.tank_spots[n_tanks0:])
+
+    # ----------------------------------------------------------- variety
+    def _variety(self, buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, tanks):
+        """Things that tell one Lagos block from the next: raised pilasters up the walls, a stair
+        room and a shade canopy on flat roofs, satellite dishes. A recipe can set each one
+        (pilasters, roof_room, dishes); otherwise its own rng decides, so the rest stays put."""
+        s = b["style"]
+        vr = np.random.default_rng(s.get("seed", 1) + 600011)
+        draws = vr.random(4)
+        floors = max(1, int(b["floors"]))
+        area = poly.area
+        pil = s.get("pilasters")
+        pil = (draws[0] < 0.3 and floors >= 2) if pil is None else bool(pil)
+        room = s.get("roof_room")
+        room = (draws[1] < 0.4) if room is None else bool(room)
+        nd = s.get("dishes")
+        nd = (0 if draws[2] < 0.55 else 1 if draws[2] < 0.85 else 2) if nd is None else int(nd)
+        n_e = len(ext)
+        if pil and not simple:
+            z0 = base + gh if s.get("ground_floor") == "shops" else base - 0.3
+            pc = _shade(trim, 1.15)
+            for i in range(n_e):
+                a, c = ext[i], ext[(i + 1) % n_e]
+                L = float(np.hypot(*(c - a)))
+                if L < 4.0:
+                    continue
+                u = (c - a) / L
+                nrm = np.array([u[1], -u[0]])
+                k = max(1, int(round(L / 5.5)))
+                hd = math.atan2(u[1], u[0])
+                for j in range(k + 1):
+                    q = a + u * (min(max(L * j / k, 0.25), L - 0.25)) + nrm * 0.1
+                    box_oriented(buf, "plaster", (q[0], q[1], z0), (0.5, 0.22, top - z0 + 0.25), hd, pc, uvscale=2.0)
+        if roof != "flat_parapet" or area < 60:
+            return
+        inner = poly.buffer(-1.6)
+        if inner.is_empty or inner.geom_type != "Polygon":
+            return
+        mrr = np.asarray(inner.minimum_rotated_rectangle.exterior.coords)[:4]
+        e1 = mrr[1] - mrr[0]
+        hd = math.atan2(e1[1], e1[0])
+        used = [np.array([t["x"], t["y"]]) for t in tanks]
+        if room:
+            corner = mrr[int(vr.integers(4))]
+            ctr = np.asarray(inner.centroid.coords[0])
+            p = corner + (ctr - corner) / max(np.hypot(*(ctr - corner)), 1e-6) * 2.6
+            if inner.buffer(-1.6).contains(Point(*p)) and all(np.hypot(*(p - t)) > 2.8 for t in used):
+                box_oriented(buf, "plaster", (p[0], p[1], top), (3.0, 2.6, 2.5), hd, _shade(wall, 0.95), uvscale=3.0)
+                box_oriented(buf, "concrete", (p[0], p[1], top + 2.5), (3.4, 3.0, 0.16), hd, _shade(trim, 0.9))
+                if not simple:
+                    dn = np.array([math.cos(hd + math.pi / 2), math.sin(hd + math.pi / 2)])
+                    dp = p + dn * 1.31
+                    box_oriented(buf, "frame", (dp[0], dp[1], top + 0.05), (0.9, 0.04, 2.05), hd,
+                                 rgb(str(vr.choice(["#3d4a57", "#5a3b2a", "#2f3b33", "#6b6f73"]))))
+                used.append(p)
+        if simple:
+            return
+        for k in range(nd):
+            for _try in range(8):
+                ring = inner.exterior
+                q = ring.interpolate(float(vr.uniform(0, ring.length)))
+                p = np.array([q.x, q.y])
+                if all(np.hypot(*(p - t)) > 1.8 for t in used):
+                    self._dish(buf, p, top + 0.9, math.radians(100), math.radians(55))
+                    used.append(p)
+                    break
+
+    def _dish(self, buf, p, z, az, el, R=0.45):
+        """A satellite dish on a short pole, all of them aimed at the same bit of sky."""
+        box_oriented(buf, "frame", (p[0], p[1], z - 0.9), (0.06, 0.06, 1.55), 0.0, rgb("#7d8084"))
+        fwd = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+        side = np.array([-math.sin(az), math.cos(az), 0.0])
+        upv = np.cross(side, fwd)
+        c0 = np.array([p[0], p[1], z + 0.75]) + fwd * 0.05
+        verts, uv, tris = [c0 - fwd * 0.12], [(0.5, 0.5)], []
+        n = 14
+        for i in range(n):
+            t = 2 * math.pi * i / n
+            verts.append(c0 + (side * math.cos(t) + upv * math.sin(t)) * R + fwd * 0.12)
+            uv.append((0.5 + 0.5 * math.cos(t), 0.5 + 0.5 * math.sin(t)))
+        for i in range(n):
+            tris += [(0, 1 + i, 1 + (i + 1) % n), (0, 1 + (i + 1) % n, 1 + i)]
+        buf.add("paint", [tuple(v) for v in verts], uv, rgb("#d9d9d6"), tris)
+        arm = c0 + fwd * 0.45
+        box_oriented(buf, "frame", (arm[0], arm[1], arm[2] - 0.03), (0.05, 0.05, 0.06), az, rgb("#4a4d50"))
 
     # ----------------------------------------------------------- dirt, signs, adverts
     def _decal(self, buf, mat, a, u, nrm, x0, x1, z0, z1, out=0.012, tile=4.0, v=(0.0, 1.0), col=WHITE):
@@ -490,7 +597,10 @@ class BuildingMaker:
         mat = "louvre" if style.startswith("louvre") else "glass"
         for x0, x1, h0, h1 in holes:
             back_uv = [[0, 0], [1, 0], [1, (h1 - h0) / 0.12 / 8], [0, (h1 - h0) / 0.12 / 8]] if mat == "louvre" else None
-            self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, mat, self.win_tint[mat], trim, back_uv=back_uv)
+            wm = mat
+            if self.lrng.random() < self.lit_frac:
+                wm = f"{mat}_lit_{'warm' if self.lrng.random() < self.lit_warm else 'cool'}"
+            self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint[mat], trim, back_uv=back_uv)
             if not self.detail:
                 self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=(mat == "louvre"))
                 self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
@@ -758,14 +868,24 @@ class BuildingMaker:
                     spot_area = spot_area.difference(p.buffer(1.4))
                     break
 
-    def _pitched(self, buf, poly, top, roof, zmat, ztint, wall, b):
+    def _pitched(self, buf, poly, top, roof, zmat, ztint, wall, b, ceiling=True):
         mrr = poly.minimum_rotated_rectangle
+        if ceiling and roof != "shed_zinc" and mrr.geom_type == "Polygon" and poly.area / max(mrr.area, 1e-6) < 0.82:
+            # L, T and stepped footprints: hipped roofs over overlapping rectangles (see roofs.py)
+            from .roofs import rect_parts
+            parts = rect_parts(poly)
+            if parts and len(parts) > 1:
+                cap_polygon(buf, "concrete", poly, flat(top - 0.01), rgb("#8f8a80"))
+                for part in parts:
+                    self._pitched(buf, part, top, "hipped_zinc", zmat, ztint, wall, b, ceiling=False)
+                return
         if mrr.geom_type == "Polygon":
             mrr = shapely.geometry.polygon.orient(mrr, 1.0)
         if mrr.geom_type != "Polygon":
             cap_polygon(buf, "concrete", poly, flat(top), WHITE)
             return
-        cap_polygon(buf, "concrete", poly, flat(top - 0.01), rgb("#8f8a80"))  # ceiling seen from below
+        if ceiling:
+            cap_polygon(buf, "concrete", poly, flat(top - 0.01), rgb("#8f8a80"))  # ceiling seen from below
         r = np.asarray(mrr.exterior.coords)[:-1]
         e0 = r[1] - r[0]
         e1 = r[2] - r[1]
@@ -940,6 +1060,12 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     paved = shapely.union_all([_poly_from(d).buffer(0) for k in ("roads", "walkways", "sidewalks")
                                for d in layout[k]]) if any(layout[k] for k in ("roads", "walkways", "sidewalks")) else Polygon()
     ground = cbox.difference(water).difference(paved)
+    # a landmark kit that draws its own floor (a stadium's pitch) keeps the ground out
+    from .landmark_shapes import BODYLESS
+    own = [Polygon(b["footprint"]).buffer(-0.5) for b in layout["buildings"]
+           if ((b.get("landmark") or {}).get("shape") or {}).get("kit") in BODYLESS]
+    if own:
+        ground = ground.difference(shapely.union_all(own))
     roads_u = shapely.union_all([_poly_from(d).buffer(0) for d in layout["roads"]]) if layout["roads"] else Polygon()
     near = cbox.buffer(6)
     bfp = [Polygon(b["footprint"]) for b in layout["buildings"]]
@@ -1145,30 +1271,138 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                         _fence_run(buf, run, zf, tint, frng, extra)
                         run = []
 
-    for r in layout["road_lines"]:
-        if r["class"] not in ("primary", "secondary", "tertiary", "trunk"):
+    # walls round landmark grounds, with an iron gate where they come closest to the road
+    for fz in layout.get("fences", []):
+        c = np.asarray(fz["coords"], dtype=float)
+        if len(c) < 2 or not LineString(c).intersects(cbox):
             continue
-        line = LineString(r["coords"])
-        if not line.intersects(cbox):
-            continue
-        L = line.length
-        d = 1.5
-        while d < L - 3:
-            p, q = line.interpolate(d), line.interpolate(d + 3)
-            if cbox.contains(p):
-                v = np.array([q.x - p.x, q.y - p.y])
-                n = np.hypot(*v)
-                if n > 0:
-                    v /= n
-                    nrm = np.array([-v[1], v[0]]) * 0.07
-                    pa, pb = np.array([p.x, p.y]), np.array([q.x, q.y])
-                    za = float(zf(pa[0:1], pa[1:2])[0]) + 0.035
-                    zb = float(zf(pb[0:1], pb[1:2])[0]) + 0.035
-                    buf.quad("paint", (*(pa - nrm), za), (*(pb - nrm), zb), (*(pb + nrm), zb), (*(pa + nrm), za),
-                             [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#e9e4d6"))
-            d += 7.0
+        poly_ = Polygon(c) if len(c) >= 4 else None
+        gi = fz.get("gate")
+        run = []
+        tint = rgb("#e6e1d4")
+        for i in range(len(c) - 1):
+            a, b = c[i], c[i + 1]
+            m = Point(*(a + b) / 2)
+            L = float(np.hypot(*(b - a)))
+            if L < 1e-3 or not cbox.contains(m):
+                continue
+            if gi is not None and abs(i - gi) <= 1:          # the gate opening
+                if i == gi:
+                    v = (b - a) / L
+                    nr = np.array([-v[1], v[0]])
+                    if poly_ is not None and poly_.contains(Point(*(np.asarray(m.coords[0]) + nr * 0.5))):
+                        nr = -nr
+                    gz = float(zf(np.array([m.x]), np.array([m.y]))[0]) + 0.16
+                    extra.append({"kind": "iron_gate", "file": "iron_gate.glb", "x": round(m.x, 3), "y": round(m.y, 3),
+                                  "z": round(gz, 3), "heading": round(math.atan2(-nr[1], -nr[0]), 4),
+                                  "scale": [1.0, 3.0 / 2.92, 2.1 / 2.9]})
+                continue
+            v = (b - a) / L
+            nr = np.array([-v[1], v[0]])
+            if poly_ is not None and poly_.contains(Point(*(np.asarray(m.coords[0]) + nr * 0.5))):
+                nr = -nr
+            _fence_piece(buf, a, b, nr, zf, tint)
+
+    _road_markings(layout, cbox, zf, buf)
 
     return extra
+
+MARKED = ("primary", "secondary", "tertiary", "trunk")
+ZEBRA = ("primary", "secondary", "trunk")
+
+
+def _junctions(layout):
+    """Junctions: road ends shared by three or more car road pieces (Overture splits roads at
+    every connector). Returns [(x, y, radius)], radius from the widest road meeting there.
+    Kept on the layout dict so each chunk does not redo it."""
+    if "_junctions" in layout:
+        return layout["_junctions"]
+    ends: dict = {}
+    for r in layout["road_lines"]:
+        if r["class"] in ("footway", "path", "steps", "cycleway", "pedestrian", "track", "service"):
+            continue
+        c = r["coords"]
+        for p in (c[0], c[-1]):
+            ends.setdefault((round(p[0] / 3), round(p[1] / 3)), []).append((p, r["width"]))
+    out = []
+    for v in ends.values():
+        if len(v) >= 3:
+            ws = sorted((w for _, w in v), reverse=True)
+            out.append((float(np.mean([p[0] for p, _ in v])), float(np.mean([p[1] for p, _ in v])),
+                        ws[0] / 2 + 1.0))
+    layout["_junctions"] = out
+    return out
+
+
+def _paint_quad(buf, zf, pa, pb, half, col):
+    """A flat painted strip from pa to pb, `half` wide each side, draped on the road."""
+    v = pb - pa
+    n = float(np.hypot(*v))
+    if n < 1e-6:
+        return
+    nrm = np.array([-v[1], v[0]]) / n * half
+    za = float(zf(pa[0:1], pa[1:2])[0]) + 0.035
+    zb = float(zf(pb[0:1], pb[1:2])[0]) + 0.035
+    buf.quad("paint", (*(pa - nrm), za), (*(pb - nrm), zb), (*(pb + nrm), zb), (*(pa + nrm), za),
+             [[0, 0], [1, 0], [1, 1], [0, 1]], col)
+
+
+def _road_markings(layout, cbox, zf, buf):
+    """Centre dashes that stop short of junctions, and at junctions on main roads a zebra crossing
+    with a stop line before it. After osm2streets' intersection and lane markings (Apache-2.0):
+    markings belong to the road, never painted across the junction itself."""
+    white = rgb("#e9e4d6")
+    juncs = _junctions(layout)
+    jpts = [Point(x, y) for x, y, _ in juncs]
+    for r in layout["road_lines"]:
+        if r["class"] not in MARKED:
+            continue
+        line = LineString(r["coords"])
+        if not line.intersects(cbox.buffer(5)):
+            continue
+        L = line.length
+        # junctions at each end of this piece
+        clear = []
+        for end, pt in ((0.0, Point(r["coords"][0])), (L, Point(r["coords"][-1]))):
+            for (jx, jy, jr), jp in zip(juncs, jpts):
+                if jp.distance(pt) < 4.5:
+                    clear.append((end, jr))
+                    break
+        lo = max([jr + 6.5 for e, jr in clear if e == 0.0] + [1.5])
+        hi = L - max([jr + 6.5 for e, jr in clear if e == L] + [3.0])
+        d = lo
+        while d < hi - 3:
+            p, q = line.interpolate(d), line.interpolate(d + 3)
+            if cbox.contains(p):
+                _paint_quad(buf, zf, np.array([p.x, p.y]), np.array([q.x, q.y]), 0.07, white)
+            d += 7.0
+        if r["class"] not in ZEBRA or L < 20:
+            continue
+        w = r["width"]
+        for end, jr in clear:
+            # direction pointing into the junction
+            s0 = jr + 0.6
+            a = line.interpolate(end - s0 if end else s0)
+            b_ = line.interpolate(end - s0 - 3.0 if end else s0 + 3.0)
+            if not cbox.contains(a):
+                continue
+            pa, pb = np.array([a.x, a.y]), np.array([b_.x, b_.y])
+            v = pa - pb
+            n = float(np.hypot(*v))
+            if n < 1e-6:
+                continue
+            v /= n
+            side = np.array([-v[1], v[0]])
+            # zebra: stripes along the road, 0.5 m wide with 0.5 m gaps, across the carriageway
+            k = -w / 2 + 0.5
+            while k < w / 2 - 0.4:
+                c0 = pb + side * (k + 0.25)
+                _paint_quad(buf, zf, c0, c0 + v * 3.0, 0.25, white)
+                k += 1.0
+            # stop line on the approach half (traffic keeps right in Nigeria), 1 m before the crossing
+            s1 = pb - v * 1.0
+            _paint_quad(buf, zf, s1 - side * 0.15, s1 - side * (w / 2 - 0.3), 0.2, white)
+
 
 def _fence_run(buf, run, zf, tint, rng, extra):
     total = sum(float(np.hypot(*(b - a))) for a, b, _ in run)
@@ -1349,7 +1583,9 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                 for i in by_chunk.get((cx, cy), []):
                     b = layout["buildings"][i]
                     tex = photo_textures.get(b["id"]) if lod == 0 else None
+                    buf.tag = i + 1
                     maker.make(b, i, buf, photo_tex=tex)
+                buf.tag = 0
                 street_props = streets_for_chunk(layout, cbox, terr, buf)
                 elevated_for_chunk(layout, cbox, terr, buf)
                 wires_for_chunk(layout, cbox, buf)

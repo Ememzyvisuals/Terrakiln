@@ -150,6 +150,8 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             h += float(ks.get("tower_height", 12.0)) + float(ks.get("spire_height", 14.0))
         elif ks.get("kit") == "tower":
             h += float(ks.get("mast_height", 10.0))
+        elif ks.get("kit") == "stadium":
+            h = float(ks.get("stand_height", 20.0)) + 8.0
         elif ks.get("kit"):
             h += 6.0
         return h
@@ -158,7 +160,11 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                                           layout["buildings"]) if bb.get("landmark")]
     ids = [bb["id"] for bb in layout["buildings"]]
     btree = shapely.STRtree(fps)
-    for b in layout["buildings"]:
+    # one view per landmark that stands alone (not a look shared by a group of buildings),
+    # shape kits and models first, bigger ones first
+    order = sorted([bb for bb in layout["buildings"] if bb.get("landmark") and not bb["landmark"].get("group")],
+                   key=lambda bb: (bb["landmark"].get("mode") == "recipe", -Polygon(bb["footprint"]).area))
+    for b in order:
         lm = b.get("landmark")
         if not lm or k >= 4:
             continue
@@ -182,6 +188,34 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
             nrm = -nrm
         H = b["style"].get("ground_height", 3.6) + (b["floors"] - 1) * b["style"].get("floor_height", 3.0)
         sh = lm.get("shape") or {}
+        if sh.get("kit") in ("stadium", "rotunda"):
+            # a stadium (or a round theatre) is read from above: a high three-quarter view
+            mrr = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+            Lu = max(float(np.hypot(*(mrr[1] - mrr[0]))), float(np.hypot(*(mrr[2] - mrr[1]))))
+            ctr = np.asarray(poly.centroid.coords[0])
+            zg = zat(*ctr)
+            fx0, fy0, fx1, fy1 = layout["frame"]
+            low = sh.get("kit") == "rotunda"
+            dist = (0.75 if low else 0.62) * Lu + 25.0
+            camz = zg + (max(38.0, 0.24 * Lu) if low else max(55.0, 0.36 * Lu))
+            e = None
+            base_ang = math.atan2(nrm[1], nrm[0])
+            for j in (0.6, -0.6, 0.6 + math.pi, -0.6 + math.pi, 0.0, math.pi, 1.57, -1.57):
+                q = ctr + np.array([math.cos(base_ang + j), math.sin(base_ang + j)]) * dist
+                if fx0 + 5 < q[0] < fx1 - 5 and fy0 + 5 < q[1] < fy1 - 5:
+                    e = q
+                    break
+            if e is None:
+                continue
+            k += 1
+            dd = float(np.hypot(*(ctr - e)))
+            slant = math.hypot(dd, camz - zg)
+            lens = float(min(35.0, max(16.0, 18.0 * slant / (Lu * 0.62))))
+            views.append({"name": f"landmark_{k}", "building": b["id"], "landmark": lm.get("name"),
+                          "loc": [float(e[0]), float(e[1]), float(camz)],
+                          "look_at": [float(ctr[0]), float(ctr[1]), float(zg + (12.0 if low else 4.0))],
+                          "lens": round(lens, 1)})
+            continue
         Hbody = H
         if sh.get("kit") == "mosque":
             H = max(H, float(sh.get("minaret_height", H + 14)))
@@ -294,4 +328,37 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         views.append({"name": f"landmark_{k}", "building": b["id"], "landmark": lm.get("name"),
                       "loc": [float(e[0]), float(e[1]), float(camz)],
                       "look_at": [float(ctr[0]), float(ctr[1]), float(look_z)], "lens": round(lens, 1)})
+    # a main-road junction from above: road markings, zebra crossings, stop lines
+    from .geometry import _junctions, ZEBRA
+    main_ends = []
+    for r in layout["road_lines"]:
+        if r["class"] in ZEBRA:
+            main_ends += [r["coords"][0], r["coords"][-1]]
+    js = [(x, y, jr) for x, y, jr in _junctions(layout)
+          if any(math.hypot(x - e[0], y - e[1]) < 4.5 for e in main_ends)
+          and x0 + 30 < x < x1 - 30 and y0 + 30 < y < y1 - 30]
+    if js:
+        jx, jy, jr = min(js, key=lambda j: math.hypot(j[0] - cx, j[1] - cy))
+        zg = zat(jx, jy)
+        views.append({"name": "junction", "loc": [jx - 26, jy - 30, zg + 22], "look_at": [jx, jy, zg], "lens": 24})
+    # houses with roofs over L and T footprints
+    from .roofs import rect_parts
+    best_h, best_n = None, 0
+    hips = [b for b in layout["buildings"] if b["style"].get("roof") in ("hipped_zinc", "gable_zinc") and not b.get("landmark")]
+    comp = []
+    for b in hips:
+        poly = Polygon(b["footprint"])
+        if poly.area / max(poly.minimum_rotated_rectangle.area, 1e-6) < 0.82 and rect_parts(poly) and len(rect_parts(poly)) > 1:
+            comp.append(poly.centroid)
+    if comp:
+        tree = STRtree(comp)
+        for c in comp:
+            if not (x0 + 30 < c.x < x1 - 30 and y0 + 30 < c.y < y1 - 30):
+                continue
+            n = len(tree.query(c.buffer(35)))
+            if n > best_n:
+                best_n, best_h = n, c
+    if best_h is not None:
+        zg = zat(best_h.x, best_h.y)
+        views.append({"name": "rooftops", "loc": [best_h.x - 22, best_h.y - 26, zg + 24], "look_at": [best_h.x, best_h.y, zg + 3], "lens": 26})
     return views

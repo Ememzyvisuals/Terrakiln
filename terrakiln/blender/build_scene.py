@@ -48,10 +48,15 @@ MATERIALS = {
 # artwork with lettering keeps more pixels in the game export so it stays readable
 TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
+NIGHT = False  # set from --night: lit windows, street lights, glowing signs
+LIT = {"warm": (1.0, 0.48, 0.18), "cool": (0.80, 0.92, 1.0)}
 # props dropped from the far-away LOD
 LOD1_SKIP = {"clutter", "water_tank", "parasol", "stall",
              "shutter_door", "iron_gate", "ac_unit", "generator", "chair",
              "goods", "litter", "bush", "plant_pot", "okada"}
+# the far copy of a chunk is seen from hundreds of metres: only big things that change the
+# skyline stay (the rest would cost draw calls and texture memory for a few pixels)
+LOD1_KEEP = {"landmark", "billboard", "tree", "palm", "custom"}
 
 
 def log(*a):
@@ -124,7 +129,25 @@ def make_water_normal(size=1024, seed=5):
 
 
 def make_material(name: str, pack: Path, tex_size: int | None):
-    spec = MATERIALS.get(name)
+    base, lit = (name.split("_lit_") + [None])[:2] if "_lit_" in name else (name, None)
+    m = _make_material(name, base, pack, tex_size)
+    if lit:
+        m["tk_lit"] = lit  # read by night previews and by games that switch the lights on
+        if NIGHT:
+            bsdf = m.node_tree.nodes["Principled BSDF"]
+            bsdf.inputs["Emission Color"].default_value = (*LIT[lit], 1)
+            bsdf.inputs["Emission Strength"].default_value = (1.5 if lit == "warm" else 2.2) * (1.0 if base == "glass" else 0.7)
+    if NIGHT and base == "signs":
+        bsdf = m.node_tree.nodes["Principled BSDF"]
+        tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
+        if tx:
+            m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = 0.7
+    return m
+
+
+def _make_material(name: str, base: str, pack: Path, tex_size: int | None):
+    spec = MATERIALS.get(base)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -199,7 +222,7 @@ def make_material(name: str, pack: Path, tex_size: int | None):
         bsdf.inputs["Base Color"].default_value = (*flat, 1)
     else:
         nt.links.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
-    if name == "glass":
+    if base == "glass":
         bsdf.inputs["Specular IOR Level"].default_value = 0.7
     return m
 
@@ -212,13 +235,14 @@ def get_material(name, pack, tex_size=None):
 def mesh_from_npz(path: Path, name: str, pack: Path):
     z = np.load(path)
     mats = sorted({k.split("|")[0] for k in z.files})
-    vs, uvs, cs, ts, mi = [], [], [], [], []
+    vs, uvs, cs, ts, mi, gs = [], [], [], [], [], []
     off = 0
     for i, m in enumerate(mats):
         v, uv, c, t = z[f"{m}|v"], z[f"{m}|uv"], z[f"{m}|c"], z[f"{m}|t"]
         if len(t) == 0:
             continue
         vs.append(v); uvs.append(uv); cs.append(c); ts.append(t + off); mi.append(np.full(len(t), i, np.int32))
+        gs.append(z[f"{m}|g"] if f"{m}|g" in z.files else np.zeros(len(v), np.int32))
         off += len(v)
     if not vs:
         return None
@@ -235,6 +259,12 @@ def mesh_from_npz(path: Path, name: str, pack: Path):
     uvl.data.foreach_set("uv", UV[T.ravel()].astype(np.float32).ravel())
     ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     ca.data.foreach_set("color", C.astype(np.float32).ravel())
+    G = np.concatenate(gs).astype(np.float32)
+    if G.any():
+        # building index + 1 per vertex (0 = street), exported as the glTF attribute _BUILDING so a
+        # game can tell which building a ray hit and look it up in scene.json
+        ga = me.attributes.new("_BUILDING", "FLOAT", "POINT")
+        ga.data.foreach_set("value", G)
     me.update(calc_edges=True)
     me.validate(clean_customdata=False)
     for m in mats:
@@ -250,7 +280,7 @@ _protos: dict[str, bpy.types.Mesh] = {}
 def prop_mesh(file: str, pack: Path):
     if file in _protos:
         return _protos[file]
-    p = pack / "props" / file
+    p = Path(file) if Path(file).is_absolute() else pack / "props" / file  # a full path: your own model
     if not p.exists():
         _protos[file] = None
         return None
@@ -285,7 +315,7 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 col.objects.link(ob); ob.parent = root; parts.append(ob)
             for i, p in enumerate(ch.get("props", [])):
                 kind = p.get("kind", "")
-                if lod == 1 and kind in LOD1_SKIP:
+                if lod == 1 and (kind in LOD1_SKIP or kind not in LOD1_KEEP):
                     continue
                 me = prop_mesh(p["file"], pack)
                 if me is None:
@@ -296,6 +326,7 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 s = p.get("scale", 1.0)
                 po.scale = tuple(s) if isinstance(s, (list, tuple)) else (s, s, s)
                 po["tk_prop"] = 1
+                po["tk_kind"] = kind
                 col.objects.link(po); po.parent = root; parts.append(po)
             built[lod].append((ch, root, parts))
         if lod == 1:
@@ -360,7 +391,10 @@ def game_materials(built, tex_px=512):
                         o.data.materials[i] = bpy.data.materials.get("iron")
 
 
-def export_chunks(built, out: Path, jpeg_quality=80):
+def export_chunks(built, out: Path, jpeg_quality=80, shared=True):
+    """One file per chunk and level of detail. With shared textures (the default) each chunk is a
+    .gltf with its own .bin, and every texture is written once into chunks/textures/, so a game
+    downloads (and caches) each picture one time instead of once per chunk. WebP keeps them small."""
     (out / "chunks").mkdir(parents=True, exist_ok=True)
     index = []
     for lod, items in built.items():
@@ -369,18 +403,67 @@ def export_chunks(built, out: Path, jpeg_quality=80):
             for o in parts:
                 o.hide_set(False)
                 o.select_set(True)
-            path = out / "chunks" / f"{ch['id']}_lod{lod}.glb"
-            bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
+            ext = "gltf" if shared else "glb"
+            path = out / "chunks" / f"{ch['id']}_lod{lod}.{ext}"
+            kw = dict(export_format="GLTF_SEPARATE", export_texture_dir="textures") if shared else \
+                dict(export_format="GLB")
+            bpy.ops.export_scene.gltf(filepath=str(path), use_selection=True,
                                       export_apply=False, export_gpu_instances=True,
                                       export_vertex_color="MATERIAL", export_image_format="AUTO",
-                                      export_jpeg_quality=jpeg_quality, export_cameras=False,
-                                      export_lights=False, export_yup=True)
+                                      export_image_quality=jpeg_quality, export_cameras=False,
+                                      export_lights=False, export_yup=True, export_attributes=True, **kw)
+            size = path.stat().st_size + (path.with_suffix(".bin").stat().st_size if shared and
+                                          path.with_suffix(".bin").exists() else 0)
             index.append({"id": ch["id"], "lod": lod, "file": f"chunks/{path.name}", "bounds": ch["bounds"],
-                          "bytes": path.stat().st_size})
+                          "bytes": size})
     return index
 
 
 # ---------------------------------------------------------------- render
+def export_markers(markers_path: Path, out: Path):
+    """markers.glb: one empty per spawn point (named by its id, extras hold its fields) and one line
+    mesh per traffic lane, in collections a game or an agent can find by name."""
+    mk = json.loads(markers_path.read_text())
+    sc = bpy.context.scene
+    root = bpy.data.collections.new("markers")
+    sc.collection.children.link(root)
+    objs = []
+    for kind, items in mk.items():
+        col = bpy.data.collections.new(kind)
+        root.children.link(col)
+        if kind == "lanes":
+            for ln in items:
+                pts = ln["points"]
+                me = bpy.data.meshes.new(ln["id"])
+                me.from_pydata([tuple(p) for p in pts], [(i, i + 1) for i in range(len(pts) - 1)], [])
+                ob = bpy.data.objects.new(ln["id"], me)
+                for k in ("road", "class", "speed_kmh"):
+                    if ln.get(k) is not None:
+                        ob[k] = ln[k]
+                col.objects.link(ob); objs.append(ob)
+            continue
+        for m in items:
+            ob = bpy.data.objects.new(m["id"], None)
+            ob.empty_display_type = "ARROWS"
+            ob.location = (m["x"], m["y"], m.get("z", 0.0))
+            ob.rotation_euler = (0, 0, m.get("heading", 0.0))
+            ob["kind"] = kind
+            for k, v in m.items():
+                if k not in ("id", "x", "y", "z", "heading") and v is not None:
+                    ob[k] = v
+            col.objects.link(ob); objs.append(ob)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    path = out / "markers.glb"
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True, export_extras=True,
+                              export_cameras=False, export_lights=False, export_yup=True)
+    for o in objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    log(f"exported markers.glb ({len(objs)} markers and lanes)")
+    return str(path)
+
+
 def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -436,6 +519,132 @@ def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None
     return cam
 
 
+def _heads(ob):
+    """Lamp heads of a street light: the tips of its arms at the top of the mesh, in world space."""
+    me = ob.data
+    v = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", v)
+    v = v.reshape(-1, 3)
+    top = v[v[:, 2] > v[:, 2].max() - 0.7]
+    r = np.hypot(top[:, 0], top[:, 1])
+    tips = top[r > r.max() * 0.75] if r.max() > 0.4 else top
+    out = []
+    for sgn in (1, -1):
+        side = tips[np.sign(tips[:, 0]) == sgn] if r.max() > 0.4 else tips
+        if len(side):
+            c = side.mean(0)
+            out.append(ob.matrix_world @ Vector((float(c[0]), float(c[1]), float(side[:, 2].min()) - 0.1)))
+        if r.max() <= 0.4:
+            break
+    return out
+
+
+def setup_night(seed=7, markers: dict | None = None):
+    """Lagos at night: a dark sky with an orange glow over the city, a weak moon, street lights
+    (old sodium orange and newer white LED, some not working), bulbs at stalls and kiosks run off
+    generators, and the digital billboards glowing. Lit windows and shop signs come from their
+    materials (see make_material)."""
+    rng = np.random.default_rng(seed)
+    sc = bpy.context.scene
+    bpy.context.view_layer.update()      # new objects have no world matrix until the scene updates
+    nt = sc.world.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_WORLD":
+            nt.nodes.remove(n)
+    bg = nt.nodes.new("ShaderNodeBackground")
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    nt.links.new(coord.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.10, 0.055, 0.028, 1)   # orange city glow at the horizon
+    ramp.color_ramp.elements[1].position = 0.4
+    ramp.color_ramp.elements[1].color = (0.006, 0.009, 0.024, 1)
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = 1.0
+    nt.links.new(bg.outputs["Background"], nt.nodes["World Output"].inputs["Surface"])
+    for ob in list(bpy.data.objects):
+        if ob.type == "LIGHT" and ob.data.type == "SUN":
+            ob.data.energy = 0.09
+            ob.data.color = (0.62, 0.72, 1.0)
+            ob.rotation_euler = (math.radians(30), 0, math.radians(60))
+    sc.view_settings.exposure = 0.9
+    n_l = 0
+
+    def light(kind, loc, energy, color, size, name):
+        nonlocal n_l
+        ld = bpy.data.lights.new(name, kind)
+        ld.energy = energy
+        ld.color = color
+        ld.shadow_soft_size = size
+        if kind == "SPOT":
+            ld.spot_size = math.radians(125)
+            ld.spot_blend = 0.55
+        lo = bpy.data.objects.new(name, ld)
+        lo.location = loc
+        sc.collection.objects.link(lo)
+        n_l += 1
+        return lo
+
+    glow = {}
+
+    def lamp_glow(loc, col):
+        """The lamp itself: a small bright lens under the head, so the light reads from afar."""
+        key = tuple(round(c, 2) for c in col)
+        if key not in glow:
+            me = bpy.data.meshes.new(f"night_lamp_lens_{len(glow)}")
+            r = 0.22
+            me.from_pydata([(r * math.cos(a), r * math.sin(a) * 0.6, 0) for a in np.linspace(0, 2 * math.pi, 12, False)], [],
+                           [list(range(12))])
+            m = bpy.data.materials.new(f"night_lamp_{len(glow)}")
+            m.use_nodes = True
+            bs = m.node_tree.nodes["Principled BSDF"]
+            bs.inputs["Base Color"].default_value = (*col, 1)
+            bs.inputs["Emission Color"].default_value = (*col, 1)
+            bs.inputs["Emission Strength"].default_value = 60.0
+            me.materials.append(m)
+            glow[key] = me
+        o = bpy.data.objects.new("night_lamp_lens", glow[key])
+        o.location = loc
+        sc.collection.objects.link(o)
+
+    ads = set()
+    for ob in list(bpy.data.objects):
+        k = ob.get("tk_kind")
+        if not k or ob.type != "MESH":
+            continue
+        if any(c.hide_render for c in ob.users_collection):
+            continue          # the LOD1 copy
+        if k == "streetlight":
+            r = rng.random()
+            if r < 0.22:
+                continue  # not working
+            col = (1.0, 0.58, 0.24) if r < 0.6 else (0.9, 0.95, 1.0)
+            for h in _heads(ob):
+                light("SPOT", h, 1400.0, col, 0.18, f"night_streetlight_{n_l}")
+                lamp_glow(h + Vector((0, 0, 0.06)), col)
+        elif k in ("stall", "kiosk") and rng.random() < (0.35 if k == "stall" else 0.7):
+            col = (1.0, 0.7, 0.42) if rng.random() < 0.4 else (0.92, 0.97, 1.0)
+            p = ob.matrix_world.translation
+            light("POINT", Vector((p.x, p.y, p.z + 2.3)), 45.0, col, 0.04, f"night_bulb_{n_l}")
+        elif k == "billboard":
+            for m in ob.data.materials:
+                if m and m.name not in ads and any(n.type == "TEX_IMAGE" and n.image for n in m.node_tree.nodes):
+                    ads.add(m.name)
+    for m in (markers or {}).get("shop_light", []):
+        col = (0.9, 0.96, 1.0) if m.get("tone") == "cool" else (1.0, 0.68, 0.38)
+        light("POINT", Vector((m["x"], m["y"], m["z"])), 70.0, col, 0.06, f"night_{m['id']}")
+    for name in ads:  # digital boards: the advert itself glows
+        m = bpy.data.materials[name]
+        bsdf = m.node_tree.nodes.get("Principled BSDF")
+        tx = next(n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image)
+        if bsdf:
+            m.node_tree.links.new(tx.outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = 2.5
+    log(f"night: {n_l} lights, {len(ads)} glowing billboard faces")
+
+
 def add_context_ground(man):
     """Render-only ground around the district so previews do not show the edge of the world."""
     x0, y0, x1, y1 = man["frame"]
@@ -476,7 +685,7 @@ def render_views(views, cam, out: Path):
                     t = max(0.0, min(0.8, (pxy - a2).dot(ab) / ab.length_squared))
                     near = (pxy - (a2 + ab * t)).length < 3.0
                 ob.hide_render = near
-        p = out / "previews" / f"{v['name']}.png"
+        p = out / "previews" / f"{'night_' if NIGHT else ''}{v['name']}.png"
         sc.render.filepath = str(p)
         t = time.time()
         bpy.ops.render.render(write_still=True)
@@ -505,9 +714,12 @@ def main(argv=None):
     ap.add_argument("--samples", type=int, default=24)
     ap.add_argument("--res", default="1280x720")
     ap.add_argument("--only-views", nargs="*")
+    ap.add_argument("--night", action="store_true", help="night previews: lit windows, street lights, glowing signs")
+    ap.add_argument("--markers", help="markers.json to export as markers.glb")
     a = ap.parse_args(argv)
-    global PHOTOS
+    global PHOTOS, NIGHT
     PHOTOS = Path(a.photos)
+    NIGHT = a.night
     chunks, pack, out = Path(a.chunks), Path(a.pack), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -519,6 +731,8 @@ def main(argv=None):
         w, h = (int(x) for x in a.res.split("x"))
         cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr")
         ctx = add_context_ground(man)
+        if a.night:
+            setup_night(markers=json.loads(Path(a.markers).read_text()) if a.markers and Path(a.markers).exists() else None)
         views = json.loads(Path(a.views).read_text()) if a.views else default_views(man)
         if a.only_views:
             views = [v for v in views if v["name"] in a.only_views]
@@ -531,6 +745,8 @@ def main(argv=None):
         t = time.time()
         game_materials(built)
         result["chunks"] = export_chunks(built, out)
+        if a.markers and Path(a.markers).exists():
+            result["markers"] = export_markers(Path(a.markers), out)
         log(f"exported {len(result['chunks'])} GLB files in {time.time() - t:.1f} s, "
             f"{sum(c['bytes'] for c in result['chunks']) / 1e6:.1f} MB")
     (out / "build_result.json").write_text(json.dumps(result, indent=1))

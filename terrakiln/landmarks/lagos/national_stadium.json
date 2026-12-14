@@ -1,0 +1,37 @@
+{
+  "name": "National Stadium, Surulere",
+  "city": "Lagos",
+  "match": {
+    "near": [
+      3.36498,
+      6.49708,
+      60
+    ],
+    "min_area": 8000
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 1,
+    "wall_color": "#cfc9bd",
+    "trim_color": "#9a958b",
+    "roof": "flat"
+  },
+  "shape": {
+    "kit": "stadium",
+    "stand_height": 24,
+    "stand_depth": 34,
+    "seat_colors": [
+      "#2f7a3f",
+      "#dcdcd4",
+      "#2f7a3f",
+      "#c9b23a"
+    ],
+    "roof": "main",
+    "track": true,
+    "track_color": "#a4553f",
+    "floodlights": 4,
+    "scoreboard": true,
+    "trim": "#bdb7ab"
+  },
+  "notes": "Oval concrete bowl with a running track and a roof over the main west stand; 45,000 seats. The map has no name on its outline, so it matches by place."
+}

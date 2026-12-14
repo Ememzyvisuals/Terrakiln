@@ -1,0 +1,32 @@
+{
+  "name": "Teslim Balogun Stadium",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "teslim balogun"
+    ],
+    "min_area": 5000
+  },
+  "mode": "shape",
+  "recipe": {
+    "floors": 1,
+    "wall_color": "#d6d1c6",
+    "trim_color": "#8f8a80",
+    "roof": "flat"
+  },
+  "shape": {
+    "kit": "stadium",
+    "stand_height": 17,
+    "stand_depth": 24,
+    "seat_colors": [
+      "#1e5fa8",
+      "#e2e2dc"
+    ],
+    "roof": "both",
+    "track": false,
+    "floodlights": 4,
+    "scoreboard": true,
+    "trim": "#c4beb2"
+  },
+  "notes": "Football stadium beside the National Stadium, stands close to the pitch, roofs on both long sides."
+}

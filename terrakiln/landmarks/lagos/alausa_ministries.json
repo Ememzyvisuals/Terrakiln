@@ -1,0 +1,24 @@
+{
+  "name": "Lagos State ministry blocks, Alausa",
+  "city": "Lagos",
+  "match": {
+    "names": [
+      "^ministry",
+      "public service office",
+      "surveyor general",
+      "civil service"
+    ],
+    "many": true,
+    "min_area": 150
+  },
+  "mode": "recipe",
+  "recipe": {
+    "ground_floor": "plain",
+    "window_style": "glass",
+    "wall_color": "#e9e4d6",
+    "trim_color": "#5f7486",
+    "roof": "flat_parapet",
+    "water_tanks": 0
+  },
+  "notes": "The secretariat's ministry blocks share one look: cream walls, banded glazing, flat roofs."
+}

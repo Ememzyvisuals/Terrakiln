@@ -145,6 +145,40 @@ def _densify(line: LineString, step: float = 6.0) -> LineString:
     return shapely.segmentize(line, step)
 
 
+ROOF_SHAPES = {"flat": "flat_parapet", "gabled": "gable_zinc", "hipped": "hipped_zinc",
+               "pyramidal": "hipped_zinc", "half_hipped": "hipped_zinc", "skillion": "shed_zinc",
+               "lean_to": "shed_zinc", "saltbox": "gable_zinc", "gambrel": "gable_zinc", "mansard": "hipped_zinc"}
+CSS_COLOURS = {"white": "#f1efe9", "grey": "#9b9b97", "gray": "#9b9b97", "red": "#a8432f", "brown": "#7a5a3f",
+               "yellow": "#e3c25a", "beige": "#ddd0b0", "blue": "#4f74a8", "green": "#5e8a55", "black": "#2a2a2a",
+               "orange": "#d98a3e", "pink": "#d9a3a8", "cream": "#ece2c6", "maroon": "#6e2630", "silver": "#c0c0c0"}
+
+
+def _colour(v):
+    if not v or not isinstance(v, str):
+        return None
+    v = v.strip().lower()
+    if v.startswith("#") and len(v) in (4, 7):
+        return v if len(v) == 7 else "#" + "".join(ch * 2 for ch in v[1:])
+    return CSS_COLOURS.get(v)
+
+
+def _mapped_style(r) -> dict:
+    """Style keys taken from the map itself (OSM roof:shape, roof:colour and building:colour, as
+    Overture carries them). OSM2World and streets-gl build from these tags; here they override
+    the style pack's guesses, and the building lists which keys came from the map."""
+    out = {}
+    rs = ROOF_SHAPES.get(str(r.get("roof_shape") or "").lower())
+    if rs:
+        out["roof"] = rs
+    rc = _colour(r.get("roof_color"))
+    if rc:
+        out["roof_color"] = rc
+    fc = _colour(r.get("facade_color"))
+    if fc:
+        out["wall_color"] = fc
+    return out
+
+
 def _rectangularity(poly: Polygon):
     mrr = poly.minimum_rotated_rectangle
     return poly.area / max(mrr.area, 1e-6), mrr
@@ -247,6 +281,14 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     raw_b = load_layer(folder, "buildings")
     buildings = []
     occupied = []
+    # an outline drawn round a whole compound (a secretariat, a campus) is not one building
+    _cents = []
+    for r in raw_b:
+        try:
+            _cents.append(proj.geom(r["geometry"]).centroid)
+        except Exception:
+            _cents.append(Point(1e9, 1e9))
+    _ctree = shapely.STRtree(_cents)
     for r in raw_b:
         if r.get("is_underground"):
             continue
@@ -261,6 +303,8 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             if poly.geom_type != "Polygon":
                 continue
         if poly.area < 6 or not frame.contains(poly.centroid):
+            continue
+        if poly.area > 15000 and sum(1 for i in _ctree.query(poly) if poly.contains(_cents[i])) >= 4:
             continue
         # a building should not sit on a road carriageway (bad data); trim it
         if roads_union.intersects(poly):
@@ -329,12 +373,15 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         rect, _ = _rectangularity(poly)
         style = pack.default_style(area_m2=area_m2, floors=floors, shops=shops,
                                    has_front=any(fronts), rect=rect, rng=rng)
+        mapped = _mapped_style(r)  # what mappers tagged (roof shape, roof and wall colour) wins over guesses
+        style.update(mapped)
         b = {
             "id": bid, "footprint": np.round(ext, 3).tolist(), "area": round(area_m2, 1),
             "floors": floors, "height": height, "height_source": hsrc,
             "fronts": fronts, "shops": shops, "shop_names": names[:6],
             "name": (r.get("names") or {}).get("primary") if r.get("names") else None,
             "class": r.get("class"), "style": style, "recipe": None,
+            "mapped": sorted(mapped),
         }
         if bid in recipes:
             b["recipe"] = recipes[bid]
@@ -377,7 +424,20 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         if rec.get("floors"):
             b["floors"] = int(rec["floors"])
             b["height"] = None
-    apply_landmarks(load_templates(folder), buildings, props, terrain.z, log=log, recipe_fn=_force_recipe)
+    apply_landmarks(load_templates(folder), buildings, props, terrain.z, log=log, recipe_fn=_force_recipe,
+                    to_xy=proj.from_lonlat)
+
+    # ---- landmark grounds: forecourt, lawn, trees, car park, fence
+    from .surroundings import dress
+    P = pack.cfg["props"]
+    g_paved, g_lawns, fences = dress(buildings, props, roads=roads_union, sidewalks=sidewalks, water=water,
+                                     walks=walks_union, terrain_z=terrain.z, car_files=P["car"]["files"],
+                                     tree_files=P["tree"]["files"], palm_files=P["palm"]["files"], log=log)
+    if g_paved:
+        walks_union = unary_union([walks_union] + g_paved).difference(roads_union)
+        sidewalks = sidewalks.difference(unary_union(g_paved))
+    for k, q in enumerate(g_lawns):
+        landuse.append({"class": "grass", "subtype": "landmark_grounds", "name": f"landmark lawn {k}", "poly": q})
 
     def pl(geoms):
         out = []
@@ -401,6 +461,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "road_lines": [{"class": r["class"], "width": r["width"], "name": r["name"],
                         "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
         "elevated": elevated,
+        "fences": fences,
         "props": props,
         "wires": pole_wires(props.get("pole", [])),
     }

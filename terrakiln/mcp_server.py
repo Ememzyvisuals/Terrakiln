@@ -10,6 +10,10 @@ Run with `terrakiln serve` (stdio). Tools:
   landmark_fields     what a landmark template can say, and the shape kits
   landmark_templates  the landmark templates an area would use
   save_landmark       save a landmark template (with people's photos of the place) for an area
+  landmark_photo_sheet  a landmark's photos side by side, labelled with the direction they face
+  scene_summary   what is in a built place: buildings, landmarks, props, markers, hand edits
+  edit_building   change a building's floors, colours, roof, windows, shops...
+  remove_buildings, remove_props, add_prop, swap_prop_model, edit_markers
 """
 from __future__ import annotations
 
@@ -34,6 +38,10 @@ photo, fill a recipe (see recipe_fields) and call apply_photo, then build_area a
 For a famous building (a mosque, cathedral, bank tower, theatre, terminal): look at the photos people give,
 pick a shape kit and its numbers (see landmark_fields), and call save_landmark with the photo paths; colours
 you leave out are read from the photos. Then build_area and check the landmark views in preview.
+To change a built place, use the edit tools (edit_building, remove_props, add_prop, swap_prop_model,
+edit_markers) and build_area again: hand edits are kept. scene.json in the build folder lists every
+building (by number and id), prop and marker; markers.glb holds the spawn points and traffic lanes for
+a game's own characters and cars. build_area(night=True) renders night previews.
 After a build, open district.blend in Blender to clean up anything the previews show."""
 
 server = _Server("terrakiln", instructions=INSTRUCTIONS)
@@ -78,9 +86,14 @@ def apply_photo(slug: str, building_id: str, recipe: dict, photo_path: str | Non
 def landmark_fields() -> dict:
     """What a landmark template can say: match, mode, recipe, and for mode "shape" the kit and its numbers."""
     from .landmark_shapes import KITS, SHAPE_FIELDS
+    from .surroundings import FIELDS as SURROUNDING_FIELDS
     return {"template": {"name": "what the landmark is called", "city": "city or region",
                          "match": {"names": "list of regular expressions tried on the Overture building name",
-                                   "building_ids": "exact Overture ids from find_buildings", "min_area": "m2"},
+                                   "building_ids": "exact Overture ids from find_buildings",
+                                   "near": "[lon, lat, metres]: the largest building that close (for unnamed ones)",
+                                   "many": "true: every matching building gets the template (campus halls, ministry blocks)",
+                                   "min_area": "m2"},
+                         "surroundings": SURROUNDING_FIELDS,
                          "mode": "shape (default) | recipe | model",
                          "recipe": "facade recipe fields, see recipe_fields",
                          "notes": "what makes the building recognisable"},
@@ -95,21 +108,100 @@ def landmark_templates(slug: str | None = None) -> list:
 
 
 @server.tool()
-def save_landmark(slug: str, template: dict, photo_paths: list[str] | None = None) -> dict:
-    """Save a landmark template for one area, with optional photos of the place. Look at the photos
-    first and set the kit and its numbers (dome count and size, minaret height, tower crown...) from
-    them; colours left out are taken from the photos. Call build_area afterwards."""
+def save_landmark(slug: str, template: dict, photo_paths: list[str] | None = None,
+                  photo_views: list[str] | None = None) -> dict:
+    """Save a landmark template for one area, with any number of photos of the place (more sides,
+    better shape). photo_views says which side each photo was taken from (north, south-east...).
+    Look at the photos first (landmark_photo_sheet shows them side by side) and set the kit and its
+    numbers (dome count and size, minaret height, tower crown, stand height...) and the grounds
+    (surroundings: plaza, lawn, trees, parking, fence) from them; colours, lawn and paving left out
+    are read from the photos. Call build_area afterwards."""
     from .landmarks import save_landmark as _save
-    return _save(_fetch.area_dir(slug), template, photos=photo_paths)
+    return _save(_fetch.area_dir(slug), template, photos=photo_paths, photo_views=photo_views)
+
+
+@server.tool()
+def landmark_photo_sheet(slug: str, landmark: str):
+    """All the photos saved with a landmark template on one labelled sheet, to read its shape from
+    every side at once. landmark is the template's name (or part of it)."""
+    import io
+    from .landmarks import load_templates, photo_sheet
+    for t in load_templates(_fetch.area_dir(slug)):
+        if landmark.lower() in t["name"].lower():
+            ph = [str(Path(t["_dir"]) / p) for p in t.get("photos", [])]
+            sheet = photo_sheet(ph, t.get("photo_views"))
+            if sheet is None:
+                return {"error": f"{t['name']} has no photos"}
+            b = io.BytesIO()
+            sheet.save(b, "JPEG", quality=85)
+            return Image(data=b.getvalue(), format="jpeg")
+    return {"error": f"no landmark template called {landmark}"}
 
 
 @server.tool()
 def build_area(slug: str, stylepack: str = "lagos", render: bool = True, export: bool = True,
-               samples: int = 24, resolution: str = "1280x720") -> dict:
+               samples: int = 24, resolution: str = "1280x720", night: bool = False,
+               start_again: bool = False) -> dict:
     """Build the area: layout, geometry, then Blender in its own process. Writes GLB chunks
-    (two levels of detail, meshopt compressed when Node.js is present), district.blend and preview renders."""
+    (two levels of detail, meshopt compressed when Node.js is present), markers.glb, scene.json,
+    district.blend and preview renders. night=True renders night previews (night_*.png) instead.
+    Hand edits in layout.json are kept unless start_again=True."""
     return _build_area(slug, pack=stylepack, render=render, export=export, samples=samples, res=resolution,
-                       log=_log)
+                       night=night, relayout=True if start_again else None, log=_log)
+
+
+@server.tool()
+def scene_summary(slug: str) -> dict:
+    """Counts of buildings, landmarks, props and markers in a place, and the last hand edits."""
+    from .edit import scene_summary as f
+    return f(slug)
+
+
+@server.tool()
+def edit_building(slug: str, building: str, changes: dict) -> dict:
+    """Change one building (its id, the start of it, or its number in scene.json): floors, name, class,
+    or style fields like wall_color, trim_color, roof, roof_color, window_style, ground_floor,
+    balconies, awning, water_tanks. Then build_area."""
+    from .edit import edit_building as f
+    return f(slug, building, changes)
+
+
+@server.tool()
+def remove_buildings(slug: str, buildings: list[str]) -> dict:
+    """Remove buildings by id or scene.json number. Then build_area."""
+    from .edit import remove_buildings as f
+    return f(slug, buildings)
+
+
+@server.tool()
+def remove_props(slug: str, ids: list[str] | None = None, kind: str | None = None,
+                 near: list[float] | None = None) -> dict:
+    """Remove props by id, by kind (car, stall, parasol, tree, billboard...), or inside near=[x, y, radius]."""
+    from .edit import remove_props as f
+    return f(slug, ids, kind, near)
+
+
+@server.tool()
+def add_prop(slug: str, kind: str, file: str, x: float, y: float, heading: float = 0.0,
+             scale: float = 1.0) -> dict:
+    """Add a prop: a model from the style pack (e.g. car_lexus_ls.glb) or a full path to any .glb."""
+    from .edit import add_prop as f
+    return f(slug, kind, file, x, y, heading, scale)
+
+
+@server.tool()
+def swap_prop_model(slug: str, kind: str, file: str, ids: list[str] | None = None) -> dict:
+    """Use another model for all props of a kind, or for some ids."""
+    from .edit import swap_prop_model as f
+    return f(slug, kind, file, ids)
+
+
+@server.tool()
+def edit_markers(slug: str, kind: str, add: list[dict] | None = None, remove: list[str] | None = None) -> dict:
+    """Add or remove spawn markers: pedestrian, crowd, okada_park, keke_park, bus_stop, street_light,
+    lanes. Points need x and y (z, heading optional); lanes need points [[x, y, z], ...]."""
+    from .edit import edit_markers as f
+    return f(slug, kind, add, remove)
 
 
 @server.tool()
