@@ -241,6 +241,7 @@ class BuildingMaker:
         self.kit_spots = []  # wall and street pieces from the style pack (LOD0 only)
         self.hero = False
         self.facades = []  # photo facade variants (facades.prepare)
+        self.campus = None  # campus grounds, where blocks take campus facades
         self.facade_on = False
 
     def party_wall(self, a, b, n, self_idx):
@@ -268,8 +269,8 @@ class BuildingMaker:
         rng = np.random.default_rng(s.get("seed", 1))
         # the walk-up block of flats that fills Lagos streets (see _flats_front); its own rng
         frng2 = np.random.default_rng(s.get("seed", 1) + 271828)
-        self.flats = (not self.hero and s.get("flats", True) is not False and s.get("ground_floor") != "shops"
-                      and 2 <= int(b["floors"]) <= 5 and frng2.random() < float(s.get("flats_share", 0.8)))
+        self.flats = is_flats(b)
+        frng2.random()  # is_flats drew this one; keep the carport draw where it was
         self.carport = self.flats and frng2.random() < 0.55
         self.flats_rng = frng2
         self.eave_oh = 0.95 if self.flats else 0.45
@@ -329,11 +330,22 @@ class BuildingMaker:
         # a real photo of a Lagos block on the walls, when the facade library has one
         fac = None
         self.facade_on = False
-        if self.flats and self.facades and photo_tex is None:
+        kind = self._facade_kind(b, s, floors) if (self.facades and photo_tex is None) else None
+        if kind:
             prng = np.random.default_rng(s.get("seed", 1) + 999331)
-            fac = dict(self.facades[int(prng.integers(len(self.facades)))])
-            fac["mirror"] = bool(prng.random() < 0.5)
-            self.facade_on = True
+            pinned = [f for f in self.facades if s.get("facade") and f.get("name") == s["facade"]]
+            for k in (kind, *FACADE_FALLBACK.get(kind, ())):
+                cands = pinned or [f for f in self.facades if k in f.get("kind", ["flats"])]
+                if cands:
+                    names = sorted({f["name"] for f in cands})
+                    if len(names) > 1:  # a photo first, then one of its colourings
+                        nm = names[int(prng.integers(len(names)))]
+                        cands = [f for f in cands if f["name"] == nm]
+                    fac = dict(cands[int(prng.integers(len(cands)))])
+                    fac["mirror"] = bool(prng.random() < 0.5)
+                    self.facade_on = True
+                    break
+        shop_ground = fac is not None and s.get("ground_floor") == "shops"
         self.drng = np.random.default_rng(s.get("seed", 1) + 3571)  # dirt, signs and adverts
         u_run = float(self.drng.uniform(0, 40))
         for i in range(n_e):
@@ -349,7 +361,17 @@ class BuildingMaker:
             photo_here = photo_tex is not None and i == main_front
             if fac is not None and not party and L >= 1.6:
                 self._facade_wall(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac,
-                                  front=(i == main_front or L >= 0.75 * fac["width_m"]))
+                                  front=(is_front or L >= min(0.75 * fac["width_m"], 6.0)),
+                                  skip_ground=shop_ground and is_front)
+                if shop_ground and is_front:
+                    if simple:
+                        strip_between(buf, "plaster", a, c, z0, base + gh, nrm, 0, band, u0=u_run)
+                        strip_between(buf, "shutter", a + u * 0.3, c - u * 0.3, base + 0.05, base + 2.7, nrm, 0.01,
+                                      rgb(s["shutter_color"]), uvscale=2.0)
+                    else:
+                        bays = s.get("shop_bays") if (i == main_front and s.get("shop_bays")) else None
+                        self._shops(buf, a, c, u, nrm, z0, base, gh, base, s, wall, band, trim, grime, u_run, L,
+                                    rng, bays)
                 u_run += L
                 continue
             if simple:
@@ -1119,29 +1141,53 @@ class BuildingMaker:
             p = side + nrm * 0.55
             box_oriented(buf, "iron", (p[0], p[1], fz + 0.95), (0.05, 1.0, 0.05), heading, IRON)
 
-    def _facade_wall(self, buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac, front=True):
+    def _facade_kind(self, b, s, floors):
+        return facade_kind_for(b, self.campus, self.flats)
+
+    @staticmethod
+    def _facade_bands(fac, floors):
+        """The (v0, v1) band of the photo for each floor: a ground floor, the top floor, and the
+        middle floors cycling the photo's middle floors."""
+        bd = fac["bands"]
+        pairs = [(bd[k], bd[k + 1]) for k in range(len(bd) - 1)]
+        if fac.get("ground", "photo") == "photo" and len(pairs) > 1:
+            g, ups = pairs[0], pairs[1:]
+        else:
+            g, ups = pairs[0], pairs
+        top = ups[-1]
+        mid = ups[:-1] or [ups[-1]]
+        return [g if f == 0 else top if f == floors - 1 else mid[(f - 1) % len(mid)] for f in range(floors)]
+
+    def _facade_wall(self, buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac, front=True, skip_ground=False):
         """Lay a photo facade on one wall: whole photo widths on fronts, one bay on sides, floor
-        bands stacked so the photo's ground floor sits on the ground and its top floor under the eave."""
-        bands = fac["bands"]
+        bands stacked so the photo's ground floor sits on the ground and its top floor under the eave.
+        A wall shorter than the photo shows part of the photo rather than all of it squeezed.
+        skip_ground leaves the ground floor to the coded shop fronts."""
         side = fac.get("side") or {"u": [0.0, 1.0], "width_m": fac["width_m"]}
         if front:
             ua, ub, w = 0.0, 1.0, fac["width_m"]
         else:
             ua, ub, w = side["u"][0], side["u"][1], side["width_m"]
+        n = L / max(w, 0.1)
+        if n < 0.8:
+            ub = ua + (ub - ua) * max(n, 0.25)
+            R = 1
+        else:
+            R = max(1, int(round(n)))
         if fac.get("mirror"):
             ua, ub = ub, ua
-        R = max(1, int(round(L / w)))
-        mid = [(bands[k], bands[k + 1]) for k in range(1, len(bands) - 2)] or [(bands[-2], bands[-1])]
+        per_floor = self._facade_bands(fac, floors)
         out = nrm * 0.005
         for f in range(floors):
+            if f == 0 and skip_ground:
+                continue
+            va, vb = per_floor[f]
             if f == 0:
-                za, zb, va, vb = z0, base + gh, bands[0], bands[1]
+                za, zb = z0, base + gh
+                va = va - (base - z0) / max(gh, 1e-3) * (vb - va)  # the strip below the ground line
             else:
                 za = base + gh + (f - 1) * fh
                 zb = za + fh
-                va, vb = (bands[-2], bands[-1]) if f == floors - 1 else mid[(f - 1) % len(mid)]
-            if f == 0:
-                va = va - (base - z0) / max(gh, 1e-3) * (vb - va)  # the strip below the ground line
             for k in range(R):
                 p0 = a + u * (L * k / R) + out
                 p1 = a + u * (L * (k + 1) / R) + out
@@ -1321,6 +1367,58 @@ class BuildingMaker:
 
 
 # ------------------------------------------------------------------ streets
+CAMPUS_LANDUSE = {"university", "college", "education", "school"}
+
+
+def is_flats(b) -> bool:
+    """An ordinary walk-up block of flats (see BuildingMaker._flats_front)."""
+    s = b["style"]
+    if b.get("recipe") or b.get("landmark"):
+        return False
+    r = np.random.default_rng(s.get("seed", 1) + 271828)
+    return (s.get("flats", True) is not False and s.get("ground_floor") != "shops"
+            and 2 <= int(b["floors"]) <= 5 and r.random() < float(s.get("flats_share", 0.8)))
+
+
+def campus_of(layout):
+    camp = [_poly_from(d).buffer(0) for d in layout.get("landuse", []) if d.get("class") in CAMPUS_LANDUSE]
+    return shapely.union_all(camp) if camp else None
+
+
+def facade_kind_for(b, campus=None, flats=None):
+    """Which sort of photo facade suits a building (see facades.KINDS), or None to keep the coded
+    walls (landmarks, sheds and warehouses, one-storey shop rows)."""
+    if b.get("recipe") or b.get("landmark"):
+        return None
+    s = b["style"]
+    floors = max(1, int(b["floors"]))
+    flats = is_flats(b) if flats is None else flats
+    k = s.get("facade_kind")
+    if k:
+        return None if k == "none" else k
+    if s.get("facade"):  # a facade named for this building (a recipe or an edit)
+        return "flats" if flats else "house"
+    gf = s.get("ground_floor")
+    if flats:
+        return "flats"
+    if floors >= 2 and campus is not None and campus.contains(Polygon(b["footprint"]).representative_point()):
+        return "campus"
+    if floors >= 9:
+        return "tower"
+    if gf == "shops":
+        return "shops" if floors >= 2 else None
+    if gf == "plain" and s.get("roof") == "shed_zinc":
+        return None
+    if floors == 1:
+        return "bungalow"
+    if floors <= 3:
+        return "house"
+    return "office"
+# when the library has no photo of a sort, the nearest sort stands in
+FACADE_FALLBACK = {"house": ("flats",), "tower": ("campus", "office"), "office": ("campus", "shops"),
+                   "campus": ("office",), "shops": ("office",)}
+
+
 def chunk_of(x, y, frame, size):
     return (int((x - frame[0]) // size), int((y - frame[1]) // size))
 
@@ -1945,8 +2043,10 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
     fps = [Polygon(b["footprint"]) for b in layout["buildings"]]
     tree = shapely.STRtree(fps)
     makers = [BuildingMaker(layout, tree, fps, detail=0), BuildingMaker(layout, tree, fps, detail=1)]
+    camp = campus_of(layout)
     for mk in makers:
         mk.facades = facades or []
+        mk.campus = camp
     by_chunk = defaultdict(list)
     for i, b in enumerate(layout["buildings"]):
         c = fps[i].centroid

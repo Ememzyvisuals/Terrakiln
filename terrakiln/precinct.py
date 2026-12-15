@@ -146,7 +146,7 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
         boards.append({"at": P(-14.0, cw + 7.0).tolist(), "face": list(map(float, -ins)),
                        "w": 5.0, "h": 2.4, "lift": 1.4, "mat": f"board_{lm['sign_mat'][5:]}"})
     # railings along both edges of the campus road, from the gate inwards
-    rail_len = float(pr.get("rail_inside", 48.0))
+    rail_len = float(pr.get("rail_inside", 3.0))  # the railing stops at the gate; the campus road is open
     for s_ in (1, -1):
         # brown railings hug the road edge on the approach and on into the campus (photos of the gate)
         ln = LineString([P(-outside + 1.0, s_ * (cw + 1.1)), P(rail_len, s_ * (cw + 1.1))])
@@ -240,6 +240,8 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
             st["roof"] = "hipped_zinc"
         st["roof_color"] = "#9a3a28"
         st["flats"] = False  # campus buildings are not street blocks of flats
+        if x["floors"] >= 2:
+            st["facade_kind"] = "campus"  # photo walls of real campus blocks
         x["shops"] = 0
         x["shop_names"] = []
         nre += 1

@@ -567,6 +567,7 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         zg = zat(best_h.x, best_h.y)
         views.append({"name": "rooftops", "loc": [best_h.x - 22, best_h.y - 26, zg + 24], "look_at": [best_h.x, best_h.y, zg + 3], "lens": 26})
     views += _block_close(layout, zat)
+    views += _style_close(layout, zat)
     # the way into each landmark's grounds: stand on the road outside the gate, look up the drive
     bpolys = [Polygon(x["footprint"]) for x in layout["buildings"]]
     blds_tree = STRtree(bpolys) if bpolys else None
@@ -616,6 +617,69 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                       "loc": [float(cam[0]), float(cam[1]), zg + 1.8],
                       "look_at": [float(to[0]), float(to[1]), zat(*to) + min(h * 0.45, 14.0)], "lens": 22.0})
     return views
+
+
+def _square_on(b, poly, polys, tree, frame, lmin=8.0, lmax=40.0):
+    """A camera square on to a building's longest street front, far enough back to see it whole,
+    with nothing in the way; None when there is no such place."""
+    x0, y0, x1, y1 = frame
+    ext = np.asarray(poly.exterior.coords)[:-1]
+    fr = b.get("fronts") or []
+    lens = [np.hypot(*(ext[(i + 1) % len(ext)] - ext[i])) if i < len(fr) and fr[i] else 0 for i in range(len(ext))]
+    if not lens:
+        return None
+    i = int(np.argmax(lens))
+    L = lens[i]
+    if not lmin <= L <= lmax:
+        return None
+    a, c = ext[i], ext[(i + 1) % len(ext)]
+    mid = (a + c) / 2
+    d = (c - a) / L
+    nrm = np.array([d[1], -d[0]])
+    if poly.contains(Point(*(mid + nrm * 1.0))):
+        nrm = -nrm
+    fl = int(b.get("floors") or 1)
+    back = max(L * 0.7 + 6, fl * 3.2 * 0.9 + 6)
+    cam = mid + nrm * back
+    if not (x0 + 10 < cam[0] < x1 - 10 and y0 + 10 < cam[1] < y1 - 10):
+        return None
+    sight = LineString([cam, mid + nrm * 0.6]).buffer(1.5)
+    if any(polys[j].intersects(sight) for j in tree.query(sight) if polys[j] is not poly):
+        return None
+    return cam, mid
+
+
+def _style_close(layout, zat):
+    """One square-on look per building style that wears a photo facade (style_flats,
+    style_shops, style_campus ...), so each style can be held up against its real reference."""
+    from .geometry import facade_kind_for, campus_of
+    x0, y0, x1, y1 = layout["frame"]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    blds = layout["buildings"]
+    polys = [Polygon(b["footprint"]) for b in blds]
+    tree = STRtree(polys)
+    camp = campus_of(layout)
+    best = {}
+    for b, poly in zip(blds, polys):
+        k = facade_kind_for(b, camp)
+        if not k or not any(b.get("fronts") or []):
+            continue
+        got = _square_on(b, poly, polys, tree, layout["frame"], lmax=60.0 if k in ("campus", "tower", "office") else 32.0)
+        if not got:
+            continue
+        cam, mid = got
+        score = math.hypot(mid[0] - cx, mid[1] - cy)
+        if k not in best or score < best[k][0]:
+            best[k] = (score, b, cam, mid)
+    out = []
+    for k, (score, b, cam, mid) in sorted(best.items()):
+        zg = zat(*mid)
+        fl = int(b["floors"])
+        h = 3.0 + (fl - 1) * 3.1
+        out.append({"name": f"style_{k}", "building": b["id"], "loc": [float(cam[0]), float(cam[1]), zg + 1.7],
+                    "look_at": [float(mid[0]), float(mid[1]), zg + min(h * 0.45, 1.2 + fl * 1.5)],
+                    "lens": 24.0 if fl <= 5 else 18.0})
+    return out
 
 
 def _block_close(layout, zat, n=2):
