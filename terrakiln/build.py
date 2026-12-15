@@ -270,7 +270,11 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     buffers = out / "buffers"
     if buffers.exists():
         shutil.rmtree(buffers)
-    manifest = build_chunks(layout, buffers, photo_tex, log=log)
+    facades = []
+    if layout.get("photo_facades", True):
+        from .facades import prepare as prepare_facades
+        facades = prepare_facades(photos_dir, log)
+    manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades)
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     views = views or pick_views(layout)
     (out / "views.json").write_text(json.dumps(views, indent=1))

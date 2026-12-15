@@ -1139,24 +1139,35 @@ def gate_v(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
     from .precinct import draw as draw_precinct
     draw_precinct(buf, b, sh, detail)
     # the island: grass inside black and white kerb blocks, a little longer than the pylon
+    # (with grounds laid out, the precinct's median is the island)
     ins = -np.asarray(sh["out"], dtype=float) if sh.get("out") else v
     il, iw = float(sh.get("island_length", 22.0)), 2 * wb + 3.0
-    box_oriented(buf, "grass", (ctr[0], ctr[1], z0 + 0.2), (iw - 0.4, il - 0.4, 0.3), hd, np.array([0.33, 0.45, 0.2, 1.0], np.float32))
+    has_grounds = bool(b["landmark"].get("precinct"))
+    if has_grounds:
+        il = 0.0
+    if il > 0:
+        box_oriented(buf, "grass", (ctr[0], ctr[1], z0 + 0.2), (iw - 0.4, il - 0.4, 0.3), hd, np.array([0.33, 0.45, 0.2, 1.0], np.float32))
     blk, wht = np.array([0.06, 0.06, 0.06, 1.0], np.float32), np.array([0.9, 0.9, 0.88, 1.0], np.float32)
     nk = int(il / 1.0)
-    for k in range(nk):
+    for k in range(nk if nk > 0 else 0):
         t = -il / 2 + (k + 0.5) * il / nk
         for side in (1, -1):
             p = ctr + u * side * (iw / 2 - 0.15) + v * t
             box_oriented(buf, "paint", (p[0], p[1], z0 + 0.15), (0.3, il / nk - 0.02, 0.45), hd, blk if k % 2 else wht)
-    nk = int(iw / 1.0)
+    nk = int(iw / 1.0) if il > 0 else 0
     for k in range(nk):
         t = -iw / 2 + (k + 0.5) * iw / nk
         for side in (1, -1):
             p = ctr + u * t + v * side * (il / 2 - 0.15)
             box_oriented(buf, "paint", (p[0], p[1], z0 + 0.15), (iw / nk - 0.02, 0.3, 0.45), hd, blk if k % 2 else wht)
     # gatehouses: maroon boxes with a flat overhanging roof, either side of the pylon's foot, inside
-    for side in (1, -1)[: int(sh.get("booths", 2))]:
+    if has_grounds:
+        # one small security booth on the median, just behind the pylon's right foot
+        p = ctr + u * 1.6 + ins * 4.8
+        box_oriented(buf, "plaster", (p[0], p[1], z0 + 0.6), (2.2, 2.4, 2.4), hd, np.array([0.88, 0.87, 0.83, 1.0], np.float32))
+        box_oriented(buf, "glass", (p[0], p[1], z0 + 1.6), (2.3, 1.7, 0.95), hd, np.array([0.3, 0.34, 0.36, 1.0], np.float32))
+        box_oriented(buf, "concrete", (p[0], p[1], z0 + 3.0), (2.8, 3.0, 0.22), hd, mar)
+    for side in ((1, -1)[: int(sh.get("booths", 2))] if not has_grounds else ()):
         p = ctr + u * side * (wb + 1.2) + ins * 4.5
         box_oriented(buf, "plaster", (p[0], p[1], z0 + 0.25), (2.6, 3.2, 2.6), hd, mar)
         box_oriented(buf, "glass", (p[0], p[1], z0 + 1.2), (2.7, 2.4, 1.1), hd, np.array([0.3, 0.34, 0.36, 1.0], np.float32))

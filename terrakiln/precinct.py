@@ -73,9 +73,20 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
         keep = []
         for s in layout.get(key) or []:
             p = Polygon(s["exterior"], s.get("holes") or []).buffer(0)
-            rest = p.difference(R)
+            rest = p.difference(R).difference(corridor.buffer(0.5))
             keep += [_ring(x) for x in _polys(rest) if x.area > 0.5]
         layout[key] = keep
+    # mapped land-use patches (yards, campus) never show through the new drive
+    lu = []
+    for s in layout.get("landuse") or []:
+        p = Polygon(s["exterior"], s.get("holes") or []).buffer(0)
+        if not p.intersects(corridor):
+            lu.append(s)
+            continue
+        for x in _polys(p.difference(corridor.buffer(0.3))):
+            if x.area > 1.0:
+                lu.append({**{k: v for k, v in s.items() if k not in ("exterior", "holes")}, **_ring(x)})
+    layout["landuse"] = lu
     props = layout.get("props") or {}
     zone = R.buffer(3.0)
     for k, items in props.items():
@@ -108,9 +119,13 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
                        if not (x.get("landmark") or {}).get("structure") and Polygon(x["footprint"]).intersects(R.buffer(4))])
     if not occ.is_empty:
         lawn = lawn.difference(occ.buffer(2.5))
-    # the median runs on from the gate's own island into the campus
+    # the grassed median: wide from the approach up to and under the gate (the pylon stands on it),
+    # then a narrow strip with a clipped hedge down the campus road, as in the photos of the gate
     il = float(sh.get("island_length", 22.0))
-    median = rect(il / 2 - 0.2, inside - 6.0, -iw / 2, iw / 2)
+    narrow_at = float(pr.get("median_narrow_at", 30.0))
+    nm = float(pr.get("median_narrow", 2.2)) / 2
+    median = unary_union([rect(-outside + 1.5, narrow_at, -iw / 2, iw / 2),
+                          rect(narrow_at - 0.5, inside - 6.0, -nm, nm)])
     # the boundary railing: off both sides of the gate, along the gate's line, broken by side roads
     post_out = max(float(sh.get("span", 14.0)) + 3.0, float(sh.get("min_opening", 20.0))) / 2 + 4.4
     fence = []
@@ -124,10 +139,22 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
             if part.length > 1.0:
                 fence.append(np.round(np.asarray(part.coords), 3).tolist())
     gates = [[P(0.9, s * (post_out + 0.3)).tolist(), P(0.9, s * (post_out + 7.3)).tolist()] for s in (1, -1)]
-    boards = [{"at": P(-14.0, cw + 7.0).tolist(), "face": out.tolist() if hasattr(out, "tolist") else list(out),
-               "w": 5.0, "h": 2.4, "lift": 1.4, "mat": f"board_{lm['sign_mat'][5:]}"},
-              {"at": P(-6.0, -(cw + 5.0)).tolist(), "face": list(map(float, -ins)), "w": 2.2, "h": 1.4, "lift": 2.0,
+    # the small CCTV notice on the median before the gate (the photos show no welcome board)
+    boards = [{"at": P(-9.0, 1.6).tolist(), "face": list(map(float, -ins)), "w": 1.0, "h": 1.25, "lift": 1.9,
                "mat": f"cctv_{lm['sign_mat'][5:]}"}]
+    if pr.get("board_text") and pr.get("welcome_board"):
+        boards.append({"at": P(-14.0, cw + 7.0).tolist(), "face": list(map(float, -ins)),
+                       "w": 5.0, "h": 2.4, "lift": 1.4, "mat": f"board_{lm['sign_mat'][5:]}"})
+    # railings along both edges of the campus road, from the gate inwards
+    rail_len = float(pr.get("rail_inside", 48.0))
+    for s_ in (1, -1):
+        # brown railings hug the road edge on the approach and on into the campus (photos of the gate)
+        ln = LineString([P(-outside + 1.0, s_ * (cw + 1.1)), P(rail_len, s_ * (cw + 1.1))])
+        if not side_roads.is_empty:
+            ln = ln.difference(side_roads.buffer(1.5))
+        for part in getattr(ln, "geoms", [ln]):
+            if part.length > 1.0:
+                fence.append(np.round(np.asarray(part.coords), 3).tolist())
 
     # palms, lamps, hedges and shade trees on the grounds
     P_ = pack_props or {}
@@ -148,15 +175,12 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
     face_in = math.atan2(ins[1], ins[0])
     for s in (1, -1):
         to_road = math.atan2(-ac[1] * s, -ac[0] * s)
-        al = 9.0
+        # tall slim royal palms line the campus road both sides, as in the campus photos
+        al = 6.0
         while al < inside - 5:
-            add("palm", palms[int(rng.integers(len(palms)))], P(al, s * (cw + 2.6)), rng.uniform(0, 6.28),
-                rng.uniform(1.0, 1.25))
+            add("palm", pr.get("drive_palm", "palm_royal.glb"), P(al, s * (cw + 3.0)), rng.uniform(0, 6.28),
+                rng.uniform(0.88, 1.02))
             al += 11.0
-        for al in list(np.arange(6.0, inside, 24.0)) + [-12.0, -30.0]:
-            p = P(al, s * (cw + 0.8))
-            if not side_roads.contains(Point(*p)):
-                add("streetlight", "streetlight.glb", p, to_road)
         # trimmed hedges in short runs along the drive, clumps outside
         al = 4.0
         while al < inside - 4:
@@ -170,21 +194,35 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
             add("bush", "bush.glb", P(al + rng.uniform(-1, 1), s * (cw + 3.2)), rng.uniform(0, 6.28), rng.uniform(0.9, 1.2))
         # shade trees standing back on the lawns, in two loose rows
         for off in (13.0, 25.0):
-            al = rng.uniform(6, 14)
+            al = rng.uniform(-outside + 4, -outside + 10)
             while al < inside:
                 p = P(al + rng.uniform(-2, 2), s * (cw + off + rng.uniform(-2, 2)))
                 add("tree", trees[int(rng.integers(len(trees)))], p, rng.uniform(0, 6.28), rng.uniform(0.95, 1.3))
                 al += rng.uniform(12, 18)
-    # a few palms on the median
-    for al in np.arange(il / 2 + 8, inside - 10, 16.0):
-        p = P(al, 0.0)
-        props.setdefault("palm", []).append({
-            "file": palms[int(rng.integers(len(palms)))], "x": round(float(p[0]), 2), "y": round(float(p[1]), 2),
-            "z": round(float(tz(np.array([p[0]]), np.array([p[1]]))[0]) + 0.2, 2), "heading": round(float(rng.uniform(0, 6.28)), 3),
-            "scale": 1.1, "id": f"palm_gm{int(al)}", "precinct": True, "grounds": True})
+    # on the median: tall lamp posts, round clipped shrubs on the wide part, a hedge on the narrow part
+    def addm(kind, file, p, heading, scale=1.0, lift=0.3):
+        props.setdefault(kind, []).append({
+            "file": file, "x": round(float(p[0]), 2), "y": round(float(p[1]), 2),
+            "z": round(float(tz(np.array([p[0]]), np.array([p[1]]))[0]) + lift, 2), "heading": round(float(heading), 3),
+            "scale": round(float(scale), 3), "id": f"{kind}_gm{len(props.get(kind, []))}", "precinct": True,
+            "grounds": True})
+    k = 0
+    for al in np.arange(-outside + 5.0, inside - 8.0, 21.0):
+        if abs(al) < il / 2 + 1.0:
+            continue
+        x = 0.0 if al > narrow_at else (1.9 if k % 2 else -1.9)
+        addm("streetlight", "streetlight.glb", P(al, x), math.atan2(ac[1], ac[0]) + (math.pi if k % 2 else 0.0))
+        k += 1
+    for al in np.arange(-outside + 3.0, narrow_at - 1.0, 4.5):
+        if abs(al) < il / 2 + 0.5:
+            continue
+        for x in (-2.4, 2.4):
+            addm("bush", "bush.glb", P(al + rng.uniform(-0.5, 0.5), x), rng.uniform(0, 6.28), rng.uniform(0.85, 1.1))
+    for al in np.arange(narrow_at + 1.0, inside - 7.0, 1.1):
+        addm("bush", "bush.glb", P(al, 0.0), rng.uniform(0, 6.28), 0.75)
 
     # the campus look for the plain buildings beyond the gate: cream and yellow walls, red roofs
-    walls = pr.get("campus_walls") or ["#e9dcae", "#efe4c2", "#e5cf8c", "#ece1c9"]
+    walls = pr.get("campus_walls") or ["#e6c35c", "#e9cf7a", "#efe2c0", "#e3c46a"]
     trim = pr.get("campus_trim", "#8a3b2a")
     reach = float(pr.get("campus_reach", 260.0))
     camp = rect(0.0, reach, -reach * 0.7, reach * 0.7)
@@ -198,9 +236,10 @@ def lay_out(layout: dict, b: dict, q, out, across, tz, pack_props: dict | None =
         st["base_color"] = "#8f7a5c"
         st["ground_floor"] = "residential" if st.get("ground_floor") == "shops" else st.get("ground_floor")
         st["awning"] = "none"
-        if st.get("roof") in ("flat", "flat_parapet", "shed_zinc") and x["floors"] <= 4:
+        if st.get("roof") in ("flat", "flat_parapet", "shed_zinc") and x["floors"] <= 5:
             st["roof"] = "hipped_zinc"
-        st["roof_color"] = "#8e3b2b"
+        st["roof_color"] = "#9a3a28"
+        st["flats"] = False  # campus buildings are not street blocks of flats
         x["shops"] = 0
         x["shop_names"] = []
         nre += 1
@@ -262,7 +301,7 @@ def draw(buf, b, sh, detail=0):
     cap_polygon(buf, "asphalt", corridor, zf, W, uvscale=6.0, zoff=0.07)
     cw, iw, lane = pr["cw"], pr["iw"], pr["lane"]
     hd = math.atan2(ins[1], ins[0])
-    for s in (1, -1):
+    for s in (() if pr.get("plain_asphalt", True) else (1, -1)):
         mid_lane = s * (iw / 2 + lane / 2)
         al = -pr["outside"]
         while al < pr["inside"] - 4:

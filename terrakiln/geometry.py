@@ -16,6 +16,7 @@ import mapbox_earcut as earcut
 import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
 
 # ------------------------------------------------------------------ colours
 def rgb(h: str):
@@ -239,6 +240,8 @@ class BuildingMaker:
         self.tank_spots = []
         self.kit_spots = []  # wall and street pieces from the style pack (LOD0 only)
         self.hero = False
+        self.facades = []  # photo facade variants (facades.prepare)
+        self.facade_on = False
 
     def party_wall(self, a, b, n, self_idx):
         mid = Point((a[0] + b[0]) / 2 + n[0] * 0.9, (a[1] + b[1]) / 2 + n[1] * 0.9)
@@ -323,6 +326,14 @@ class BuildingMaker:
             main_front = int(np.argmax(lens))
 
         simple = self.detail >= 1
+        # a real photo of a Lagos block on the walls, when the facade library has one
+        fac = None
+        self.facade_on = False
+        if self.flats and self.facades and photo_tex is None:
+            prng = np.random.default_rng(s.get("seed", 1) + 999331)
+            fac = dict(self.facades[int(prng.integers(len(self.facades)))])
+            fac["mirror"] = bool(prng.random() < 0.5)
+            self.facade_on = True
         self.drng = np.random.default_rng(s.get("seed", 1) + 3571)  # dirt, signs and adverts
         u_run = float(self.drng.uniform(0, 40))
         for i in range(n_e):
@@ -336,6 +347,11 @@ class BuildingMaker:
             is_front = fronts[i]
             party = (not is_front) and self.party_wall(a, c, nrm, idx)
             photo_here = photo_tex is not None and i == main_front
+            if fac is not None and not party and L >= 1.6:
+                self._facade_wall(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac,
+                                  front=(i == main_front or L >= 0.75 * fac["width_m"]))
+                u_run += L
+                continue
             if simple:
                 strip_between(buf, "plaster", a, c, z0, base + 1.0, nrm, 0, band, u0=u_run)
                 strip_between(buf, "plaster", a, c, base + 1.0, top, nrm, 0, wall, u0=u_run)
@@ -449,6 +465,8 @@ class BuildingMaker:
         area = poly.area
         pil = s.get("pilasters")
         pil = (draws[0] < 0.3 and floors >= 2) if pil is None else bool(pil)
+        if self.facade_on:
+            pil = False  # the photo has its own piers
         room = s.get("roof_room")
         room = (draws[1] < 0.4) if room is None else bool(room)
         nd = s.get("dishes")
@@ -1101,6 +1119,35 @@ class BuildingMaker:
             p = side + nrm * 0.55
             box_oriented(buf, "iron", (p[0], p[1], fz + 0.95), (0.05, 1.0, 0.05), heading, IRON)
 
+    def _facade_wall(self, buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac, front=True):
+        """Lay a photo facade on one wall: whole photo widths on fronts, one bay on sides, floor
+        bands stacked so the photo's ground floor sits on the ground and its top floor under the eave."""
+        bands = fac["bands"]
+        side = fac.get("side") or {"u": [0.0, 1.0], "width_m": fac["width_m"]}
+        if front:
+            ua, ub, w = 0.0, 1.0, fac["width_m"]
+        else:
+            ua, ub, w = side["u"][0], side["u"][1], side["width_m"]
+        if fac.get("mirror"):
+            ua, ub = ub, ua
+        R = max(1, int(round(L / w)))
+        mid = [(bands[k], bands[k + 1]) for k in range(1, len(bands) - 2)] or [(bands[-2], bands[-1])]
+        out = nrm * 0.005
+        for f in range(floors):
+            if f == 0:
+                za, zb, va, vb = z0, base + gh, bands[0], bands[1]
+            else:
+                za = base + gh + (f - 1) * fh
+                zb = za + fh
+                va, vb = (bands[-2], bands[-1]) if f == floors - 1 else mid[(f - 1) % len(mid)]
+            if f == 0:
+                va = va - (base - z0) / max(gh, 1e-3) * (vb - va)  # the strip below the ground line
+            for k in range(R):
+                p0 = a + u * (L * k / R) + out
+                p1 = a + u * (L * (k + 1) / R) + out
+                buf.quad(fac["mat"], (*p0, za), (*p1, za), (*p1, zb), (*p0, zb),
+                         [[ua, va], [ub, va], [ub, vb], [ua, vb]], WHITE)
+
     def _photo_wall(self, buf, a, c, nrm, z0, base, top, b, tex_name):
         L = float(np.hypot(*(c - a)))
         buf.add(tex_name, [(*a, z0), (*c, z0), (*c, top), (*a, top)],
@@ -1353,6 +1400,10 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
 
     def surface(key, mat, off, col, uvscale):
         for q in each(key):
+            if key == "roads" and drives:
+                q = q.difference(shapely.union_all(drives))  # the entrance drive is laid by precinct.py
+                if q.is_empty:
+                    continue
             for piece in cells(q):
                 cap_polygon(buf, mat, piece, drape(off), col, uvscale=uvscale)
 
@@ -1360,6 +1411,11 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     paved = shapely.union_all([_poly_from(d).buffer(0) for k in ("roads", "walkways", "sidewalks")
                                for d in layout[k]]) if any(layout[k] for k in ("roads", "walkways", "sidewalks")) else Polygon()
     ground = cbox.difference(water).difference(paved)
+    # an entrance's own drive (precinct.py) lays its asphalt there: no ground or grass under it
+    drives = [Polygon(b["landmark"]["precinct"]["corridor"]["exterior"]).buffer(0.2) for b in layout["buildings"]
+              if (b.get("landmark") or {}).get("precinct")]
+    if drives:
+        ground = ground.difference(shapely.union_all(drives))
     # a landmark kit that draws its own floor (a stadium's pitch) keeps the ground out
     from .landmark_shapes import BODYLESS
     own = [Polygon(b["footprint"]).buffer(-0.5) for b in layout["buildings"]
@@ -1677,6 +1733,10 @@ def _road_markings(layout, cbox, zf, buf):
     white = rgb("#e9e4d6")
     juncs = _junctions(layout)
     jpts = [Point(x, y) for x, y, _ in juncs]
+    # entrance grounds lay plain asphalt of their own: no OSM centre dashes across them
+    pcs = [Polygon(b["landmark"]["precinct"]["corridor"]["exterior"]).buffer(2.0) for b in layout["buildings"]
+           if (b.get("landmark") or {}).get("precinct")]
+    pc = unary_union(pcs) if pcs else None
     for r in layout["road_lines"]:
         if r["class"] not in MARKED:
             continue
@@ -1696,7 +1756,7 @@ def _road_markings(layout, cbox, zf, buf):
         d = lo
         while d < hi - 3:
             p, q = line.interpolate(d), line.interpolate(d + 3)
-            if cbox.contains(p):
+            if cbox.contains(p) and not (pc is not None and (pc.contains(p) or pc.contains(q))):
                 _paint_quad(buf, zf, np.array([p.x, p.y]), np.array([q.x, q.y]), 0.07, white)
             d += 7.0
         if r["class"] not in ZEBRA or L < 20:
@@ -1873,7 +1933,8 @@ def elevated_for_chunk(layout, cbox, terr, buf):
 
 
 # ------------------------------------------------------------------ driver
-def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None, log=print) -> dict:
+def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None, log=print,
+                 facades: list | None = None) -> dict:
     """Write one .npz per chunk and LOD, plus a props list. Returns the manifest."""
     out_dir.mkdir(parents=True, exist_ok=True)
     terr = TerrainField(layout)
@@ -1884,6 +1945,8 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
     fps = [Polygon(b["footprint"]) for b in layout["buildings"]]
     tree = shapely.STRtree(fps)
     makers = [BuildingMaker(layout, tree, fps, detail=0), BuildingMaker(layout, tree, fps, detail=1)]
+    for mk in makers:
+        mk.facades = facades or []
     by_chunk = defaultdict(list)
     for i, b in enumerate(layout["buildings"]):
         c = fps[i].centroid

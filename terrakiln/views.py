@@ -520,12 +520,14 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         zg = zat(*q)
         views[:] = [v for v in views if v.get("name") != "front_" + slug]
         back = min(38.0, pr["outside"] - 2.0)
-        e = q - ins * back + ac * 3.0
+        # stand on the inbound carriageway (traffic keeps right), like a driver arriving
+        lane_off = pr.get("iw", 8.4) / 2 + pr.get("lane", 7.5) / 2
+        e = q - ins * back - ac * lane_off
         views.append({"name": "front_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
-                      "loc": [float(e[0]), float(e[1]), zg + 1.8], "look_at": [*map(float, q + ins * 12), zg + 6.5],
+                      "loc": [float(e[0]), float(e[1]), zg + 1.6], "look_at": [*map(float, q + ins * 12 - ac * 2.5), zg + 6.0],
                       "lens": 22.0})
         # stand in the middle of the outbound lane, looking back at the gate
-        e = q + ins * 70 - ac * (pr.get("iw", 8.4) / 2 + pr.get("lane", 7.5) / 2)
+        e = q + ins * 70 + ac * (pr.get("iw", 8.4) / 2 + pr.get("lane", 7.5) / 2)
         views.append({"name": "inside_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
                       "loc": [float(e[0]), float(e[1]), zg + 1.8], "look_at": [*map(float, q), zg + 5.5], "lens": 24.0})
         e = q - ins * 55 + ac * 60
