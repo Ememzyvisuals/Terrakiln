@@ -12,8 +12,8 @@
     "floors": 15,
     "ground_floor": "plain",
     "window_style": "glass",
-    "wall_color": "#e7e2d6",
-    "trim_color": "#7b766c",
+    "wall_color": "#8f8e88",
+    "trim_color": "#6f6e68",
     "roof": "flat_parapet",
     "water_tanks": 0
   },
@@ -22,8 +22,8 @@
     "crown": "plant",
     "mast_height": 0,
     "podium_floors": 2,
-    "trim": "#d8d2c4",
-    "fins": 1.6
+    "trim": "#9a9993",
+    "fins": 2.2
   },
-  "notes": "Senate House on the Akoka campus: a tall slab on a wider podium, its faces covered in close vertical fins (mosaic-clad brise-soleil). Floors are a first guess, set them from photos."
+  "notes": "UNILAG Senate Building, Akoka. From photos: a tall bare-concrete tower with a deep grid of fins and floor slabs, dark recessed glass behind."
 }

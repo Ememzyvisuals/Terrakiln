@@ -11,7 +11,7 @@
   "recipe": {
     "ground_floor": "plain",
     "window_style": "glass",
-    "wall_color": "#3d4a55",
+    "wall_color": "#5f7486",
     "trim_color": "#c9ccd0",
     "roof": "flat_parapet",
     "water_tanks": 0

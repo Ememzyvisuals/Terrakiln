@@ -509,6 +509,28 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
                       "loc": [float(e[0]), float(e[1]), float(camz)],
                       "look_at": [float(ctr[0]), float(ctr[1]), float(camz + dist * math.tan(pitch))],
                       "lens": round(lens, 1)})
+    # an entrance with grounds (precinct.py): the approach from outside, the drive from inside,
+    # and the whole place from above, in place of the usual front view
+    for b in layout["buildings"]:
+        pr = (b.get("landmark") or {}).get("precinct")
+        if not pr:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "_", b["landmark"]["name"].lower()).strip("_")[:32]
+        q, ins, ac = np.asarray(pr["q"]), np.asarray(pr["ins"]), np.asarray(pr["ac"])
+        zg = zat(*q)
+        views[:] = [v for v in views if v.get("name") != "front_" + slug]
+        back = min(38.0, pr["outside"] - 2.0)
+        e = q - ins * back + ac * 3.0
+        views.append({"name": "front_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
+                      "loc": [float(e[0]), float(e[1]), zg + 1.8], "look_at": [*map(float, q + ins * 12), zg + 6.5],
+                      "lens": 22.0})
+        # stand in the middle of the outbound lane, looking back at the gate
+        e = q + ins * 70 - ac * (pr.get("iw", 8.4) / 2 + pr.get("lane", 7.5) / 2)
+        views.append({"name": "inside_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
+                      "loc": [float(e[0]), float(e[1]), zg + 1.8], "look_at": [*map(float, q), zg + 5.5], "lens": 24.0})
+        e = q - ins * 55 + ac * 60
+        views.append({"name": "above_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
+                      "loc": [float(e[0]), float(e[1]), zg + 48], "look_at": [*map(float, q + ins * 40), zg], "lens": 24.0})
     # a main-road junction from above: road markings, zebra crossings, stop lines
     from .geometry import _junctions, ZEBRA
     main_ends = []
@@ -542,4 +564,103 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
     if best_h is not None:
         zg = zat(best_h.x, best_h.y)
         views.append({"name": "rooftops", "loc": [best_h.x - 22, best_h.y - 26, zg + 24], "look_at": [best_h.x, best_h.y, zg + 3], "lens": 26})
+    views += _block_close(layout, zat)
+    # the way into each landmark's grounds: stand on the road outside the gate, look up the drive
+    bpolys = [Polygon(x["footprint"]) for x in layout["buildings"]]
+    blds_tree = STRtree(bpolys) if bpolys else None
+    for b in layout["buildings"]:
+        ent = (b.get("landmark") or {}).get("entrance")
+        # a tower seen from its gate is a wall of windows going up: its front view says more
+        if not ent or ((b["landmark"].get("shape") or {}).get("kit") == "tower"):
+            continue
+        g, to = np.asarray(ent["at"], float), np.asarray(ent["to"], float)
+        d = to - g
+        dl = float(np.hypot(*d))
+        if dl < 1:
+            continue
+        d /= dl
+        # on the road just outside the gate: try a few spots, keep one in the open with a clear
+        # line up the drive (a gate on a narrow lane gives no entrance view at all)
+        nr = np.array([-d[1], d[0]])
+        cam = None
+        for back in (7.0, 10.0, 5.0, 13.0):
+            for side in (0.0, 3.0, -3.0):
+                c = g - d * back + nr * side
+                pc = Point(*c)
+                if blds_tree is not None and any(bpolys[j].distance(pc) < 3.0 for j in blds_tree.query(pc.buffer(3.0))):
+                    continue
+                sight = LineString([c, to]).buffer(1.0)
+                if blds_tree is not None and any(bpolys[j].intersects(sight) and layout["buildings"][j] is not b
+                                                 and bpolys[j].intersection(sight).area > 1.0
+                                                 for j in blds_tree.query(sight)):
+                    continue
+                if any(abs(it["x"] - c[0]) < 3.0 and abs(it["y"] - c[1]) < 3.0
+                       for k, items in (layout.get("props") or {}).items() if isinstance(items, list)
+                       and k not in ("litter", "wire") for it in items):
+                    continue
+                if any(LineString(fz["coords"]).distance(pc) < 2.5 for fz in layout.get("fences", [])
+                       if LineString(fz["coords"]).distance(Point(*g)) < 40):
+                    continue
+                cam = c
+                break
+            if cam is not None:
+                break
+        if cam is None:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "_", b["landmark"]["name"].lower()).strip("_")[:32]
+        h = float(b.get("height") or 3.2 * int(b.get("floors") or 3))
+        zg = zat(*cam)
+        views.append({"name": "entrance_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
+                      "loc": [float(cam[0]), float(cam[1]), zg + 1.8],
+                      "look_at": [float(to[0]), float(to[1]), zat(*to) + min(h * 0.45, 14.0)], "lens": 22.0})
     return views
+
+
+def _block_close(layout, zat, n=2):
+    """Close looks at ordinary walk-up blocks of flats, square on to their street front, so a
+    block can be held up against a photo of a real one. Uses the same draw as the builder."""
+    x0, y0, x1, y1 = layout["frame"]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    blds = layout["buildings"]
+    polys = [Polygon(b["footprint"]) for b in blds]
+    tree = STRtree(polys)
+    cands = []
+    for b, poly in zip(blds, polys):
+        st = b.get("style") or {}
+        if b.get("landmark") or b.get("recipe") or st.get("flats") is False or st.get("ground_floor") == "shops":
+            continue
+        if not 3 <= int(b.get("floors") or 1) <= 4 or not any(b.get("fronts") or []):
+            continue
+        rng = np.random.default_rng(st.get("seed", 1) + 271828)
+        if not (rng.random() < float(st.get("flats_share", 0.8))):
+            continue
+        carport = rng.random() < 0.55
+        ext = np.asarray(poly.exterior.coords)[:-1]
+        fr = b["fronts"]
+        lens = [np.hypot(*(ext[(i + 1) % len(ext)] - ext[i])) if i < len(fr) and fr[i] else 0 for i in range(len(ext))]
+        i = int(np.argmax(lens))
+        L = lens[i]
+        if not 10 <= L <= 28:
+            continue
+        a, c = ext[i], ext[(i + 1) % len(ext)]
+        mid = (a + c) / 2
+        d = (c - a) / L
+        nrm = np.array([d[1], -d[0]])
+        if poly.contains(Point(*(mid + nrm * 1.0))):
+            nrm = -nrm
+        cam = mid + nrm * (L * 0.7 + 6)
+        if not (x0 + 10 < cam[0] < x1 - 10 and y0 + 10 < cam[1] < y1 - 10):
+            continue
+        sight = LineString([cam, mid + nrm * 0.6]).buffer(1.5)
+        if any(polys[j].intersects(sight) for j in tree.query(sight) if polys[j] is not poly):
+            continue
+        score = math.hypot(mid[0] - cx, mid[1] - cy) - (60 if carport else 0)
+        cands.append((score, b["id"], cam, mid, int(b["floors"])))
+    cands.sort(key=lambda t: t[0])
+    out = []
+    for score, bid, cam, mid, fl in cands[:n]:
+        zg = zat(*mid)
+        out.append({"name": f"block_close_{len(out) + 1}", "building": bid,
+                    "loc": [float(cam[0]), float(cam[1]), zg + 1.7],
+                    "look_at": [float(mid[0]), float(mid[1]), zg + 1.2 + fl * 1.5], "lens": 24.0})
+    return out

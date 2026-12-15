@@ -12,7 +12,7 @@
     "floors": 2,
     "floor_height": 4.5,
     "ground_floor": "glass",
-    "window_style": "glass",
+    "window_style": "none",
     "wall_color": "#5a5248",
     "trim_color": "#ecebe4",
     "roof": "flat_parapet",
@@ -29,7 +29,8 @@
     "cap_rise": 3.5,
     "glass": "#3b3553",
     "mural": "#4d463d",
-    "low_glass": "#6a5644"
+    "low_glass": "#6a5644",
+    "round_podium": true
   },
   "notes": "Shaped like a military cap, set from open reference photos: a wide two-storey podium with a dark relief band under a deep white roof slab; on it a bowl that flares outward, ringed by curving white ribs, dark violet glazing, a white band with round-headed windows low down, and big glazed panels arching up to a continuous white rim; a shallow pleated roof. Alone in open lawns beside the expressway."
 }

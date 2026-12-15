@@ -428,11 +428,17 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                     to_xy=proj.from_lonlat)
 
     # ---- landmark grounds: forecourt, lawn, trees, car park, fence
-    from .surroundings import dress
+    from .surroundings import dress, clear_grounds
+    # the roads that split one place from another, and the ones a gate may open onto
+    MAJOR = ("motorway", "trunk", "primary", "secondary", "tertiary", "residential")
+    major = unary_union([r["line"].buffer(r["width"] / 2) for r in car_lines if r["class"] in MAJOR] or [Polygon()])
+    gate_roads = unary_union([r["line"].buffer(r["width"] / 2) for r in car_lines
+                              if r["class"] in MAJOR[1:]] or [Polygon()])
+    clear_grounds(buildings, major, log=log)
     P = pack.cfg["props"]
     g_paved, g_lawns, fences = dress(buildings, props, roads=roads_union, sidewalks=sidewalks, water=water,
                                      walks=walks_union, terrain_z=terrain.z, car_files=P["car"]["files"],
-                                     tree_files=P["tree"]["files"], palm_files=P["palm"]["files"], log=log)
+                                     tree_files=P["tree"]["files"], palm_files=P["palm"]["files"], gate_roads=gate_roads, log=log)
     if g_paved:
         walks_union = unary_union([walks_union] + g_paved).difference(roads_union)
         sidewalks = sidewalks.difference(unary_union(g_paved))

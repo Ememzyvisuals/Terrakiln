@@ -448,7 +448,7 @@ def spire_tower(buf, cx, cy, z0, w, h, spire, heading, wall, accent, trim, pinna
             pinnacle(buf, px, py, z0 + h - 0.5, 1.0, 2.6, heading, wall, trim)
 
 
-def rib_crown(buf, cx, cy, z, R, sh, accent, trim, detail=0):
+def rib_crown(buf, cx, cy, z, R, sh, accent, trim, detail=0, base=None):
     """The National Theatre as it stands: on a wide podium with a deep white roof slab, a bowl
     that flares outwards as it rises. White ribs curve up and out round the bowl; between them
     dark glazing, a white band with a row of round-headed windows low down, and big glazed
@@ -474,6 +474,17 @@ def rib_crown(buf, cx, cy, z, R, sh, accent, trim, detail=0):
     lathe(buf, "concrete", cx, cy, [(Rp + 5.0, z - 0.9), (Rp + 5.0, z + 0.5), (0.0, z + 0.55)], white, segs=96)
     lathe(buf, "concrete", cx, cy, [(0.0, z - 0.9), (Rp + 5.0, z - 0.9)], white, segs=96)
     lathe(buf, "concrete", cx, cy, [(Rp - 0.4, z - 6.5), (Rp - 0.4, z - 3.3)], _rgb("#3b3f44"), segs=96)
+    if base is not None and z - 6.5 > base:
+        # the ground storey, round: glazed entrances set back under the dark band, white columns
+        # on the line of the band carrying it, and a soffit over the walkway between
+        lathe(buf, "glass", cx, cy, [(Rp - 5.0, base), (Rp - 5.0, z - 6.5)], _rgb("#2c3036"), segs=96)
+        lathe(buf, "concrete", cx, cy, [(Rp - 0.4, z - 6.5), (Rp - 5.0, z - 6.5)], white, segs=96)
+        from .geometry import box_oriented
+        nc = max(12, int(2 * math.pi * Rp / 9.0))
+        for k in range(nc):
+            a = 2 * math.pi * (k + 0.5) / nc
+            px, py = cx + math.cos(a) * (Rp - 1.2), cy + math.sin(a) * (Rp - 1.2)
+            box_oriented(buf, "concrete", (px, py, base), (1.1, 1.1, z - 6.5 - base), a, white, uvscale=2.0)
     # a low plinth round the foot of the bowl
     lathe(buf, "concrete", cx, cy, [(Rd + 1.5, z + 0.5), (Rd + 1.5, z + 1.6), (Rd - 1, z + 1.7)], white, segs=96)
     # the glazed bowl, a little inside the ribs
@@ -816,7 +827,18 @@ def add_features(buf, b, detail=0):
     elif kit == "rotunda" and float(sh.get("drum_height", 0) or 0) > 0:
         # the podium's outer radius (its footprint may be a ring round a courtyard)
         R = float(np.max(np.hypot(*(np.asarray(b["footprint"], dtype=float) - ctr).T)))
-        rib_crown(buf, ctr[0], ctr[1], roof_z, R, sh, accent, trim, detail=detail)
+        if sh.get("round_podium"):
+            # the map's outline is only roughly the building: draw the podium round, from the
+            # ground up, and pave the rest of the outline as forecourt
+            from shapely.ops import triangulate
+            pave = np.array([0.66, 0.64, 0.6, 1.0], np.float32)
+            for t in triangulate(poly):
+                if poly.contains(t.centroid):
+                    c3 = np.asarray(t.exterior.coords)[:3]
+                    buf.add("concrete", [(x, y, base + 0.05) for x, y in c3], [(x / 4, y / 4) for x, y in c3], pave,
+                            [(0, 1, 2), (0, 2, 1)])
+        rib_crown(buf, ctr[0], ctr[1], roof_z, R, sh, accent, trim, detail=detail,
+                  base=base if sh.get("round_podium") else None)
     elif kit == "rotunda":
         R = math.sqrt(poly.area / math.pi)
         folded_cap(buf, ctr[0], ctr[1], roof_z, R, float(sh.get("cap_rise", R * 0.22)), int(sh.get("folds", 24)),
@@ -1036,7 +1058,25 @@ def gate_v(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
             box_oriented(buf, "paint", (pg[0], pg[1], za - 0.1), (5.5, 0.12, zb - za + 0.2), hd, gold)
             buf.quad(sign, (*pa, za), (*pb, za), (*pb, zb), (*pa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], np.ones(4, np.float32))
         cz = zN + 1.0
-        for r0, r1, col, off in ((1.55, 1.15, gold, 0.10), (1.15, 0.3, blue, 0.08), (0.3, 0.02, gold, 0.09)):
+        crest = b["landmark"].get("crest_mat")
+        if crest:
+            # the real crest as a picture on a round disc, with a thin gold edge standing proud
+            m = 64
+            R = 1.62
+            c0 = ctr + n * (th / 2 + 0.10)
+            vs, uvs, tr = [(c0[0], c0[1], cz)], [(0.5, 0.5)], []
+            for k in range(m + 1):
+                a = 2 * math.pi * k / m
+                q = c0 + u * R * math.cos(a) * f
+                vs.append((q[0], q[1], cz + R * math.sin(a)))
+                uvs.append((0.5 - 0.5 * math.cos(a) * 0.985, 0.5 + 0.5 * math.sin(a) * 0.985))
+            for k in range(m):
+                tr.append((0, k + 2, k + 1))
+            buf.add(crest, vs, uvs, np.ones(4, np.float32), tr)
+            rings = ((R + 0.12, R - 0.02, gold, 0.13),)
+        else:
+            rings = ((1.55, 1.15, gold, 0.10), (1.15, 0.3, blue, 0.08), (0.3, 0.02, gold, 0.09))
+        for r0, r1, col, off in rings:
             vs, tr = [], []
             m = 32
             for k in range(m + 1):
@@ -1096,6 +1136,8 @@ def gate_v(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail=0):
                          (float(np.hypot(pb[0] - pa[0], pb[1] - pa[1])), wid + 0.6, 0.06), hd, np.array([*(steel[:3] * 0.8 + 0.05), 1.0], np.float32))
     if detail:
         return
+    from .precinct import draw as draw_precinct
+    draw_precinct(buf, b, sh, detail)
     # the island: grass inside black and white kerb blocks, a little longer than the pylon
     ins = -np.asarray(sh["out"], dtype=float) if sh.get("out") else v
     il, iw = float(sh.get("island_length", 22.0)), 2 * wb + 3.0

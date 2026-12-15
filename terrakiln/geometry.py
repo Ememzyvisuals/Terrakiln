@@ -38,8 +38,33 @@ ROOF_TINTS = ["#b9b4aa", "#a9a398", "#9c968c", "#c2bcb1", "#8f8a82", "#a69f93", 
 INTERIOR = rgb("#26221e")
 # aluminium sliding windows as seen on Lagos streets: silver, bronze, white, dark brown
 FRAME_TINTS = ["#b8bcc0", "#b8bcc0", "#6a4a32", "#e6e4de", "#3b2b21"]
+FLATS_W = {"W": 2.3, "V": 1.55, "B": 3.4}
+LOUVRE_TIMBER = ["#e6d6b4", "#dfcba4", "#ece0c6", "#d6c29a", "#efe7d8"]
 CURTAIN_TINTS = ["#c9b48a", "#8a2f35", "#e8e0d0", "#3f5f8a", "#d9c25a", "#7a8f5a"]
 ROOF_RUST = {"rusty": "zinc_rust", "galvanised": "zinc_galv"}
+# what Lagos residential walls are actually painted: creams, beiges and tans, now and then a pale
+# green, grey or blue; the lower storey a darker tan that hides the red-earth splash
+REAL_WALLS = ["#efe2c8", "#ead8b8", "#e4cfac", "#f0d9bd", "#e8c9a6", "#e6d5b2", "#f1ebdf", "#f2e2c4",
+              "#ecdcaa", "#e2c79c", "#e9d3bd", "#d8bf98"]
+REAL_TRIMS = ["#f4f0e7", "#efe7d6", "#c4a47c", "#b28f6b", "#e9e1cf"]
+FLATS_ROOFS = ["#6e4a36", "#7a5038", "#5f4636", "#8a5a3c", "#6b5244", "rusty"]
+
+
+def real_palette(s, wall, trim, band, flats):
+    """Muted wall colours for ordinary buildings, picked from the building's own seed so a street
+    keeps its mix from build to build. Shop buildings keep their paint, a little sun-faded."""
+    r = np.random.default_rng(int(s.get("seed", 1)) + 99991)
+    if s.get("ground_floor") == "shops":
+        w = wall.copy()
+        w[:3] = w[:3] * 0.62 + rgb("#d9c7a6")[:3] * 0.38
+        return w, trim, band
+    if r.random() < 0.85 or flats:
+        wall = rgb(REAL_WALLS[int(r.integers(len(REAL_WALLS)))])
+        trim = rgb(REAL_TRIMS[int(r.integers(len(REAL_TRIMS)))])
+        low = wall.copy()
+        low[:3] = low[:3] * 0.72 + np.array([0.36, 0.27, 0.19]) * 0.28
+        band = low
+    return wall, trim, band
 
 
 class Buf:
@@ -227,7 +252,8 @@ class BuildingMaker:
         if lm.get("mode") == "model":
             return  # the landmark's own model stands here
         from .landmark_shapes import BODYLESS
-        if not (lm.get("mode") == "shape" and (lm.get("shape") or {}).get("kit") in BODYLESS):
+        shp = lm.get("shape") or {}
+        if not (lm.get("mode") == "shape" and (shp.get("kit") in BODYLESS or shp.get("round_podium"))):
             self._make(b, idx, buf, photo_tex)
         if (b.get("landmark") or {}).get("mode") == "shape":
             from .landmark_shapes import add_features
@@ -237,6 +263,13 @@ class BuildingMaker:
         s = b["style"]
         self.hero = bool(b.get("recipe") or b.get("landmark"))
         rng = np.random.default_rng(s.get("seed", 1))
+        # the walk-up block of flats that fills Lagos streets (see _flats_front); its own rng
+        frng2 = np.random.default_rng(s.get("seed", 1) + 271828)
+        self.flats = (not self.hero and s.get("flats", True) is not False and s.get("ground_floor") != "shops"
+                      and 2 <= int(b["floors"]) <= 5 and frng2.random() < float(s.get("flats_share", 0.8)))
+        self.carport = self.flats and frng2.random() < 0.55
+        self.flats_rng = frng2
+        self.eave_oh = 0.95 if self.flats else 0.45
         self.krng = np.random.default_rng(s.get("seed", 1) + 7919)  # kit draws keep the layout's own rng untouched
         self.win_tint = {"glass": rgb(GLASS_TINTS[int(rng.integers(len(GLASS_TINTS)))]),
                          "louvre": rgb(LOUVRE_TINTS[int(rng.integers(len(LOUVRE_TINTS)))])}
@@ -264,6 +297,8 @@ class BuildingMaker:
         wall = rgb(s["wall_color"])
         trim = rgb(s["trim_color"])
         band = rgb(s["base_color"])
+        if not self.hero and s.get("real_palette", True):
+            wall, trim, band = real_palette(s, wall, trim, band, self.flats)
         grime = float(s.get("grime", 0.3))
         roof = s["roof"]
         fronts = list(b["fronts"])
@@ -321,6 +356,12 @@ class BuildingMaker:
                 self._photo_wall(buf, a, c, nrm, z0, base, top, b, photo_tex)
                 u_run += L
                 continue
+            if self.flats and i == main_front and 5.5 <= L <= 34:
+                self._flats_front(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, top, s, wall, band, trim,
+                                  grime, u_run)
+                self._dirt(buf, a, u, nrm, L, base, top, True, False)
+                u_run += L
+                continue
             # a painted advert on a blank side wall (Lagos sells wall space to brands)
             ad_here = (not is_front and not party and L >= 5.5 and floors >= 2 and not self.hero
                        and self.drng.random() < 0.22)
@@ -375,6 +416,9 @@ class BuildingMaker:
         # ------------------------------------------------ roofs
         poly = Polygon(ext)
         roof_col = s.get("roof_color", "rusty")
+        if self.flats and floors <= 4 and roof in ("flat_parapet", "flat", "shed_zinc", "gable_zinc", "hipped_zinc"):
+            roof = "hipped_zinc"
+            roof_col = FLATS_ROOFS[int(self.flats_rng.integers(len(FLATS_ROOFS)))]
         zmat = ROOF_RUST.get(roof_col, "zinc_galv")
         ztint = WHITE if roof_col in ROOF_RUST else rgb(roof_col)
         n_tanks0 = len(self.tank_spots)
@@ -515,6 +559,253 @@ class BuildingMaker:
         # painted straight on the plaster, so a little faded
         self._decal(buf, "ads", a, u, nrm, x0, x0 + w, z0, z0 + h, out=0.010,
                     v=(1 - (k + 1) / 6, 1 - k / 6), col=rgb("#e9e4da"))
+
+    # ----------------------------------------------------------- blocks of flats
+    def _flats_plan(self, L):
+        """Bays across the front of a walk-up block, as Lagos builders lay them out: a window, a tall
+        louvre panel (often the stair), a balcony with its door, another louvre and a window."""
+        if L < 8:
+            seq = ["W", "V", "W"]
+        elif L < 12:
+            seq = ["W", "V", "B", "W"]
+        elif L < 18:
+            seq = ["W", "V", "B", "V", "W"]
+        else:
+            seq = ["W", "V", "B", "V", "W"]
+            while sum(FLATS_W[k] for k in seq) + 6.0 < L:
+                seq += ["B", "V", "W"]
+        nat = sum(FLATS_W[k] for k in seq)
+        sc = L / nat
+        out, x = [], 0.0
+        for k in seq:
+            w = FLATS_W[k] * sc
+            out.append((k, x, x + w))
+            x += w
+        return out
+
+    def _flats_front(self, buf, a, c, u, nrm, L, z0, base, gh, fh, floors, top, s, wall, band, trim, grime, u0):
+        r = self.flats_rng
+        plan = self._flats_plan(L)
+        heading = math.atan2(u[1], u[0])
+        low = band if self.flats else wall
+        timber = rgb(LOUVRE_TIMBER[int(r.integers(len(LOUVRE_TIMBER)))])
+        door_col = rgb(["#4a3326", "#5a5f63", "#6b3a2a", "#3b3f44"][int(r.integers(4))])
+        slab_col = _shade(trim, 0.97)
+        pier = wall.copy()
+        pier[:3] = np.minimum(pier[:3] * 1.04 + 0.01, 1.0)
+        # ---- upper floors
+        for f in range(1, floors):
+            fz = base + gh + (f - 1) * fh
+            holes, items = [], []
+            for kind, xa, xb in plan:
+                w = xb - xa
+                if kind == "W":
+                    ww = min(1.4, w - 0.7)
+                    wh = min(1.35, fh - 1.3)
+                    cx = (xa + xb) / 2
+                    holes.append((cx - ww / 2, cx + ww / 2, fz + 0.95, fz + 0.95 + wh))
+                    items.append(("W", holes[-1]))
+                elif kind == "V":
+                    lw = min(1.1, w - 0.4)
+                    cx = (xa + xb) / 2
+                    holes.append((cx - lw / 2, cx + lw / 2, fz + 0.3, fz + fh - 0.45))
+                    items.append(("V", holes[-1]))
+                else:
+                    dx0 = xa + 0.35
+                    holes.append((dx0, dx0 + 0.9, fz + 0.04, fz + 2.15))
+                    items.append(("D", holes[-1]))
+                    rem0, rem1 = dx0 + 1.2, xb - 0.3
+                    ww = min(1.3, rem1 - rem0)
+                    if ww > 0.6:
+                        cx = (rem0 + rem1) / 2
+                        holes.append((cx - ww / 2, cx + ww / 2, fz + 0.95, fz + 0.95 + min(1.35, fh - 1.3)))
+                        items.append(("W", holes[-1]))
+            self._wall_with_holes(buf, a, c, u, nrm, fz, fz + fh, base, holes, wall, band, grime, u0, L)
+            self._flats_items(buf, a, u, nrm, items, timber, door_col, trim, fz, f, r, L)
+            # balconies: a slab on every upper floor, tiled edge, wrought-iron railing
+            for kind, xa, xb in plan:
+                if kind == "B":
+                    self._flats_balcony(buf, a, u, nrm, xa + 0.1, xb - 0.1, fz, slab_col, r)
+        # ---- ground floor
+        if self.carport and L >= 7:
+            self._carport(buf, a, c, u, nrm, L, z0, base, gh, plan, low, band, trim, grime, u0, s, r)
+        else:
+            fz = base
+            holes, items = [], []
+            for kind, xa, xb in plan:
+                w = xb - xa
+                cx = (xa + xb) / 2
+                if kind == "B":
+                    holes.append((cx - 0.55, cx + 0.55, fz + 0.04, fz + 2.25))
+                    items.append(("S", holes[-1]))
+                elif kind == "W" or (kind == "V" and w > 1.2):
+                    ww = min(1.3, w - 0.6)
+                    holes.append((cx - ww / 2, cx + ww / 2, fz + 1.0, fz + 2.25))
+                    items.append(("W", holes[-1]))
+            self._wall_with_holes(buf, a, c, u, nrm, z0, fz + gh, base, holes, low, band, grime, u0, L)
+            self._flats_items(buf, a, u, nrm, items, timber, door_col, trim, fz, 0, r, L)
+            door = [h for k, h in items if k == "S"]
+            mx = (door[0][0] - 0.55) if door else 0.6
+            self._meters(buf, a, u, nrm, max(0.5, mx - 0.5), base + 1.45, r)
+        # a worn concrete apron in front of the block, the forecourt the cars stand on
+        ap = 3.2
+        buf.quad("concrete", (*a, base + 0.05), (*c, base + 0.05), (*(c + nrm * ap), base + 0.05), (*(a + nrm * ap), base + 0.05),
+                 [[0, 0], [L / 2, 0], [L / 2, ap / 2], [0, ap / 2]], _shade(rgb("#a8a196"), 0.9 + 0.15 * r.random()))
+        # ---- piers between the bays and slab edges at every floor
+        edges = sorted(set([0.0, L] + [x for _, x, _ in plan[1:]]))
+        for x in edges:
+            xc = min(max(x, 0.15), L - 0.15)
+            p = a + u * xc + nrm * 0.035
+            box_oriented(buf, "plaster", (p[0], p[1], base + gh - 0.05), (0.3, 0.07, top - base - gh + 0.05), heading,
+                         pier, uvscale=3.0)
+        for f in range(1, floors + 1):
+            zf_ = base + gh + (f - 1) * fh
+            if f == floors:
+                zf_ = top
+            self._ledge(buf, a, c, u, nrm, zf_ - 0.13, 0.24, 0.12, slab_col)
+            if f < floors and r.random() < 0.7:
+                ln = float(r.uniform(0.6, 1.6))
+                self._decal(buf, "grime_streak", a, u, nrm, 0.1, L - 0.1, zf_ - 0.13 - ln, zf_ - 0.13, out=0.015, tile=3.0)
+
+    def _flats_items(self, buf, a, u, nrm, items, timber, door_col, trim, fz, f, r, L):
+        for kind, (x0, x1, h0, h1) in items:
+            if kind == "W":
+                wm = "glass"
+                if self.lrng.random() < self.lit_frac:
+                    wm = f"glass_lit_{'warm' if self.lrng.random() < self.lit_warm else 'cool'}"
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint["glass"], trim)
+                if not self.detail:
+                    self._frame(buf, a, u, nrm, x0, x1, h0, h1)
+                    self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
+                self._sill(buf, a, u, nrm, x0 - 0.12, x1 + 0.12, h0, trim)
+                if r.random() < 0.9:
+                    self._bars_card(buf, a, u, nrm, x0, x1, h0, h1)
+                if r.random() < 0.55:
+                    side = 1 if r.random() < 0.5 else -1
+                    xa = x1 + 0.5 if side > 0 else x0 - 0.5
+                    if 0.45 < xa < L - 0.45:
+                        fl = "ac_unit_rusted.glb" if r.random() < 0.35 else "ac_unit.glb"
+                        self._kit("ac_unit", fl, a, u, nrm, xa, h0 + (0.25 if f else 0.6))
+            elif kind == "V":
+                uvb = [[0, 0], [1, 0], [1, (h1 - h0) / 0.12 / 8], [0, (h1 - h0) / 0.12 / 8]]
+                if not self.detail:
+                    # close up: real blades, tilted to shed rain, with the dark room showing between
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.16, "paint", INTERIOR, trim)
+
+                    def P(x, z, d):
+                        return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
+                    zb = h0 + 0.03
+                    while zb + 0.085 < h1 - 0.02:
+                        buf.quad("paint", P(x0, zb, 0.03), P(x1, zb, 0.03), P(x1, zb + 0.085, 0.11), P(x0, zb + 0.085, 0.11),
+                                 [[0, 0], [1, 0], [1, 1], [0, 1]], timber)
+                        zb += 0.115
+                else:
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.14, "louvre", timber, trim, back_uv=uvb)
+                if not self.detail:
+                    self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=True)
+                    self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
+                self._sill(buf, a, u, nrm, x0 - 0.08, x1 + 0.08, h0, trim)
+            else:  # a door: "D" onto a balcony, "S" the steel street door
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.18, "paint", door_col, trim)
+                if not self.detail:
+                    self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
+                    if kind == "S":
+                        self._bars(buf, a, u, nrm, x0 + 0.04, x1 - 0.04, h0 + 0.05, h1 - 0.05)
+
+    def _flats_balcony(self, buf, a, u, nrm, x0, x1, fz, slab_col, r):
+        heading = math.atan2(u[1], u[0])
+        D = 1.15
+        w = x1 - x0
+        mid = a + u * ((x0 + x1) / 2) + nrm * (D / 2)
+        box_oriented(buf, "concrete", (mid[0], mid[1], fz - 0.16), (w, D, 0.16), heading, slab_col, faces=("all", "bottom"))
+        # the brown tiles on the slab edge
+        tile = rgb(["#7a5440", "#6a4a3a", "#8a6a50", "#5e5048"][int(r.integers(4))])
+        pf = a + u * ((x0 + x1) / 2) + nrm * (D + 0.012)
+        box_oriented(buf, "paint", (pf[0], pf[1], fz - 0.15), (w + 0.02, 0.02, 0.14), heading, tile)
+        for xs in (x0, x1):
+            ps = a + u * xs + nrm * (D / 2)
+            box_oriented(buf, "paint", (ps[0], ps[1], fz - 0.15), (0.02, D, 0.14), heading, tile)
+        # railing: top rail, bottom rail, balusters (a bar card away from the camera's close look)
+        rh = 1.0
+        for (pa, pb) in ((a + u * x0 + nrm * (D - 0.05), a + u * x1 + nrm * (D - 0.05)),
+                         (a + u * x0 + nrm * 0.05, a + u * x0 + nrm * (D - 0.05)),
+                         (a + u * x1 + nrm * 0.05, a + u * x1 + nrm * (D - 0.05))):
+            m = (pa + pb) / 2
+            Lr = float(np.hypot(*(pb - pa)))
+            hd = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+            box_oriented(buf, "iron", (m[0], m[1], fz + rh - 0.05), (Lr + 0.05, 0.06, 0.06), hd, IRON)
+            box_oriented(buf, "iron", (m[0], m[1], fz + 0.08), (Lr + 0.05, 0.04, 0.04), hd, IRON)
+            n = max(2, int(Lr / 0.13))
+            if self.detail:
+                continue
+            for k in range(n + 1):
+                p = pa + (pb - pa) * k / n
+                box_oriented(buf, "iron", (p[0], p[1], fz + 0.1), (0.022, 0.022, rh - 0.15), hd, IRON)
+            # a scroll band near the top: short diagonals in pairs
+            for k in range(0, n, 2):
+                p = pa + (pb - pa) * (k + 0.5) / n
+                box_oriented(buf, "iron", (p[0], p[1], fz + rh - 0.28), ((Lr / n) * 0.9, 0.02, 0.02), hd, IRON)
+
+    def _meters(self, buf, a, u, nrm, x, z, r):
+        """Prepaid meter boxes in a row on the wall by the door, with the cable dropping to them."""
+        heading = math.atan2(u[1], u[0])
+        n = int(r.integers(2, 6))
+        for k in range(n):
+            p = a + u * (x + k * 0.3) + nrm * 0.06
+            box_oriented(buf, "paint", (p[0], p[1], z), (0.24, 0.12, 0.34), heading, rgb("#cfcfca"))
+            q = a + u * (x + k * 0.3) + nrm * 0.125
+            box_oriented(buf, "paint", (q[0], q[1], z + 0.17), (0.12, 0.012, 0.08), heading, rgb("#2f3a3a"))
+        p = a + u * (x - 0.25) + nrm * 0.04
+        box_oriented(buf, "iron", (p[0], p[1], z), (0.04, 0.04, 2.0), heading, IRON)
+
+    def _carport(self, buf, a, c, u, nrm, L, z0, base, gh, plan, low, band, trim, grime, u0, s, r):
+        """An open ground floor under the flats for parking: columns on the street line, a back wall
+        set in with gates and a door, a concrete floor and a soffit."""
+        heading = math.atan2(u[1], u[0])
+        dp = 2.7
+        ab, cb = a - nrm * dp, c - nrm * dp
+        ncol = max(2, int(round(L / 3.6)) + 1)
+        xs = np.linspace(0.2, L - 0.2, ncol)
+        # back wall: gates in alternate spans, a door and a window in the others
+        holes, items = [], []
+        for k in range(ncol - 1):
+            xa, xb = xs[k] + 0.25, xs[k + 1] - 0.25
+            w = xb - xa
+            if k % 2 == 0 and w > 2.4:
+                gw = min(w - 0.4, 3.0)
+                cx = (xa + xb) / 2
+                holes.append((cx - gw / 2, cx + gw / 2, base + 0.02, base + 2.5))
+                items.append(("G", holes[-1]))
+            elif w > 1.8:
+                holes.append((xa + 0.3, xa + 1.2, base + 0.04, base + 2.2))
+                items.append(("S", holes[-1]))
+                if w > 3.0:
+                    holes.append((xa + 1.6, min(xb - 0.3, xa + 2.9), base + 1.0, base + 2.2))
+                    items.append(("W", holes[-1]))
+        self._wall_with_holes(buf, ab, cb, u, nrm, z0, base + gh, base, holes, low, band, grime, u0, L)
+        door_col = rgb("#3b3f44")
+        for kind, (x0, x1, h0, h1) in items:
+            if kind == "G":
+                self._opening(buf, ab, u, nrm, x0, x1, h0, h1, 0.1, "shutter", rgb(s.get("shutter_color") or "#7a8794"), trim)
+                self._kit("iron_gate", "iron_gate.glb", ab, u, nrm, (x0 + x1) / 2, h0, out=-0.09,
+                          scale=(1.0, (x1 - x0) / 2.92, (h1 - h0) / 2.9))
+        self._flats_items(buf, ab, u, nrm, [(k, h) for k, h in items if k != "G"], timber=rgb("#c2ab84"),
+                          door_col=door_col, trim=trim, fz=base, f=0, r=r, L=L)
+        self._meters(buf, ab, u, nrm, 0.5, base + 1.45, r)
+        # floor, soffit, the beam over the opening and the columns
+        conc = rgb("#9d978c")
+        buf.quad("concrete", (*a, base + 0.03), (*ab, base + 0.03), (*cb, base + 0.03), (*c, base + 0.03),
+                 [[0, 0], [dp / 2, 0], [dp / 2, L / 2], [0, L / 2]], conc)
+        buf.quad("plaster", (*c, base + gh - 0.3), (*cb, base + gh - 0.3), (*ab, base + gh - 0.3), (*a, base + gh - 0.3),
+                 [[0, 0], [1, 0], [1, 1], [0, 1]], _shade(low, 0.8))
+        strip_between(buf, "plaster", a, c, base + gh - 0.3, base + gh, nrm, 0, low, u0=u0)
+        for x in xs:
+            p = a + u * x - nrm * 0.2
+            box_oriented(buf, "plaster", (p[0], p[1], z0), (0.36, 0.36, base + gh - 0.3 - z0), heading, low, uvscale=3.0)
+        # end walls of the opening, set just inside the side walls
+        for x in (0.2, L - 0.2):
+            p = a + u * x - nrm * (dp / 2)
+            box_oriented(buf, "plaster", (p[0], p[1], z0), (0.34, dp, base + gh - z0), heading, low, uvscale=3.0)
 
     # ----------------------------------------------------------- wall pieces
     def _plain(self, buf, a, c, nrm, z0, z1, base, wall, band, grime, u0):
@@ -894,7 +1185,7 @@ class BuildingMaker:
             e0, e1 = r[1] - r[0], r[2] - r[1]
         A, B = float(np.hypot(*e0)), float(np.hypot(*e1))
         ua, ub = e0 / A, e1 / B
-        oh = 0.45 if roof != "shed_zinc" else 0.3
+        oh = getattr(self, "eave_oh", 0.45) if roof != "shed_zinc" else 0.3
         o = r[0] - ua * oh - ub * oh
         A2, B2 = A + 2 * oh, B + 2 * oh
         pitch = math.radians(24 if roof == "hipped_zinc" else 22 if roof == "gable_zinc" else 7)
@@ -951,6 +1242,15 @@ class BuildingMaker:
         under = _shade(ztint, 0.5)
         buf.quad(zmat, P(0, B2, eave - T), P(A2, B2, eave - T), P(A2, 0, eave - T), P(0, 0, eave - T),
                  [[0, 0], [1, 0], [1, 1], [0, 1]], under)
+        # fascia board round the eaves (deep eaves on blocks of flats show it from the street)
+        if getattr(self, "flats", False) and ceiling is not None:
+            fc = _shade(ztint, 0.62)
+            corners = [P(0, 0, 0), P(A2, 0, 0), P(A2, B2, 0), P(0, B2, 0)]
+            for k in range(4):
+                pa, pb = corners[k], corners[(k + 1) % 4]
+                Lf = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+                buf.quad("paint", (pa[0], pa[1], eave - 0.24), (pb[0], pb[1], eave - 0.24), (pb[0], pb[1], eave + 0.02),
+                         (pa[0], pa[1], eave + 0.02), [[0, 0], [Lf, 0], [Lf, 0.1], [0, 0.1]], fc)
         # fill walls up to the eave where the footprint is smaller than the rectangle
         # ridge cap
         if r1 - r0 > 0.1:
@@ -1286,7 +1586,30 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
             L = float(np.hypot(*(b - a)))
             if L < 1e-3 or not cbox.contains(m):
                 continue
-            if gi is not None and abs(i - gi) <= 1:          # the gate opening
+            wide = 2 if fz.get("entrance") else 1
+            if gi is not None and abs(i - gi) <= wide:        # the gate opening
+                if fz.get("entrance") and abs(i - gi) == wide:
+                    # gate pillars either side of the way in, the gate itself slid open along the wall
+                    v = (b - a) / L
+                    nr = np.array([-v[1], v[0]])
+                    if poly_ is not None and poly_.contains(Point(*(np.asarray(m.coords[0]) + nr * 0.5))):
+                        nr = -nr
+                    end = a if i > gi else b
+                    pz = float(zf(end[0:1], end[1:2])[0]) + 0.1
+                    hd = math.atan2(v[1], v[0])
+                    box_oriented(buf, "plaster", (end[0], end[1], pz), (0.7, 0.7, 2.7), hd, _shade(tint, 0.92), uvscale=2.0)
+                    box_oriented(buf, "concrete", (end[0], end[1], pz + 2.7), (0.85, 0.85, 0.12), hd, rgb("#a9a397"))
+                    if i > gi:
+                        far = b + v * 0.0
+                        mid_l = (a + far) / 2 - nr * 0.55
+                        gz = float(zf(mid_l[0:1], mid_l[1:2])[0]) + 0.16
+                        extra.append({"kind": "iron_gate", "file": "iron_gate.glb", "x": round(float(mid_l[0]), 3),
+                                      "y": round(float(mid_l[1]), 3), "z": round(gz, 3),
+                                      "heading": round(math.atan2(-nr[1], -nr[0]), 4), "scale": [1.0, 3.0 / 2.92, 2.1 / 2.9]})
+                    _fence_piece(buf, a, b, nr, zf, tint)
+                    continue
+                if fz.get("entrance"):
+                    continue
                 if i == gi:
                     v = (b - a) / L
                     nr = np.array([-v[1], v[0]])

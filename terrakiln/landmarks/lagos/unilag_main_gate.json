@@ -22,7 +22,7 @@
     "kit": "gate",
     "style": "v_pylon",
     "height": 15.0,
-    "span": 17.0,
+    "span": 20.5,
     "island": true,
     "booths": 2,
     "clock": false,
@@ -35,9 +35,31 @@
     "accent": "#7e3524",
     "trim": "#7e3524",
     "sign_text": "UNIVERSITY of LAGOS",
-    "sign_color": "#c8a032",
-    "letter_color": "#3a2a12",
-    "island_length": 22.0
+    "sign_color": "#e2bc3a",
+    "letter_color": "#3a2410",
+    "island_length": 22.0,
+    "precinct": {
+      "inside": 110,
+      "outside": 42,
+      "half": 46,
+      "lane": 7.5,
+      "fence_color": "#6b3b2a",
+      "board_text": [
+        "UNIVERSITY OF LAGOS",
+        "AKOKA, YABA, LAGOS",
+        "Welcome. Please drive slowly."
+      ],
+      "campus_reach": 260
+    },
+    "crest": {
+      "text": "UNIVERSITY OF LAGOS",
+      "ring": "#7a2e22",
+      "rim": "#d6aa3c",
+      "field": "#a9cde4",
+      "emblem": "palm_book_waves"
+    },
+    "sign_font": "serif",
+    "sign_crest": false
   },
-  "notes": "Main gate on University Road, Akoka, where the road enters the campus from the west. Built from photos: a tall yellow pylon on the grassed island between the carriageways, its top split into two horns like a V, the crest in the notch and the name on a gold plaque; maroon wedges at its foot; dark steel trusses sloping out over each carriageway to pairs of yellow posts with maroon slats; maroon gatehouses; black and white kerbs. The real gate sits just west of this area's edge, so it stands about 40 m inside."
+  "notes": "Main gate on University Road, Akoka, where the road enters the campus from the west. Built from photos: a tall yellow pylon on the grassed island between the carriageways, its top split into two horns like a V, the crest in the notch and the name on a gold plaque; maroon wedges at its foot; dark steel trusses sloping out over each carriageway to pairs of yellow posts with maroon slats; maroon gatehouses; black and white kerbs. The real gate sits just west of this area's edge, so it stands about 40 m inside. The grounds come from the same photos: the drive goes on inside as a dual carriageway with a grassed median and palms, lawns with black and white kerbs and trimmed hedges on both sides, lamps along the kerbs, a brown steel railing on a low wall running off both sides of the gate, white sliding gates pushed open, a welcome board and a CCTV notice out front, and cream and yellow campus buildings with red roofs beyond."
 }

@@ -362,7 +362,12 @@ def place_structures(layout: dict, area_folder: Path | None = None, log=print) -
              "mapped": [], "base_z": round(float(np.min(cz)), 3),
              "landmark": {"name": t["name"], "mode": "shape", "shape": sh, "structure": True,
                           "surroundings": False, "sign_mat": f"sign_{slug}", "clock_mat": f"clock_{slug}"}}
+        if sh.get("crest"):
+            b["landmark"]["crest_mat"] = f"crest_{slug}"
         blds.append(b)
+        if sh.get("precinct") is not None:
+            from .precinct import lay_out
+            b["landmark"]["precinct"] = lay_out(layout, b, q, out, across, tz, log=log)
         # clear street things off the spot (trees, lamps, stalls under the pylons)
         zone = Polygon(fp).buffer(5.0)
         for kind, items in (layout.get("props") or {}).items():

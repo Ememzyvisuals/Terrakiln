@@ -78,8 +78,10 @@ def sign_images(lm: dict, out: Path):
     H = max(160, int(W * 2.3 / Lb))
     img = Image.new("RGB", (W, H), bg)
     d = ImageDraw.Draw(img)
+    serif = sh.get("sign_font") == "serif"
     def font(sz, bold=True):
-        for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
+        for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf" if serif else
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
                   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                   "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
             try:
@@ -88,11 +90,14 @@ def sign_images(lm: dict, out: Path):
                 continue
         return ImageFont.load_default()
     # a round crest at the left, then the name, sized to fill the panel
-    r = int(H * 0.36)
-    cx, cy = int(H * 0.55), H // 2
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#d9a521", outline=fg, width=max(3, H // 60))
-    d.ellipse([cx - r * 0.62, cy - r * 0.62, cx + r * 0.62, cy + r * 0.62], fill=bg)
-    x0 = cx + r + int(H * 0.25)
+    if sh.get("sign_crest", True):
+        r = int(H * 0.36)
+        cx, cy = int(H * 0.55), H // 2
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#d9a521", outline=fg, width=max(3, H // 60))
+        d.ellipse([cx - r * 0.62, cy - r * 0.62, cx + r * 0.62, cy + r * 0.62], fill=bg)
+        x0 = cx + r + int(H * 0.25)
+    else:
+        x0 = int(H * 0.3)
     sz = int(H * 0.5)
     while sz > 10:
         f = font(sz)
@@ -103,7 +108,18 @@ def sign_images(lm: dict, out: Path):
     f = font(sz)
     bb = d.textbbox((0, 0), text, font=f)
     d.text((x0, (H - (bb[3] - bb[1])) // 2 - bb[1]), text, font=f, fill=fg)
+    if not sh.get("sign_crest", True):
+        # centre the name when no crest sits at its left
+        bb = d.textbbox((0, 0), text, font=f)
+        img = Image.new("RGB", (W, H), bg)
+        d = ImageDraw.Draw(img)
+        d.text(((W - (bb[2] - bb[0])) // 2 - bb[0], (H - (bb[3] - bb[1])) // 2 - bb[1]), text, font=f, fill=fg)
     img.save(out / f"{lm['sign_mat']}.png")
+    if lm.get("crest_mat") and sh.get("crest"):
+        from .crest import draw_crest
+        draw_crest(sh["crest"], 1024, sh["crest"].get("rim", "#d2a63a")).convert("RGB").save(out / f"{lm['crest_mat']}.png")
+    if lm.get("precinct"):
+        precinct_images(lm, out, font)
     if lm.get("clock_mat"):
         ci = Image.new("RGB", (512, 224), "#0b0b0c")
         dc = ImageDraw.Draw(ci)
@@ -111,6 +127,42 @@ def sign_images(lm: dict, out: Path):
         bb = dc.textbbox((0, 0), "07:45", font=f)
         dc.text(((512 - (bb[2] - bb[0])) // 2 - bb[0], (224 - (bb[3] - bb[1])) // 2 - bb[1]), "07:45", font=f, fill="#ff3b22")
         ci.save(out / f"{lm['clock_mat']}.png")
+
+
+def precinct_images(lm: dict, out: Path, font):
+    """The welcome board and the CCTV notice in front of a gate (see precinct.py)."""
+    from PIL import Image, ImageDraw
+    sh = lm.get("shape") or {}
+    pr = sh.get("precinct") or {}
+    slug = lm["sign_mat"][5:]
+    lines = pr.get("board_text") or [lm.get("name", "").upper()]
+    img = Image.new("RGB", (1500, 720), "#f4f4f0")
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, 1499, 719], outline="#1d3f8c", width=22)
+    d.rectangle([22, 22, 1477, 150], fill="#1d3f8c")
+    f = font(84)
+    t = lines[0]
+    w = d.textlength(t, font=f)
+    while w > 1380:
+        f = font(f.size - 4); w = d.textlength(t, font=f)
+    d.text(((1500 - w) / 2, 40), t, font=f, fill="#f4f4f0")
+    y = 210
+    for t in lines[1:]:
+        f = font(70 if y < 300 else 56, bold=y < 300)
+        w = d.textlength(t, font=f)
+        while w > 1380:
+            f = font(f.size - 4); w = d.textlength(t, font=f)
+        d.text(((1500 - w) / 2, y), t, font=f, fill="#1d3f8c" if y < 300 else "#8a2f26")
+        y += 120
+    img.save(out / f"board_{slug}.png")
+    c = Image.new("RGB", (880, 560), "#f6d23a")
+    d = ImageDraw.Draw(c)
+    d.rectangle([0, 0, 879, 559], outline="#111111", width=18)
+    for i, t in enumerate(("CCTV", "IN OPERATION", "24 HOURS")):
+        f = font((170, 92, 70)[i])
+        w = d.textlength(t, font=f)
+        d.text(((880 - w) / 2, (40, 250, 390)[i]), t, font=f, fill="#111111")
+    c.save(out / f"cctv_{slug}.png")
 
 
 def compress_glbs(folder: Path, log=print) -> bool:

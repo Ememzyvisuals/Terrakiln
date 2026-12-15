@@ -9,21 +9,22 @@
   },
   "mode": "shape",
   "recipe": {
-    "floors": 3,
+    "floors": 2,
     "floor_height": 4.5,
     "ground_floor": "plain",
     "window_style": "glass",
-    "wall_color": "#e3dccd",
-    "trim_color": "#6b5a48",
-    "roof": "flat_parapet",
-    "water_tanks": 0
+    "wall_color": "#e9dfb6",
+    "trim_color": "#8a2f26",
+    "roof": "gable_zinc",
+    "water_tanks": 0,
+    "roof_color": "#a3392d"
   },
   "shape": {
     "kit": "civic",
     "columns": 0,
     "column_floors": 3,
     "pediment": false,
-    "trim": "#efe9dc"
+    "trim": "#8a2f26"
   },
-  "notes": "Large hall on the Akoka campus used for convocation and big events."
+  "notes": "UNILAG main auditorium (Afe Babalola Auditorium). From photos: cream walls, maroon window frames and panels, a big red sloping roof, glazed high end."
 }

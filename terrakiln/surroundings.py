@@ -41,6 +41,8 @@ DEFAULTS = {
     "mosque": {"reach": 20, "plaza": 6, "lawn": False, "trees": "palm", "parking": 0, "fence": True},
     "church": {"reach": 20, "plaza": 5, "lawn": True, "trees": "tree", "parking": 0, "fence": True},
 }
+# kits that stand in their own grounds: plain houses the map squeezes onto those grounds go
+KEEP_CLEAR = ("stadium", "rotunda", "terminal", "civic")
 # street clutter that does not belong on a landmark's grounds
 CLEAR = ("stall", "parasol", "clutter", "goods", "chair", "litter", "trade", "kiosk", "bush", "plant_pot",
          "water_tank", "keke", "okada", "danfo", "bus", "taxi", "car", "tree", "palm", "plantain")
@@ -64,8 +66,47 @@ def settings(b) -> dict | None:
     return out
 
 
+def clear_grounds(buildings, roads, log=print) -> int:
+    """A stadium, a theatre or a government house stands in its own walled grounds that you turn
+    into from the road. Drop the plain buildings that stand on those grounds: within reach of the
+    landmark and on its side of every road. Other landmarks and buildings with a recipe stay."""
+    zones = []
+    for b in buildings:
+        lm = b.get("landmark") or {}
+        st = settings(b)
+        kit = (lm.get("shape") or {}).get("kit")
+        if not st or lm.get("structure") or not st.get("clear", kit in KEEP_CLEAR):
+            continue
+        fp = Polygon(b["footprint"]).buffer(0)
+        zones.append((fp, fp.buffer(float(st.get("reach", 40)) * 0.9)))
+    if not zones:
+        return 0
+    rd = roads.buffer(-0.5) if roads is not None and not roads.is_empty else Polygon()
+    keep, n = [], 0
+    for o in buildings:
+        if o.get("landmark") or o.get("recipe"):
+            keep.append(o)
+            continue
+        c = Polygon(o["footprint"]).centroid
+        drop = False
+        for fp, zone in zones:
+            if zone.contains(c):
+                line = LineString([fp.centroid, c]).difference(fp)
+                if line.is_empty or not line.intersects(rd):
+                    drop = True
+                    break
+        if drop:
+            n += 1
+        else:
+            keep.append(o)
+    if n:
+        buildings[:] = keep
+        log(f"  grounds: cleared {n} plain building(s) off landmark grounds")
+    return n
+
+
 def dress(buildings, props, *, roads, sidewalks, water, walks, terrain_z, car_files, tree_files, palm_files,
-          seed=5, log=print):
+          seed=5, gate_roads=None, log=print):
     """Returns (paved, lawns, fences): extra paved ground, lawn polygons and fence rings. Changes
     `props` in place: clears street clutter off the grounds and adds trees and parked cars."""
     rng = np.random.default_rng(seed)
@@ -98,6 +139,12 @@ def dress(buildings, props, *, roads, sidewalks, water, walks, terrain_z, car_fi
         if zone.is_empty or zone.area < 30:
             continue
         clear_zones.append(zone)
+        # the gate opens onto a proper street near the grounds, not a lane inside them
+        way_in = None
+        if gate_roads is not None and not gate_roads.is_empty:
+            near_rd = gate_roads.intersection(fp.buffer(R + 25))
+            if not near_rd.is_empty:
+                way_in = near_rd
         P = float(st.get("plaza", 0))
         plaza = fp.buffer(P, quad_segs=6).intersection(zone) if P > 0 else Polygon()
         rest = zone.difference(fp.buffer(P + 0.01)) if P > 0 else zone
@@ -135,14 +182,31 @@ def dress(buildings, props, *, roads, sidewalks, water, walks, terrain_z, car_fi
                     rng.uniform(0, 2 * math.pi), rng.uniform(0.9, 1.15))
         if st.get("fence"):
             outer = zone.buffer(-0.4)
-            for p in _polys(outer):
+            for pi_, p in enumerate(sorted(_polys(outer), key=lambda p: -p.area)):
+                # straighten the steps the lot edges leave, so the wall runs in long clean lines
+                p = p.simplify(1.8, preserve_topology=True)
                 ring = shapely.segmentize(LineString(p.exterior.coords), 2.0)
                 # the fence runs where the grounds meet a road or sidewalk, plus the open sides
                 gate = None
                 if not hard.is_empty:
-                    d = [hard.distance(Point(c)) for c in ring.coords]
+                    to_rd = way_in if way_in is not None else hard
+                    # near the street, but with room for a drive up to the building
+                    d = [to_rd.distance(Point(c)) + 2.0 * max(0.0, 15.0 - fp.distance(Point(c))) for c in ring.coords]
+                    # the gate faces the road, on the side of the building's main front where it can
                     gate = int(np.argmin(d))
-                fences.append({"coords": np.round(np.asarray(ring.coords), 3).tolist(), "gate": gate})
+                if pi_ > 0:
+                    gate = None        # scraps of the grounds cut off by a lane get a plain wall
+                fences.append({"coords": np.round(np.asarray(ring.coords), 3).tolist(), "gate": gate,
+                               "entrance": gate is not None})
+                if gate is not None and "entrance" not in b["landmark"]:
+                    _entrance(b, fp, zone, np.asarray(ring.coords[gate]), paved, lawns, add, palm_files, rng)
+        if not st.get("fence") and "entrance" not in b["landmark"] and not hard.is_empty:
+            # open grounds: the way in still runs from the nearest road to the building
+            big = max(_polys(zone), key=lambda p: p.area)
+            pts = [Point(c) for c in shapely.segmentize(LineString(big.exterior.coords), 2.0).coords]
+            to_rd = way_in if way_in is not None else hard
+            d = [to_rd.distance(q) + 2.0 * max(0.0, 15.0 - fp.distance(q)) + 0.05 * fp.distance(q) for q in pts]
+            _entrance(b, fp, zone, np.asarray(pts[int(np.argmin(d))].coords[0]), paved, lawns, add, palm_files, rng)
     # clear street clutter that ended up on the grounds
     if clear_zones:
         cz = unary_union(clear_zones)
@@ -152,6 +216,34 @@ def dress(buildings, props, *, roads, sidewalks, water, walks, terrain_z, car_fi
                 props[k] = [p for p in props[k] if p.get("grounds") or not cz.contains(Point(p["x"], p["y"]))]
         log(f"  grounds: cleared {n0 - sum(len(v) for v in props.values())} street props off landmark grounds")
     return paved, lawns, fences
+
+
+
+def _entrance(b, fp, zone, g, paved, lawns, add, palm_files, rng):
+    """A drive from the gate (or the roadside) to the building, palms along both sides: the way in."""
+    to = np.asarray(fp.exterior.interpolate(fp.exterior.project(Point(g))).coords[0])
+    dvec = to - g
+    dl = float(np.hypot(*dvec))
+    if dl > 4:
+        dv = dvec / dl
+        out_pt = g - dv * 4.0
+        drive = LineString([out_pt, to + dv * 0.5]).buffer(3.6, cap_style="flat").intersection(
+            zone.union(Point(*g).buffer(5.0)))
+        if not drive.is_empty:
+            paved.append(drive)
+            lawns[:] = [q for q in (x.difference(drive.buffer(0.3)) for x in lawns) if not q.is_empty]
+            lawns[:] = [q for x in lawns for q in _polys(x) if q.area > 8]
+            nr = np.array([-dv[1], dv[0]])
+            k, step = 0, 9.0
+            while 4 + k * step < dl - 4:
+                for sgn in (1, -1):
+                    pt = g + dv * (4 + k * step) + nr * sgn * 5.2
+                    if zone.buffer(-0.8).contains(Point(*pt)) and not fp.buffer(2).contains(Point(*pt)):
+                        add("palm", palm_files[int(rng.integers(len(palm_files)))], pt[0], pt[1],
+                            rng.uniform(0, 2 * math.pi), rng.uniform(0.95, 1.1))
+                k += 1
+        b["landmark"]["entrance"] = {"at": [round(float(g[0]), 2), round(float(g[1]), 2)],
+                                     "to": [round(float(to[0]), 2), round(float(to[1]), 2)]}
 
 
 def _park(lot, n, rng, files, add):
