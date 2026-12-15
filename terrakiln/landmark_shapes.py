@@ -1226,6 +1226,35 @@ def stadium(buf, ctr, u, v, Lu, Lv, base, sh, wall, trim, detail=0):
             box_oriented(buf, "concrete", (q[0] + math.cos(na) * 1.4, q[1] + math.sin(na) * 1.4, base + 4.8),
                          (2.8, 12.0, 0.6), na, trim)
 
+    # spiral-free access ramps: straight ramps running out from the upper concourse to round
+    # landings on the forecourt, like spokes round the bowl
+    nr = int(sh.get("ramps", 0))
+    if nr and not detail:
+        zr = base + H * float(sh.get("ramp_level", 0.42))
+        Lr = float(sh.get("ramp_length", 26.0))
+        for i in range(nr):
+            a = 2 * math.pi * (i + 0.5) / nr
+            q, q2 = np.array(P(a, 1.0, 0)[:2]), np.array(P(a, 1.02, 0)[:2])
+            nv = (q2 - q) / (np.hypot(*(q2 - q)) or 1.0)
+            tv = np.array([-nv[1], nv[0]])
+            e = q + nv * (Lr + 1.0)
+            hw = 2.6
+            bot = [(*(q + nv * 0.8 - tv * hw), zr - 0.7), (*(e - tv * hw), base + 0.6), (*(e + tv * hw), base + 0.6),
+                   (*(q + nv * 0.8 + tv * hw), zr - 0.7)]
+            top = [(x, y, zz + 0.7) for x, y, zz in bot]
+            hexa(buf, "concrete", [bot[0], bot[3], bot[2], bot[1]] + [top[0], top[3], top[2], top[1]], wall)
+            for sgn in (-1, 1):            # solid parapets each side
+                pb = [(*(q + nv * 0.8 + tv * sgn * hw), zr), (*(e + tv * sgn * hw), base + 1.3)]
+                pa, pz = np.array(pb[0]), np.array(pb[1])
+                bar(buf, "concrete", pa + [0, 0, 0.55], pz + [0, 0, 0.55], 0.3, trim, h=1.1)
+            # piers under the ramp
+            for f in (0.35, 0.7):
+                m = q + nv * (0.8 + (Lr + 0.2) * f)
+                zt = zr - 0.7 + (base + 0.6 - zr + 0.7) * f
+                if zt - base > 1.5:
+                    box_oriented(buf, "concrete", (m[0], m[1], base - 0.2), (1.2, 1.2, zt - base + 0.2), a, trim)
+            lathe(buf, "concrete", e[0], e[1], [(5.0, base - 0.2), (5.0, base + 1.2), (0.0, base + 1.25)], trim, segs=32)
+
     # the ground inside: track, then grass pitch with white lines
     tc = _rgb(sh.get("track_color", "#a4553f"))
     Ti, Bt = max(Ai - 1.0, 10.0), max(Bi - 1.0, 8.0)
@@ -1242,7 +1271,11 @@ def stadium(buf, ctr, u, v, Lu, Lv, base, sh, wall, trim, detail=0):
         tris = [(0, i + 1, (i + 1) % n + 1) for i in range(n)]
         buf.add(mat, verts, uv, col, tris)
 
-    disc("paint" if track else "grass", Ti, Bt, base + 0.05, tc if track else _rgb("#4f7a35"))
+    ap = 0.0
+    if track and sh.get("apron_color"):
+        ap = 2.4                            # a coloured apron round the outside of the lanes
+        disc("paint", Ti, Bt, base + 0.04, _rgb(sh["apron_color"]))
+    disc("paint" if track else "grass", Ti - ap, Bt - ap, base + 0.05, tc if track else _rgb("#4f7a35"))
     pl, pw = min(105.0, (Ti - (9 if track else 2)) * 2), min(68.0, (Bt - (9 if track else 2)) * 2)
     box_oriented(buf, "grass", (ctr[0], ctr[1], base), (pl + 6, pw + 6, 0.1), heading, _rgb("#4b7f33"))
     if not detail:
@@ -1272,7 +1305,7 @@ def stadium(buf, ctr, u, v, Lu, Lv, base, sh, wall, trim, detail=0):
         lathe(buf, "paint", ctr[0], ctr[1], [(9.15, base + 0.13), (9.0, base + 0.13)], white, segs=48)
         if track:
             for ln in range(1, 8):              # lane lines
-                f = ln * 1.22
+                f = ap + ln * 1.22
                 verts, uv, tris = [], [], []
                 n = 96
                 for i in range(n + 1):

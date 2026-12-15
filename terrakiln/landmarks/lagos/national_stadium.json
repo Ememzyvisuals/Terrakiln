@@ -12,7 +12,7 @@
   "mode": "shape",
   "recipe": {
     "floors": 1,
-    "wall_color": "#cfc9bd",
+    "wall_color": "#c9c4b8",
     "trim_color": "#9a958b",
     "roof": "flat"
   },
@@ -21,17 +21,32 @@
     "stand_height": 24,
     "stand_depth": 34,
     "seat_colors": [
-      "#2f7a3f",
-      "#dcdcd4",
-      "#2f7a3f",
-      "#c9b23a"
+      "#3c5f9c",
+      "#3c5f9c",
+      "#3c5f9c",
+      "#3c5f9c",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36",
+      "#8c3a36"
     ],
     "roof": "main",
     "track": true,
-    "track_color": "#a4553f",
+    "track_color": "#b4503c",
     "floodlights": 4,
     "scoreboard": true,
-    "trim": "#bdb7ab"
+    "trim": "#bdb7ab",
+    "apron_color": "#4a8fc4",
+    "ramps": 8,
+    "ramp_length": 24.0
   },
-  "notes": "Oval concrete bowl with a running track and a roof over the main west stand; 45,000 seats. The map has no name on its outline, so it matches by place."
+  "notes": "Oval concrete bowl with a running track and a roof over the main stand; 45,000 seats. From photos: faded maroon seats with one blue stand, a red track inside a blue apron, eight straight ramps running out from the concourse to round landings on a grey forecourt, floodlight masts at the corners. The map has no name on its outline, so it matches by place."
 }
