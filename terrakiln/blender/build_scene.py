@@ -40,6 +40,7 @@ MATERIALS = {
     "bars": (None, 0.6, 0.5, (0.035, 0.035, 0.04)),
     "blockwall": ("blockwall", 0.92, 0.0, None),
     "grass": ("grass", 0.95, 0.0, None),
+    "dust": ("dust", 0.95, 0.0, None),
     "signs": ("signs", 0.6, 0.0, None),
     "ads": ("ads", 0.75, 0.0, None),
     "grime_streak": ("grime_streak", 0.95, 0.0, None),
@@ -51,12 +52,12 @@ PHOTOS = Path(".")  # set from --photos
 NIGHT = False  # set from --night: lit windows, street lights, glowing signs
 LIT = {"warm": (1.0, 0.48, 0.18), "cool": (0.80, 0.92, 1.0)}
 # props dropped from the far-away LOD
-LOD1_SKIP = {"clutter", "water_tank", "parasol", "stall",
+LOD1_SKIP = {"grass_clump", "clutter", "water_tank", "parasol", "stall",
              "shutter_door", "iron_gate", "ac_unit", "generator", "chair",
              "goods", "litter", "bush", "plant_pot", "okada"}
 # the far copy of a chunk is seen from hundreds of metres: only big things that change the
 # skyline stay (the rest would cost draw calls and texture memory for a few pixels)
-LOD1_KEEP = {"landmark", "billboard", "tree", "palm", "custom"}
+LOD1_KEEP = {"building_model", "landmark", "billboard", "tree", "palm", "custom"}
 
 
 def log(*a):
@@ -193,9 +194,17 @@ def _make_material(name: str, base: str, pack: Path, tex_size: int | None):
         nt.links.new(t.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
         return m
-    if name.startswith("grime"):
-        # dirt decal: dark colour with alpha, laid a few millimetres off the wall
-        t = _tex(nt, pack / "textures" / f"{tex}.png")
+    cut = pack / "textures" / f"{tex}_color.png" if tex else None
+    if name.startswith("grime") or (cut is not None and cut.exists()):
+        # decals with holes: wall dirt, patchy grass over the bare ground, sand drifted on roads
+        t = _tex(nt, cut if cut is not None and cut.exists() else pack / "textures" / f"{tex}.png")
+        npth = pack / "textures" / f"{tex}_normal.jpg"
+        if npth.exists():
+            n = _tex(nt, npth, non_color=True)
+            nm = nt.nodes.new("ShaderNodeNormalMap")
+            nm.inputs["Strength"].default_value = 0.8
+            nt.links.new(n.outputs["Color"], nm.inputs["Color"])
+            nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
         mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MULTIPLY"
         mix.inputs["Factor"].default_value = 1.0
         nt.links.new(t.outputs["Color"], mix.inputs["A"])
@@ -303,6 +312,39 @@ def prop_mesh(file: str, pack: Path):
     return me
 
 
+def paint_materials(me):
+    """Let each instance repaint a building model's walls: the object's colour (rgb) tints the
+    texture's brightness and its alpha says how much paint covers the original texture."""
+    me["tk_painted"] = 1
+    for mat in me.materials:
+        if mat is None or not mat.use_nodes or mat.get("tk_painted"):
+            continue
+        mat["tk_painted"] = 1
+        nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        sock = bsdf.inputs["Base Color"]
+        if sock.links:
+            src = sock.links[0].from_socket
+        else:
+            rgbn = nt.nodes.new("ShaderNodeRGB")
+            rgbn.outputs[0].default_value = sock.default_value
+            src = rgbn.outputs[0]
+        oi = nt.nodes.new("ShaderNodeObjectInfo")
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(src, bw.inputs[0])
+        mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"; mul.inputs[1].default_value = 1.55
+        nt.links.new(bw.outputs[0], mul.inputs[0])
+        tint = nt.nodes.new("ShaderNodeMix"); tint.data_type = "RGBA"; tint.blend_type = "MULTIPLY"
+        tint.inputs[0].default_value = 1.0
+        nt.links.new(mul.outputs[0], tint.inputs[6]); nt.links.new(oi.outputs["Color"], tint.inputs[7])
+        mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        nt.links.new(oi.outputs["Alpha"], mix.inputs[0])
+        nt.links.new(src, mix.inputs[6]); nt.links.new(tint.outputs[2], mix.inputs[7])
+        nt.links.new(mix.outputs[2], sock)
+
+
 # ---------------------------------------------------------------- scene
 def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
     man = json.loads((chunks_dir / "manifest.json").read_text())
@@ -326,7 +368,11 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 me = prop_mesh(p["file"], pack)
                 if me is None:
                     continue
+                if p.get("paint") and not me.get("tk_painted"):
+                    paint_materials(me)
                 po = bpy.data.objects.new(f"{ch['id']}_{kind}_{i}", me)
+                if p.get("paint"):
+                    po.color = tuple(p["paint"])
                 po.location = (p["x"], p["y"], p.get("z", 0.0))
                 po.rotation_euler = (0, 0, p.get("heading", 0.0))
                 s = p.get("scale", 1.0)
@@ -522,7 +568,33 @@ def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None
     cam.data.clip_end = 6000
     sc.collection.objects.link(cam)
     sc.camera = cam
+    add_haze(sc)
     return cam
+
+
+def add_haze(sc, color=(0.80, 0.78, 0.72), strength=0.38):
+    """Lagos air is rarely clear: dust and humidity wash out the distance. The mist pass (0 near,
+    1 far, quadratic) blends a pale warm grey over the far city and the sky low down."""
+    try:
+        vl = sc.view_layers[0]
+        vl.use_pass_mist = True
+        ms = sc.world.mist_settings
+        ms.start, ms.depth, ms.falloff = 40.0, 900.0, "QUADRATIC"
+        ng = bpy.data.node_groups.new("haze", "CompositorNodeTree")
+        sc.compositing_node_group = ng
+        sc.render.compositor_device = "CPU"
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        k = ng.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = strength
+        mix = ng.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        out = ng.nodes.new("NodeGroupOutput")
+        ng.links.new(rl.outputs["Mist"], k.inputs[0])
+        ng.links.new(k.outputs[0], mix.inputs[0])
+        ng.links.new(rl.outputs["Image"], mix.inputs[6])
+        mix.inputs[7].default_value = (*color, 1)
+        ng.links.new(mix.outputs[2], out.inputs[0])
+    except Exception as e:  # an older Blender without node-group compositing: no haze
+        log("haze skipped:", e)
 
 
 def _heads(ob):
@@ -553,6 +625,11 @@ def setup_night(seed=7, markers: dict | None = None):
     rng = np.random.default_rng(seed)
     sc = bpy.context.scene
     bpy.context.view_layer.update()      # new objects have no world matrix until the scene updates
+    hz = bpy.data.node_groups.get("haze")
+    if hz is not None:  # night haze is dark, not a pale glow over everything
+        for n in hz.nodes:
+            if n.bl_idname == "ShaderNodeMix":
+                n.inputs[7].default_value = (0.012, 0.016, 0.026, 1)
     nt = sc.world.node_tree
     for n in list(nt.nodes):
         if n.type != "OUTPUT_WORLD":
@@ -678,6 +755,11 @@ def render_views(views, cam, out: Path):
         d = Vector(v["look_at"]) - cam.location
         cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         cam.data.lens = v.get("lens", 28)
+        # haze starts past what the shot is about: a street view keeps its far city soft, an
+        # aerial keeps the whole district readable and only greys the horizon
+        dist = d.length
+        ms = sc.world.mist_settings
+        ms.start, ms.depth = max(40.0, dist * 0.9), max(900.0, dist * 2.5)
         # a street camera can stand where a prop was placed: hide props right around the lens
         # (and for a building view, anything standing in the line of sight to the front)
         a2 = cam.location.xy
@@ -687,9 +769,25 @@ def render_views(views, cam, out: Path):
             if ob.get("tk_prop"):
                 pxy = Vector(ob.matrix_world.translation[:2])
                 near = (pxy - a2).length < 3.5
-                if not near and v["name"].startswith(("recipe", "landmark")) and ab.length > 1:
+                if not near and v["name"].startswith(("recipe", "landmark", "front_")) and ab.length > 1:
                     t = max(0.0, min(0.8, (pxy - a2).dot(ab) / ab.length_squared))
                     near = (pxy - (a2 + ab * t)).length < 3.0
+                if not near and ob.dimensions.x > 5.0:
+                    # a building model: hide it when the lens stands inside or against it
+                    lc = ob.matrix_world.inverted() @ Vector((cam.location.x, cam.location.y, ob.matrix_world.translation.z + 1.0))
+                    bx = [c[0] for c in ob.bound_box]; by = [c[1] for c in ob.bound_box]
+                    mx = 0.8 / max(ob.scale.x, 1e-3); my = 0.8 / max(ob.scale.y, 1e-3)
+                    near = (min(bx) - mx < lc.x < max(bx) + mx) and (min(by) - my < lc.y < max(by) + my)
+                    if not near and v["name"].startswith(("recipe", "landmark", "front_")):
+                        # or when it stands in the line of sight to the landmark's front
+                        bz = [c[2] for c in ob.bound_box]
+                        inv = ob.matrix_world.inverted()
+                        tgt = Vector(v["look_at"])
+                        for k in range(1, 9):
+                            q = inv @ cam.location.lerp(tgt, k * 0.08)
+                            if min(bx) < q.x < max(bx) and min(by) < q.y < max(by) and min(bz) < q.z < max(bz):
+                                near = True
+                                break
                 ob.hide_render = near
         p = out / "previews" / f"{'night_' if NIGHT else ''}{v['name']}.png"
         sc.render.filepath = str(p)
@@ -698,6 +796,55 @@ def render_views(views, cam, out: Path):
         log(f"rendered {p.name} in {time.time() - t:.0f} s")
         shots.append(str(p))
     return shots
+
+
+def _catmull(pts, t):
+    """A point on a Catmull-Rom curve through pts, t from 0 to 1 over the whole curve."""
+    n = len(pts) - 1
+    if n <= 0:
+        return Vector(pts[0])
+    u = min(max(t, 0.0), 1.0) * n
+    i = min(int(u), n - 1)
+    f = u - i
+    p0, p1, p2, p3 = (Vector(pts[max(i - 1, 0)]), Vector(pts[i]), Vector(pts[i + 1]), Vector(pts[min(i + 2, n)]))
+    return 0.5 * ((2 * p1) + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f ** 3)
+
+
+def render_flythrough(spec, cam, out: Path, samples: int):
+    """A drone shot along spec["keys"] ({loc, look_at, lens}), eased in and out, one JPEG a frame."""
+    sc = bpy.context.scene
+    d = out / "flythrough"
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.glob("f_*.jpg"):
+        f.unlink()
+    sc.cycles.samples = samples
+    sc.render.image_settings.file_format = "JPEG"
+    sc.render.image_settings.quality = 92
+    keys = spec["keys"]
+    n = int(spec.get("fps", 24) * spec.get("seconds", 10))
+    locs = [k["loc"] for k in keys]
+    looks = [k["look_at"] for k in keys]
+    lens = [(k.get("lens", 28), 0, 0) for k in keys]
+    for ob in bpy.data.objects:
+        if ob.get("tk_prop"):
+            ob.hide_render = False
+    t0 = time.time()
+    for i in range(n):
+        t = i / max(n - 1, 1)
+        t = t * t * (3 - 2 * t)   # ease in and out
+        cam.location = _catmull(locs, t)
+        dv = _catmull(looks, t) - cam.location
+        cam.rotation_euler = dv.to_track_quat("-Z", "Y").to_euler()
+        cam.data.lens = _catmull(lens, t).x
+        dist = dv.length
+        ms = sc.world.mist_settings
+        ms.start, ms.depth = max(40.0, dist * 0.9), max(900.0, dist * 2.5)
+        sc.render.filepath = str(d / f"f_{i:04d}.jpg")
+        bpy.ops.render.render(write_still=True)
+        if i % 20 == 0:
+            log(f"flythrough frame {i + 1}/{n} ({(time.time() - t0) / (i + 1):.0f} s a frame)")
+    log(f"flythrough: {n} frames in {time.time() - t0:.0f} s")
+    return str(d)
 
 
 def default_views(man):
@@ -722,6 +869,8 @@ def main(argv=None):
     ap.add_argument("--only-views", nargs="*")
     ap.add_argument("--night", action="store_true", help="night previews: lit windows, street lights, glowing signs")
     ap.add_argument("--markers", help="markers.json to export as markers.glb")
+    ap.add_argument("--flythrough", help="flythrough.json: {fps, seconds, keys: [{loc, look_at, lens}]}")
+    ap.add_argument("--fly-samples", type=int, default=10)
     a = ap.parse_args(argv)
     global PHOTOS, NIGHT
     PHOTOS = Path(a.photos)
@@ -743,6 +892,8 @@ def main(argv=None):
         if a.only_views:
             views = [v for v in views if v["name"] in a.only_views]
         result["previews"] = render_views(views, cam, out)
+        if a.flythrough and Path(a.flythrough).exists():
+            result["flythrough"] = render_flythrough(json.loads(Path(a.flythrough).read_text()), cam, out, a.fly_samples)
         bpy.data.objects.remove(ctx, do_unlink=True)
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "district.blend"), compress=True)

@@ -63,6 +63,14 @@ Everything is written to `~/.terrakiln/areas/<slug>/` (set `TERRAKILN_HOME` to m
 | `build/previews/*.png` | overview, aerial, street level and recipe building renders |
 | `raw/` | cached map data, so rebuilds do not download again |
 
+### Real models, people, signs and a fly-through
+
+- **Building models**: put modelled buildings in `~/.terrakiln/buildings/` with a `library.json` (`{name: {file, w, d, h, kinds, paint}}`, kinds such as `shops`, `flats`, `house`, `bungalow`, `warehouse`, `office`, `tower`, `campus`). Each ordinary footprint that one fits gets the closest model, turned so its front faces the street, scaled to the footprint and painted in the area's wall colours. Landmarks, pinned photo buildings and odd shapes keep their own geometry.
+- **People**: walking and standing people from `~/.terrakiln/people/person_*.glb`, busier where the stalls are, traders by their stalls.
+- **Ground**: scanned lawn on open land in campuses, estates and government grounds, with shade trees and palms; 3D grass clumps and weeds along the verges where a street camera sees them; bare earth in dense markets.
+- **Landmark signs**: names and logos on landmark buildings (bank names on their crowns and doors, ministry names over the entrance, name walls at stadiums and the theatre), drawn into the build. Put a logo picture at `~/.terrakiln/logos/<key>.png` to set it beside the lettering (`terrakiln/signage.py` lists the keys).
+- **Fly-through**: `terrakiln build lagos-balogun --flythrough 8` renders an 8 second drone shot that swings in from high over the district and lands on the first landmark's front (`--fly-target <view name>` picks another), saved as `build/<slug>_flythrough.mp4` (needs ffmpeg).
+
 All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together.
 
 ### Loading the chunks

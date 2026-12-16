@@ -61,6 +61,8 @@ def _photo_textures(layout: dict, out: Path, log) -> dict:
         lm = b.get("landmark") or {}
         if lm.get("sign_mat"):
             sign_images(lm, out)
+    from .signage import make_images
+    make_images(layout, out)
     return tex
 
 
@@ -234,10 +236,37 @@ def compress_glbs(folder: Path, log=print) -> bool:
     return True
 
 
+def flythrough_path(layout: dict, views: list, target: str | None, seconds: float, fps: int = 24):
+    """A drone shot for a short video: from high over the district, round and down onto a
+    landmark's front (or the named view), ending at its front view."""
+    import math
+    tv = None
+    for v in views:
+        if (target and v["name"] == target) or (not target and v["name"].startswith("front_")):
+            tv = v
+            break
+    if tv is None:
+        return None
+    lx, ly, lz = tv["loc"]
+    ax, ay, az = tv["look_at"]
+    dx, dy = lx - ax, ly - ay
+    D = max(math.hypot(dx, dy), 1.0)
+    ux, uy = dx / D, dy / D
+    # swing in from the side: start high and wide, 70 degrees off the front axis
+    keys = []
+    for ang, dist, h, lens in ((1.25, 520.0, 260.0, 24), (0.75, 300.0, 140.0, 24), (0.3, 150.0, 55.0, 26),
+                               (0.0, D + 25.0, lz + 14.0, tv.get("lens", 28)), (0.0, D, lz, tv.get("lens", 28))):
+        c, s_ = math.cos(ang), math.sin(ang)
+        rx, ry = ux * c - uy * s_, ux * s_ + uy * c
+        keys.append({"loc": [ax + rx * dist, ay + ry * dist, max(lz, h)], "look_at": [ax, ay, az], "lens": lens})
+    return {"fps": fps, "seconds": seconds, "target": tv["name"], "keys": keys}
+
+
 def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, render: bool = True,
                export: bool = True, blend: bool = True, compress: bool = True, samples: int = 24,
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
-               relayout: bool | None = None, night: bool = False, log=print) -> dict:
+               relayout: bool | None = None, night: bool = False, flythrough: float = 0.0,
+               fly_target: str | None = None, log=print) -> dict:
     t0 = time.time()
     folder = area_dir(slug)
     out = Path(out) if out else folder / "build"
@@ -258,6 +287,13 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     placed = place_structures(layout, folder, log)
     if refresh_landmarks(layout, folder) | clear_inside_landmarks(layout, log) or placed or had:
         lp.write_text(json.dumps(layout))
+    from .models import assign_models
+    if assign_models(layout, log):
+        lp.write_text(json.dumps(layout))
+    from .people import add_people
+    from .geometry import TerrainField as _TF
+    if add_people(layout, _TF(layout), log):
+        lp.write_text(json.dumps(layout))
     if relayout or "markers" not in layout:
         from .geometry import TerrainField
         layout["markers"] = build_markers(layout, TerrainField(layout))
@@ -274,9 +310,21 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     if layout.get("photo_facades", True):
         from .facades import prepare as prepare_facades
         facades = prepare_facades(photos_dir, log)
-    manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades)
-    (buffers / "manifest.json").write_text(json.dumps(manifest))
+    goods = []
+    if layout.get("photo_goods", True):
+        from .facades import prepare_goods
+        goods = prepare_goods(photos_dir, log)
     views = views or pick_views(layout)
+    # a landmark's signs go on the face its front view looks at
+    by_id = {b["id"]: b for b in layout["buildings"]}
+    for v in views:
+        if v.get("name", "").startswith("front_") and v.get("building") in by_id:
+            dx, dy = v["loc"][0] - v["look_at"][0], v["loc"][1] - v["look_at"][1]
+            L = (dx * dx + dy * dy) ** 0.5
+            if L > 1:
+                by_id[v["building"]]["_sign_normal"] = [dx / L, dy / L]
+    manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades, goods=goods)
+    (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))
     cmd = blender_command() + ["--chunks", str(buffers), "--pack", str(load_stylepack(pack).folder),
@@ -297,6 +345,11 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     if night:
         cmd.append("--night")
     cmd += ["--markers", str(out / "markers.json")]
+    if flythrough and render:
+        fp = flythrough_path(layout, views, fly_target, flythrough)
+        if fp:
+            (out / "flythrough.json").write_text(json.dumps(fp, indent=1))
+            cmd += ["--flythrough", str(out / "flythrough.json")]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(out))
     tail = []
     for line in p.stdout:
@@ -306,6 +359,14 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     if p.wait() != 0:
         raise RuntimeError("Blender step failed:\n" + "\n".join(tail))
     result = json.loads((out / "build_result.json").read_text())
+    if result.get("flythrough") and shutil.which("ffmpeg"):
+        mp4 = out / f"{slug}_flythrough.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fp.get("fps", 24)),
+                        "-i", str(Path(result["flythrough"]) / "f_%04d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-crf", "18", str(mp4)], check=False)
+        if mp4.exists():
+            log(f"  flythrough video {mp4}")
+            result["flythrough_mp4"] = str(mp4)
     if export:   # a three.js page that loads the chunks with their levels of detail
         shutil.copytree(Path(__file__).parent / "viewer", out / "viewer", dirs_exist_ok=True)
     if export and compress:

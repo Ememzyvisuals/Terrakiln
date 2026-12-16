@@ -27,6 +27,9 @@ def main(argv=None):
     b.add_argument("--views", nargs="*", help="only these preview names")
     b.add_argument("--keep-layout", action="store_true", help="reuse layout.json from the last build")
     b.add_argument("--night", action="store_true", help="night previews (night_<view>.png): lit windows, street lights")
+    b.add_argument("--flythrough", type=float, default=0.0, metavar="SECONDS",
+                   help="also render a drone fly-through video onto a landmark (MP4, needs ffmpeg)")
+    b.add_argument("--fly-target", help="the view the fly-through ends on (default: the first landmark front view)")
     q = sub.add_parser("find", help="buildings near a point or on a street")
     q.add_argument("slug")
     q.add_argument("--lat", type=float)
@@ -56,7 +59,8 @@ def main(argv=None):
         from .build import build_area
         s = build_area(a.slug, pack=a.pack, out=a.out, render=not a.no_render, export=not a.no_export,
                        blend=not a.no_blend, compress=not a.no_compress, samples=a.samples, res=a.res,
-                       only_views=a.views, relayout=False if a.keep_layout else None, night=a.night)
+                       only_views=a.views, relayout=False if a.keep_layout else None, night=a.night,
+                       flythrough=a.flythrough, fly_target=a.fly_target)
         print(json.dumps(s, indent=1))
     elif a.cmd == "find":
         from .layout import find_buildings

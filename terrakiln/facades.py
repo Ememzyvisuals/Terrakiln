@@ -98,7 +98,7 @@ def recolour(src: np.ndarray, target) -> np.ndarray:
     return np.clip(src * (1 - m) + lum * np.array(target, np.float32) * m, 0, 255)
 
 
-KINDS = ("flats", "house", "bungalow", "shops", "office", "tower", "campus")
+KINDS = ("flats", "house", "bungalow", "shops", "office", "tower", "campus", "warehouse")
 
 
 def rectify(photo: str | Path, quad, size: tuple[int, int]) -> Image.Image:
@@ -176,3 +176,31 @@ def prepare(out: Path, log=print) -> list[dict]:
     if variants:
         log(f"  photo facades: {len({v['name'] for v in variants})} photo(s), {len(variants)} colour variants")
     return variants
+
+
+def goods_dir() -> Path:
+    return Path(os.environ.get("TERRAKILN_GOODS") or Path.home() / ".terrakiln" / "goods")
+
+
+def prepare_goods(out: Path, log=print) -> list[dict]:
+    """Photos of real shop stock (bolts of fabric on shelves, cloth hung on rails), kept in
+    ~/.terrakiln/goods/<name>.jpg with goods.json giving each card's kind ("back": the back of an
+    open shop, "hang": cloth hung outside) and its width over height. Open shops show them."""
+    import json
+    d = goods_dir()
+    meta_p = d / "goods.json"
+    if not meta_p.exists():
+        return []
+    meta = json.loads(meta_p.read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    cards = []
+    for name, m in sorted(meta.items()):
+        src = d / f"{name}.jpg"
+        if not src.exists():
+            continue
+        mat = f"goods_{name}"
+        Image.open(src).convert("RGB").save(out / f"{mat}.jpg", quality=90)
+        cards.append({"mat": mat, "kind": m.get("kind", "back"), "aspect": float(m.get("aspect", 1.0))})
+    if cards:
+        log(f"  shop goods: {len(cards)} photo cards")
+    return cards

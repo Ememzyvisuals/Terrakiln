@@ -15,6 +15,7 @@ from pathlib import Path
 import mapbox_earcut as earcut
 import numpy as np
 import shapely
+import shapely.prepared
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
@@ -241,6 +242,7 @@ class BuildingMaker:
         self.kit_spots = []  # wall and street pieces from the style pack (LOD0 only)
         self.hero = False
         self.facades = []  # photo facade variants (facades.prepare)
+        self.goods = []  # photo cards of shop stock (facades.prepare_goods)
         self.campus = None  # campus grounds, where blocks take campus facades
         self.facade_on = False
 
@@ -1044,9 +1046,26 @@ class BuildingMaker:
         self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
         shutter = rgb(s["shutter_color"])
         for x0, x1, h0, h1 in holes:
-            if rng.random() < 0.45:
-                # open shop: dark inside, shutter rolled up in a box at the top
-                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, band)
+            if rng.random() < (0.75 if self.goods else 0.45):
+                # open shop, shutter rolled up in a box at the top; with stock photos the back of the
+                # shop is packed with goods and cloth hangs outside on the pillars, as in a Lagos market
+                backs = [g for g in self.goods if g["kind"] == "back"]
+                if backs:
+                    g = backs[int(self.krng.integers(len(backs)))]
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 1.2, g["mat"], WHITE, band,
+                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)))
+                else:
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, band)
+                hangs = [g for g in self.goods if g["kind"] == "hang"]
+                if hangs:
+                    for side in (0, 1):
+                        if self.krng.random() < 0.7:
+                            g = hangs[int(self.krng.integers(len(hangs)))]
+                            hh = float(self.krng.uniform(1.4, min(2.1, h1 - h0 - 0.25)))
+                            ww = min(0.9, hh * g["aspect"])
+                            xa = x0 - 0.15 if side == 0 else x1 + 0.15 - ww
+                            self._decal(buf, g["mat"], a, u, nrm, max(0.0, xa), min(L, xa + ww),
+                                        h1 - 0.1 - hh, h1 - 0.1, out=0.22 + 0.05 * side)
                 p0 = a + u * x0
                 p1 = a + u * x1
                 strip_between(buf, "shutter", p0, p1, h1 - 0.35, h1, nrm, -0.12, shutter, uvscale=1.2)
@@ -1387,7 +1406,7 @@ def campus_of(layout):
 
 def facade_kind_for(b, campus=None, flats=None):
     """Which sort of photo facade suits a building (see facades.KINDS), or None to keep the coded
-    walls (landmarks, sheds and warehouses, one-storey shop rows)."""
+    walls (landmarks, one-storey shop rows)."""
     if b.get("recipe") or b.get("landmark"):
         return None
     s = b["style"]
@@ -1407,8 +1426,9 @@ def facade_kind_for(b, campus=None, flats=None):
         return "tower"
     if gf == "shops":
         return "shops" if floors >= 2 else None
-    if gf == "plain" and s.get("roof") == "shed_zinc":
-        return None
+    if b.get("class") in ("warehouse", "industrial", "shed", "garage", "garages") or (
+            gf == "plain" and s.get("roof") == "shed_zinc" and floors <= 2):
+        return "warehouse"
     if floors == 1:
         return "bungalow"
     if floors <= 3:
@@ -1416,7 +1436,7 @@ def facade_kind_for(b, campus=None, flats=None):
     return "office"
 # when the library has no photo of a sort, the nearest sort stands in
 FACADE_FALLBACK = {"house": ("flats",), "tower": ("campus", "office"), "office": ("campus", "shops"),
-                   "campus": ("office",), "shops": ("office",)}
+                   "campus": ("office",), "shops": ("office",), "warehouse": ()}
 
 
 def chunk_of(x, y, frame, size):
@@ -1427,6 +1447,8 @@ def _poly_from(d):
     return Polygon(d["exterior"], d.get("holes") or [])
 
 
+KERB_PAINT = (rgb("#2a2826"), rgb("#d9d4c6"))
+SIDEWALK_TONES = [rgb(c) for c in ("#c9bfae", "#bcb3a3", "#d2cab9", "#b3ab9b", "#c4b8a2")]
 GREEN_LANDUSE = ("park", "grass", "garden", "recreation_ground", "village_green", "meadow", "cemetery")
 
 
@@ -1435,14 +1457,23 @@ def _rng_for(cbox, salt):
     return np.random.default_rng(abs(int(x0 * 7 + y0 * 13)) + salt)
 
 
+def _card_uv(aspect, want):
+    """UVs that crop a photo card of width/height `aspect` to fill a hole of width/height `want`."""
+    if want > aspect:
+        k = aspect / want
+        return [[0, 0.5 - k / 2], [1, 0.5 - k / 2], [1, 0.5 + k / 2], [0, 0.5 + k / 2]]
+    k = want / aspect
+    return [[0.5 - k / 2, 0], [0.5 + k / 2, 0], [0.5 + k / 2, 1], [0.5 - k / 2, 1]]
+
+
 def _blob(rng, x, y, r):
     """An irregular patch: a few overlapping circles, softened."""
-    parts = [Point(x + rng.uniform(-r, r) * 0.6, y + rng.uniform(-r, r) * 0.6).buffer(rng.uniform(0.5, 1.0) * r, 8)
-             for _ in range(3)]
-    return shapely.union_all(parts).buffer(0.3).simplify(0.15)
+    parts = [Point(x + rng.uniform(-r, r) * 0.8, y + rng.uniform(-r, r) * 0.8).buffer(rng.uniform(0.3, 0.9) * r, 8)
+             for _ in range(6)]
+    return shapely.union_all(parts).buffer(0.2).simplify(0.25)
 
 
-def _grass_area(layout, cbox, ground, roads):
+def _grass_area(layout, cbox, ground, roads, bldg_cover=None):
     """Grass in green land use, along road verges in broken stretches, and in patches on open ground."""
     rng = _rng_for(cbox, 17)
     parts = [ _poly_from(d).buffer(0) for d in layout.get("landuse", []) if d.get("class") in GREEN_LANDUSE]
@@ -1454,6 +1485,15 @@ def _grass_area(layout, cbox, ground, roads):
         x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
         if ground.contains(Point(x, y)):
             parts.append(_blob(rng, x, y, rng.uniform(1.5, 4.5)))
+    # a spacious chunk (campus, estates, government grounds) is lawn wherever nothing is built
+    # or paved, with worn paths and bare patches; dense market chunks keep the bare earth
+    if bldg_cover is not None and bldg_cover < 0.22:
+        lawn = ground.difference(roads.buffer(0.8))
+        worn = [_blob(rng, rng.uniform(minx, maxx), rng.uniform(miny, maxy), rng.uniform(2.0, 5.0))
+                for _ in range(min(25, int(ground.area / 1500)))]
+        if worn:
+            lawn = lawn.difference(shapely.union_all(worn))
+        parts.append(lawn)
     verge = roads.buffer(2.4).intersection(ground)
     if not verge.is_empty:
         breaks = [_blob(rng, rng.uniform(minx, maxx), rng.uniform(miny, maxy), rng.uniform(6, 12))
@@ -1462,6 +1502,85 @@ def _grass_area(layout, cbox, ground, roads):
     if not parts:
         return Polygon()
     return shapely.union_all(parts).intersection(ground)
+
+
+GRASS_CLUMPS = ("grass_medium_02.glb", "grass_medium_01.glb", "grass_medium_02.glb")
+WEEDS = ("weed_plant_02.glb", "nettle_plant.glb", "grass_medium_02.glb")
+
+
+def _scatter_plants(grass, bare, cbox, zf, extra, grass_density=0.9, weed_density=0.05, cap=3000):
+    rng = _rng_for(cbox, 31)
+    for area, files, dens, smin, smax in ((grass, GRASS_CLUMPS, grass_density, 0.8, 1.5),
+                                         (bare, WEEDS, weed_density, 0.6, 1.1)):
+        if area is None or area.is_empty:
+            continue
+        n = min(cap, int(area.area * dens))
+        if n <= 0:
+            continue
+        x0, y0, x1, y1 = area.bounds
+        pts = []
+        prepared = shapely.prepared.prep(area)
+        tries = 0
+        while len(pts) < n and tries < n * 8:
+            k = max(64, n - len(pts)) * 2
+            xs, ys = rng.uniform(x0, x1, k), rng.uniform(y0, y1, k)
+            tries += k
+            for x, y in zip(xs, ys):
+                if prepared.contains(Point(x, y)):
+                    pts.append((x, y))
+                    if len(pts) >= n:
+                        break
+        if not pts:
+            continue
+        arr = np.asarray(pts)
+        zs = zf(arr[:, 0], arr[:, 1])
+        for (x, y), z in zip(pts, zs):
+            sc = float(rng.uniform(smin, smax))
+            extra.append({"kind": "grass_clump", "file": str(files[int(rng.integers(len(files)))]),
+                          "x": round(float(x), 2), "y": round(float(y), 2), "z": round(float(z) - 0.02, 3),
+                          "heading": round(float(rng.uniform(0, 6.283)), 3), "scale": round(sc, 2)})
+
+
+LAWN_TREES = ("tree_a.glb", "tree_b.glb", "tree_c.glb", "tree_a.glb", "tree_young.glb", "palm_a.glb", "palm_royal.glb")
+
+
+def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 380.0, cap=45):
+    """Shade trees and palms across open lawns, as on Lagos campuses and estates: clear of
+    buildings, roads and the trees already there."""
+    if lawn is None or lawn.is_empty:
+        return
+    keep = lawn
+    if not bldg.is_empty:
+        keep = keep.difference(bldg.buffer(5.0))
+    if not paved.is_empty:
+        keep = keep.difference(paved.buffer(2.5))
+    if keep.is_empty:
+        return
+    rng = _rng_for(cbox, 53)
+    have = [(p["x"], p["y"]) for k in ("tree", "palm") for p in (layout.get("props") or {}).get(k, [])
+            if cbox.buffer(10).contains(Point(p["x"], p["y"]))]
+    n = min(cap, int(keep.area * per_m2))
+    prepared = shapely.prepared.prep(keep)
+    x0, y0, x1, y1 = keep.bounds
+    pts = []
+    for _ in range(n * 12):
+        if len(pts) >= n:
+            break
+        x, y = float(rng.uniform(x0, x1)), float(rng.uniform(y0, y1))
+        if not prepared.contains(Point(x, y)):
+            continue
+        if any((x - a) ** 2 + (y - b) ** 2 < 49 for a, b in have + pts):
+            continue
+        pts.append((x, y))
+    if not pts:
+        return
+    arr = np.asarray(pts)
+    zs = zf(arr[:, 0], arr[:, 1])
+    for (x, y), z in zip(pts, zs):
+        f = LAWN_TREES[int(rng.integers(len(LAWN_TREES)))]
+        extra.append({"kind": "palm" if f.startswith("palm") else "tree", "file": f,
+                      "x": round(x, 2), "y": round(y, 2), "z": round(float(z), 3),
+                      "heading": round(float(rng.uniform(0, 6.283)), 3), "scale": round(float(rng.uniform(0.85, 1.25)), 2)})
 
 
 def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
@@ -1525,25 +1644,40 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     bfp = [Polygon(b["footprint"]) for b in layout["buildings"]]
     bfp = [q for q in bfp if q.intersects(near)]
     bldg = shapely.union_all(bfp) if bfp else Polygon()
-    grass = _grass_area(layout, cbox, ground.difference(bldg.buffer(0.3)), roads_u)
-    bare = ground.difference(grass) if not grass.is_empty else ground
-    for g_, mat, us in ((bare, "ground", 6.0), (grass, "grass", 4.0)):
+    cover = bldg.intersection(cbox).area / max(cbox.area, 1.0) if not bldg.is_empty else 0.0
+    grass = _grass_area(layout, cbox, ground.difference(bldg.buffer(0.3)), roads_u, bldg_cover=cover)
+    # bare laterite and sand everywhere; grass lies over it as a cut-out layer, so worn holes and
+    # ragged edges show the earth beneath, as on Lagos verges and compounds
+    for g_, mat, us, off in ((ground, "ground", 10.0, -0.02), (grass, "grass", 8.0, -0.008)):
         for gpart in getattr(g_, "geoms", [g_]):
             if gpart.geom_type != "Polygon" or gpart.area < 0.05:
                 continue
             for piece in cells(gpart):
-                cap_polygon(buf, mat, piece, drape(-0.02 if mat == "ground" else -0.005),
-                            WHITE if mat == "ground" else rgb("#9fbb62"), uvscale=us)
-    # dusty laterite and worn concrete, varying slowly across the ground
-    if buf.v["ground"]:
-        verts = np.concatenate(buf.v["ground"])
-        n = (np.sin(verts[:, 0] * 0.043 + 1.3) * np.cos(verts[:, 1] * 0.037 - 0.4)
-             + 0.5 * np.sin((verts[:, 0] + verts[:, 1]) * 0.11)) * 0.33 + 0.5
-        n = np.clip(n, 0, 1)[:, None]
-        c0, c1 = np.asarray(rgb("#b29c82")), np.asarray(rgb("#908779"))
-        cols = (c0 * (1 - n) + c1 * n).astype(np.float32)
-        sizes = [len(v) for v in buf.v["ground"]]
-        buf.c["ground"] = list(np.split(cols, np.cumsum(sizes)[:-1]))
+                cap_polygon(buf, mat, piece, drape(off), WHITE, uvscale=us)
+    # real scanned grass clumps and weeds (Poly Haven models) stand in the grass and dot the bare
+    # earth, so verges read as grass and not as a painted floor
+    # 3D clumps only where a camera on the street sees them (within 7 m of paving); far lawn is
+    # the scanned texture alone, which keeps big campuses light
+    near_paved = paved.buffer(7.0) if not paved.is_empty else Polygon()
+    _scatter_plants(grass.intersection(near_paved) if not near_paved.is_empty else grass,
+                    ground.difference(bldg.buffer(0.6)).difference(grass).intersection(near_paved)
+                    if not near_paved.is_empty else Polygon(), cbox, zf, extra)
+    if cover < 0.22:
+        _scatter_trees(layout, grass, bldg, paved, cbox, zf, extra)
+    # slow variation over tens of metres: redder earth, paler dust, greyer worn patches; grass
+    # greener in damp spots and sun-dried elsewhere
+    for mat, tones in (("ground", ("#dedad3", "#d6cfc6", "#cfccc7")), ("grass", ("#f2f4e6", "#d9d3b0", "#c9d6a8"))):
+        if not buf.v[mat]:
+            continue
+        verts = np.concatenate(buf.v[mat])
+        x, y = verts[:, 0], verts[:, 1]
+        n1 = np.clip((np.sin(x * 0.043 + 1.3) * np.cos(y * 0.037 - 0.4) + 0.5 * np.sin((x + y) * 0.11)) * 0.4 + 0.5, 0, 1)
+        n2 = np.clip((np.sin(x * 0.071 - 2.1) * np.sin(y * 0.059 + 0.7) + 0.4 * np.cos((x - y) * 0.13)) * 0.45 + 0.4, 0, 1)
+        c0, c1, c2 = (np.asarray(rgb(t)) for t in tones)
+        cols = c0 * (1 - n1)[:, None] + c1 * n1[:, None]
+        cols = cols * (1 - n2 * 0.6)[:, None] + c2 * (n2 * 0.6)[:, None]
+        sizes = [len(v) for v in buf.v[mat]]
+        buf.c[mat] = list(np.split(cols.astype(np.float32), np.cumsum(sizes)[:-1]))
     # water sits a little below the lowest ground on its shore, and a concrete embankment closes
     # the gap between the cut ground and the water, so no dark slit shows around ponds and lagoons
     for d in layout["water"]:
@@ -1574,6 +1708,15 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                         buf.quad("concrete", (*p0, zl - 0.4), (*p1, zl - 0.4), (*p1, z1 + 0.05), (*p0, z0 + 0.05),
                                  [[0, 0], [L / 3, 0], [L / 3, 0.4], [0, 0.4]], rgb("#8d877b"))
     surface("roads", "asphalt", 0.02, WHITE, 6.0)
+    # sand blown and washed onto the road edges, thickest by the kerb
+    if not roads_u.is_empty:
+        rc = roads_u.intersection(cbox)
+        for w_, off in ((0.7, 0.03),):
+            edge = rc.difference(roads_u.buffer(-w_))
+            for eq in getattr(edge, "geoms", [edge]):
+                if eq.geom_type == "Polygon" and eq.area > 0.05:
+                    for piece in cells(shapely.segmentize(eq, 5.0)):
+                        cap_polygon(buf, "dust", piece, drape(off), WHITE, uvscale=7.0 if w_ > 1 else 5.0)
     surface("walkways", "concrete", 0.06, rgb("#c9c2b4"), 3.0)
     # open drains: the 0.6 m of sidewalk next to the road is a concrete channel with dark water,
     # bridged now and then by cover slabs, as along most Lagos streets
@@ -1585,7 +1728,10 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
         for wq in getattr(walk, "geoms", [walk]):
             if wq.geom_type == "Polygon" and wq.area > 0.02:
                 for piece in cells(wq):
-                    cap_polygon(buf, "concrete", piece, drape(0.16), WHITE, uvscale=3.0)
+                    # worn, stained concrete, a little different slab to slab, with sand in places
+                    cap_polygon(buf, "concrete", piece, drape(0.16), SIDEWALK_TONES[int(drng.integers(len(SIDEWALK_TONES)))],
+                                uvscale=3.0)
+                    cap_polygon(buf, "dust", piece, drape(0.168), WHITE, uvscale=6.0)
         for dq in getattr(drain, "geoms", [drain]):
             if dq.geom_type != "Polygon" or dq.area < 0.05:
                 continue
@@ -1628,6 +1774,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                 t += float(drng.uniform(3.5, 9.0))
     for q in each("sidewalks"):
         q = shapely.geometry.polygon.orient(q, 1.0)
+        # many Lagos kerbs are painted in black and white blocks, the paint worn and dusty
+        striped = drng.random() < 0.55
         # kerb faces: with ccw shells and cw holes the outside is always on the right
         for ring in [q.exterior] + list(q.interiors):
             c = np.asarray(ring.coords)
@@ -1639,8 +1787,19 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                 if roads_u.distance(Point(*(a + b) / 2)) < 0.05 and q.intersection(road_edge).area > 0.05:
                     continue  # this edge is the open drain's lip, drawn with the drain
                 za, zb = float(zf(a[0:1], a[1:2])[0]), float(zf(b[0:1], b[1:2])[0])
-                buf.quad("concrete", (*a, za - 0.05), (*b, zb - 0.05), (*b, zb + 0.16), (*a, za + 0.16),
-                         [[0, 0], [L / 3, 0], [L / 3, 0.07], [0, 0.07]], rgb("#a8a397"))
+                near_road = roads_u.distance(Point(*(a + b) / 2)) < 0.3
+                if not (striped and near_road):
+                    buf.quad("concrete", (*a, za - 0.05), (*b, zb - 0.05), (*b, zb + 0.16), (*a, za + 0.16),
+                             [[0, 0], [L / 3, 0], [L / 3, 0.07], [0, 0.07]], rgb("#a8a397"))
+                    continue
+                n_ = max(1, int(round(L / 1.0)))
+                for k in range(n_):
+                    t0, t1 = k / n_, (k + 1) / n_
+                    pa, pb = a + (b - a) * t0, a + (b - a) * t1
+                    z0_, z1_ = za + (zb - za) * t0, za + (zb - za) * t1
+                    col = KERB_PAINT[(k + int(a[0] * 7)) % 2]
+                    buf.quad("concrete", (*pa, z0_ - 0.05), (*pb, z1_ - 0.05), (*pb, z1_ + 0.16), (*pa, z0_ + 0.16),
+                             [[t0 * L / 3, 0], [t1 * L / 3, 0], [t1 * L / 3, 0.07], [t0 * L / 3, 0.07]], col)
     # potholes on the smaller streets: ragged patches of wet laterite, some holding water
     prng = _rng_for(cbox, 41)
     for r in layout["road_lines"]:
@@ -1828,7 +1987,7 @@ def _road_markings(layout, cbox, zf, buf):
     """Centre dashes that stop short of junctions, and at junctions on main roads a zebra crossing
     with a stop line before it. After osm2streets' intersection and lane markings (Apache-2.0):
     markings belong to the road, never painted across the junction itself."""
-    white = rgb("#e9e4d6")
+    white = rgb("#cdc8b9")  # old paint, half worn away
     juncs = _junctions(layout)
     jpts = [Point(x, y) for x, y, _ in juncs]
     # entrance grounds lay plain asphalt of their own: no OSM centre dashes across them
@@ -2032,8 +2191,9 @@ def elevated_for_chunk(layout, cbox, terr, buf):
 
 # ------------------------------------------------------------------ driver
 def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None, log=print,
-                 facades: list | None = None) -> dict:
+                 facades: list | None = None, goods: list | None = None) -> dict:
     """Write one .npz per chunk and LOD, plus a props list. Returns the manifest."""
+    from .signage import add_signs
     out_dir.mkdir(parents=True, exist_ok=True)
     terr = TerrainField(layout)
     frame = layout["frame"]
@@ -2046,6 +2206,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
     camp = campus_of(layout)
     for mk in makers:
         mk.facades = facades or []
+        mk.goods = goods or []
         mk.campus = camp
     by_chunk = defaultdict(list)
     for i, b in enumerate(layout["buildings"]):
@@ -2068,9 +2229,13 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                 maker.kit_spots = []
                 for i in by_chunk.get((cx, cy), []):
                     b = layout["buildings"][i]
+                    if b.get("model"):   # a real building model stands here (a prop)
+                        continue
                     tex = photo_textures.get(b["id"]) if lod == 0 else None
                     buf.tag = i + 1
                     maker.make(b, i, buf, photo_tex=tex)
+                    if b.get("landmark"):
+                        add_signs(layout, b, buf, terr)
                 buf.tag = 0
                 street_props = streets_for_chunk(layout, cbox, terr, buf)
                 elevated_for_chunk(layout, cbox, terr, buf)
