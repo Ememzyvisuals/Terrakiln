@@ -533,6 +533,11 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         e = q - ins * 55 + ac * 60
         views.append({"name": "above_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
                       "loc": [float(e[0]), float(e[1]), zg + 48], "look_at": [*map(float, q + ins * 40), zg], "lens": 24.0})
+        # the whole place from high above the road outside, the gate in front, the grounds beyond
+        e = q - ins * 110 + ac * 25
+        views.append({"name": "aerial_" + slug, "building": b["id"], "landmark": b["landmark"]["name"],
+                      "loc": [float(e[0]), float(e[1]), zg + 120], "look_at": [*map(float, q + ins * 330), zg],
+                      "lens": 24.0})
     # a main-road junction from above: road markings, zebra crossings, stop lines
     from .geometry import _junctions, ZEBRA
     main_ends = []

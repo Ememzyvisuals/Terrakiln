@@ -178,6 +178,13 @@ def _block(buf, mat, c, n, w, d, h, z0, col):
     buf.add(mat, [(*p, z0 + h) for p in corners], [[0, 0], [w / 2, 0], [w / 2, d / 2], [0, d / 2]], col, [[0, 1, 2], [0, 2, 3]])
 
 
+def _mount(buf, c, n, w, h, z0, off):
+    """The sign's metal box frame, from the wall out to the face, so the face is not left floating."""
+    d = off - 0.02
+    mc = (c[0] + n[0] * d / 2, c[1] + n[1] * d / 2)
+    _block(buf, "frame", mc, n, w + 0.12, d, h - 0.18, z0 + 0.24, (0.22, 0.23, 0.24, 1.0))
+
+
 def add_signs(layout: dict, b: dict, buf, terr) -> None:
     """Lay this landmark's signs into the chunk buffer (pictures drawn by make_images)."""
     specs = specs_for(b)
@@ -221,7 +228,8 @@ def add_signs(layout: dict, b: dict, buf, terr) -> None:
             continue
         cap = L * (0.82 if sp["place"] == "roof" else 0.6)
         sh = b["landmark"].get("shape") or {}
-        off = 0.18
+        # clear of whatever stands proud of the wall (a tower's fins come 0.6 m out)
+        off = 0.95 if float(sh.get("fins", 0) or 0) > 0 else 0.3
         if sh.get("kit") == "civic" and sp.get("z") == "frieze":
             # on the entablature over the colonnade (landmark_shapes.colonnade), 3.4 m out
             h = min(h, 1.1); w = h * aspect
@@ -239,4 +247,5 @@ def add_signs(layout: dict, b: dict, buf, terr) -> None:
             z0 = base + H - h - 0.9
         else:
             z0 = base + max(2.6, H * float(sp.get("z", 0.1)))
+        _mount(buf, c, n, w, h, z0, off)
         _panel(buf, mat, c, n, w, h, z0, off)

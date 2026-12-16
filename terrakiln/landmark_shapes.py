@@ -821,8 +821,10 @@ def add_features(buf, b, detail=0):
                     box_oriented(buf, "concrete", (q[0], q[1], zf), (0.9, 0.32, top - zf + 0.9), hd, trim, uvscale=2.0)
         if pf > 0:
             zp = base + gh + (pf - 1) * fh
-            box_oriented(buf, "glass", (ctr[0], ctr[1], base - 0.3), (Lu + 5, Lv + 5, zp - base + 0.3), heading,
-                         _rgb("#6f8796"))
+            # a concrete podium with a band of dark glass round it
+            box_oriented(buf, "concrete", (ctr[0], ctr[1], base - 0.3), (Lu + 5, Lv + 5, zp - base + 0.3), heading, trim)
+            box_oriented(buf, "glass", (ctr[0], ctr[1], base + 0.9), (Lu + 5.2, Lv + 5.2, max(1.0, zp - base - 1.8)),
+                         heading, _rgb("#3a4449"))
             box_oriented(buf, "concrete", (ctr[0], ctr[1], zp), (Lu + 5.4, Lv + 5.4, 0.8), heading, trim)
     elif kit == "rotunda" and float(sh.get("drum_height", 0) or 0) > 0:
         # the podium's outer radius (its footprint may be a ring round a courtyard)

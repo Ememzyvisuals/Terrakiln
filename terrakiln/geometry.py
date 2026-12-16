@@ -282,6 +282,8 @@ class BuildingMaker:
         self.roof_tint = rgb(ROOF_TINTS[int(rng.integers(len(ROOF_TINTS)))])
         self.frng = np.random.default_rng(s.get("seed", 1) + 104729)  # window frames and curtains
         self.frame_col = rgb(FRAME_TINTS[int(self.frng.integers(len(FRAME_TINTS)))])
+        # office glass and landmark towers have blinds, not coloured curtains
+        self.curtains = bool(s.get("curtains", s.get("window_style") != "glass"))
         # night: which windows have light behind them. Whole buildings sit dark when the power is
         # out and there is no generator; the rest show a share of rooms lit, mostly by white LED and
         # fluorescent tubes, some by warm bulbs. Its own rng so the daytime look does not move.
@@ -968,7 +970,7 @@ class BuildingMaker:
             buf.quad("frame", (*pa, zb), (*pb, zb), (*qb, zb), (*qa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], _shade(col, 0.8))
 
         w, h = x1 - x0, h1 - h0
-        if not louvre and self.frng.random() < 0.35:
+        if not louvre and self.frng.random() < 0.35 and self.curtains:
             # curtain drawn to one side, just in front of the glass
             cw = w * (0.35 + 0.3 * self.frng.random())
             ca, cb = (x0, x0 + cw) if self.frng.random() < 0.5 else (x1 - cw, x1)
@@ -1449,6 +1451,8 @@ def _poly_from(d):
 
 KERB_PAINT = (rgb("#2a2826"), rgb("#d9d4c6"))
 SIDEWALK_TONES = [rgb(c) for c in ("#c9bfae", "#bcb3a3", "#d2cab9", "#b3ab9b", "#c4b8a2")]
+CAMPUS_LANDUSE = ("university", "college", "education", "school", "government", "stadium", "pitch",
+                  "sports_centre", "recreation", "golf_course", "military", "landmark_grounds")
 GREEN_LANDUSE = ("park", "grass", "garden", "recreation_ground", "village_green", "meadow", "cemetery")
 
 
@@ -1481,14 +1485,17 @@ def _grass_area(layout, cbox, ground, roads, bldg_cover=None):
         return Polygon()
     minx, miny, maxx, maxy = ground.bounds
     n = int(ground.area / 260)
-    for _ in range(min(n, 60)):
+    for _ in range(min(n // 3, 20)):
         x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
         if ground.contains(Point(x, y)):
             parts.append(_blob(rng, x, y, rng.uniform(1.5, 4.5)))
     # a spacious chunk (campus, estates, government grounds) is lawn wherever nothing is built
     # or paved, with worn paths and bare patches; dense market chunks keep the bare earth
-    if bldg_cover is not None and bldg_cover < 0.22:
-        lawn = ground.difference(roads.buffer(0.8))
+    # only grounds that really are kept green: campus, government and sports grounds. Lagos
+    # neighbourhoods are built wall to wall, and their open bits are bare earth and concrete.
+    campus = [_poly_from(d).buffer(0) for d in layout.get("landuse", []) if d.get("class") in CAMPUS_LANDUSE]
+    if bldg_cover is not None and bldg_cover < 0.22 and campus:
+        lawn = ground.intersection(shapely.union_all(campus)).difference(roads.buffer(0.8))
         worn = [_blob(rng, rng.uniform(minx, maxx), rng.uniform(miny, maxy), rng.uniform(2.0, 5.0))
                 for _ in range(min(25, int(ground.area / 1500)))]
         if worn:
@@ -1544,7 +1551,7 @@ def _scatter_plants(grass, bare, cbox, zf, extra, grass_density=0.9, weed_densit
 LAWN_TREES = ("tree_a.glb", "tree_b.glb", "tree_c.glb", "tree_a.glb", "tree_young.glb", "palm_a.glb", "palm_royal.glb")
 
 
-def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 380.0, cap=45):
+def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 170.0, cap=110):
     """Shade trees and palms across open lawns, as on Lagos campuses and estates: clear of
     buildings, roads and the trees already there."""
     if lawn is None or lawn.is_empty:
@@ -1569,7 +1576,7 @@ def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 380.0,
         x, y = float(rng.uniform(x0, x1)), float(rng.uniform(y0, y1))
         if not prepared.contains(Point(x, y)):
             continue
-        if any((x - a) ** 2 + (y - b) ** 2 < 49 for a, b in have + pts):
+        if any((x - a) ** 2 + (y - b) ** 2 < 36 for a, b in have + pts):
             continue
         pts.append((x, y))
     if not pts:

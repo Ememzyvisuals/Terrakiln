@@ -189,6 +189,48 @@ def _hex(c):
 
 
 # ---------------------------------------------------------------- main
+# what a land-use class says a building is for: the walls, ground floor and roof follow from it,
+# anywhere in the world (each style pack supplies its own colours for each use)
+USE_OF = {"residential": "residential", "retail": "commercial", "commercial": "commercial",
+          "industrial": "industrial", "works": "industrial", "port": "industrial", "depot": "industrial",
+          "education": "institutional", "university": "institutional", "college": "institutional",
+          "school": "institutional", "hospital": "institutional", "clinic": "institutional",
+          "government": "institutional", "religious": "institutional", "military": "institutional"}
+
+
+def _use_at(poly, tree, lst):
+    if tree is None:
+        return None
+    c = poly.representative_point()
+    best = None
+    for i in tree.query(c):
+        p, u = lst[int(i)]
+        if p.contains(c) and (best is None or p.area < best[0]):
+            best = (p.area, u)
+    return best[1] if best else None
+
+
+def _apply_use(style: dict, use, area_m2: float, has_front: bool, cfg: dict, rng) -> None:
+    """Make a building look like what it is used for: sheds and plain walls in industrial land,
+    shopfronts along the road in commercial land, institutional blocks on campuses and hospitals."""
+    style["use"] = use or "mixed"
+    if use == "industrial":
+        style.update(ground_floor="plain", awning="none", sign_color=None, balconies="none",
+                     window_style="louvre_bars", ground_height=cfg.get("industrial_ground_height", 4.5),
+                     wall_color=str(rng.choice(cfg.get("industrial_wall_colors", ["#a7a59e", "#b9b4a8", "#8f9497"]))))
+        if area_m2 > 200 and style.get("roof") != "flat_parapet":
+            style["roof"] = "gable_zinc"
+    elif use == "commercial" and has_front and area_m2 >= 25:
+        if style.get("ground_floor") != "shops":
+            style.update(ground_floor="shops", ground_height=cfg["ground_height"],
+                         awning=str(rng.choice(["zinc", "fabric", "none"])))
+    elif use == "institutional":
+        style.update(ground_floor="plain" if area_m2 < 30 else "residential", awning="none", sign_color=None,
+                     window_style=str(rng.choice(["glass_bars", "louvre_bars", "glass"])))
+        if style.get("balconies") == "every_floor":
+            style["balconies"] = "none"
+
+
 def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     folder = area_dir(slug)
     area = Area.load(folder)
@@ -278,7 +320,16 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     place_tree = shapely.STRtree([p[0] for p in places]) if places else None
     road_tree = shapely.STRtree([r["line"] for r in car_lines]) if car_lines else None
 
+    lu_list = [(l["poly"], USE_OF.get(l["class"] or "", None)) for l in landuse]
+    lu_list = [x for x in lu_list if x[1]]
+    lu_tree = shapely.STRtree([x[0] for x in lu_list]) if lu_list else None
     raw_b = load_layer(folder, "buildings")
+    # the map misses many real buildings: add the built ground Google's 2.5D data shows
+    from .infill import missing_buildings
+    _ll = lambda g: shapely.transform(g, lambda a: np.column_stack(
+        proj.inv.transform(a[:, 0] + proj.x0, a[:, 1] + proj.y0)))
+    _ko = unary_union([roads_union.buffer(1.0), walks_union, water]).intersection(frame)
+    raw_b = raw_b + missing_buildings(folder / "raw", raw_b, _ll(_ko), log=log)
     buildings = []
     occupied = []
     # an outline drawn round a whole compound (a secretariat, a campus) is not one building
@@ -374,6 +425,8 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         style = pack.default_style(area_m2=area_m2, floors=floors, shops=shops,
                                    has_front=any(fronts), rect=rect, rng=rng)
         mapped = _mapped_style(r)  # what mappers tagged (roof shape, roof and wall colour) wins over guesses
+        use = _use_at(poly, lu_tree, lu_list)
+        _apply_use(style, use, area_m2, any(fronts), pack.cfg, rng)
         style.update(mapped)
         b = {
             "id": bid, "footprint": np.round(ext, 3).tolist(), "area": round(area_m2, 1),

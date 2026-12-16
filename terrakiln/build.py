@@ -278,7 +278,16 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
         if not relayout:
             log("  layout.json has edits: keeping it (pass relayout=True to start again from the map)")
     if relayout or not lp.exists():
+        # a facade pinned on a building by hand survives a fresh layout
+        pins = {}
+        if lp.exists():
+            for b in json.loads(lp.read_text()).get("buildings", []):
+                if b.get("style", {}).get("facade"):
+                    pins[b["id"]] = b["style"]["facade"]
         layout = build_layout(slug, pack, log=log)
+        for b in layout["buildings"]:
+            if b["id"] in pins:
+                b["style"]["facade"] = pins[b["id"]]
     else:
         layout = json.loads(lp.read_text())
     ensure_ids(layout)

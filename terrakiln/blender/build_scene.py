@@ -778,6 +778,13 @@ def render_views(views, cam, out: Path):
                     bx = [c[0] for c in ob.bound_box]; by = [c[1] for c in ob.bound_box]
                     mx = 0.8 / max(ob.scale.x, 1e-3); my = 0.8 / max(ob.scale.y, 1e-3)
                     near = (min(bx) - mx < lc.x < max(bx) + mx) and (min(by) - my < lc.y < max(by) + my)
+                    if not near and v["name"].startswith("front_") and ab.length > 1:
+                        # or when it stands in the near part of the frame, in front of the landmark
+                        oc = ob.matrix_world.translation.xy
+                        dv = oc - a2
+                        hf = math.atan(18.0 / max(cam.data.lens, 1.0)) + 0.08
+                        if 0 < dv.length < ab.length * 0.75 and abs(dv.angle_signed(ab, 0.0)) < hf:
+                            near = True
                     if not near and v["name"].startswith(("recipe", "landmark", "front_")):
                         # or when it stands in the line of sight to the landmark's front
                         bz = [c[2] for c in ob.bound_box]
