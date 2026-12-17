@@ -44,8 +44,10 @@ def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
     props = layout.setdefault("props", {})
     if not files:
         return 0
-    if not force and layout.get("people_version") == PEOPLE_VERSION and "person" in props:
-        return 0
+    cast = sorted(Path(f).name for f in files)
+    if not force and layout.get("people_version") == PEOPLE_VERSION and "person" in props \
+            and layout.get("people_cast") == cast:
+        return 0  # placed already, with the same models
     rng = np.random.default_rng(11)
     out = []
 
@@ -148,5 +150,6 @@ def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
         p["id"] = f"person_{i}"
     props["person"] = out
     layout["people_version"] = PEOPLE_VERSION
+    layout["people_cast"] = cast
     log(f"  people: {n_trade} traders, {n_walk} walking")
     return len(out)

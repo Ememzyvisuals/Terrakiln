@@ -1483,6 +1483,9 @@ def _grass_area(layout, cbox, ground, roads, bldg_cover=None):
     parts = [ _poly_from(d).buffer(0) for d in layout.get("landuse", []) if d.get("class") in GREEN_LANDUSE]
     if ground.is_empty or ground.area < 1:
         return Polygon()
+    if layout.get("ground_cover") == "satellite":
+        # the satellite photo already says where the ground is green: nothing to guess
+        return shapely.union_all(parts).intersection(ground) if parts else Polygon()
     minx, miny, maxx, maxy = ground.bounds
     n = int(ground.area / 260)
     for _ in range(min(n // 3, 20)):
@@ -1554,8 +1557,8 @@ LAWN_TREES = ("tree_a.glb", "tree_b.glb", "tree_c.glb", "tree_a.glb", "tree_youn
 def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 170.0, cap=110):
     """Shade trees and palms across open lawns, as on Lagos campuses and estates: clear of
     buildings, roads and the trees already there."""
-    if lawn is None or lawn.is_empty:
-        return
+    if lawn is None or lawn.is_empty or layout.get("canopy_trees"):
+        return  # trees already stand where the canopy map shows them
     keep = lawn
     if not bldg.is_empty:
         keep = keep.difference(bldg.buffer(5.0))

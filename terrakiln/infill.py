@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+import shapely.prepared
 from shapely.geometry import Polygon, box
 from shapely import affinity
 
@@ -63,9 +64,31 @@ def missing_buildings(raw: Path, mapped: list, keep_out, log=print) -> list[dict
     mapped: the fetched building rows (shapely geometry in lon/lat).
     keep_out: a lon/lat shapely geometry (roads, water) that no new building may touch.
     """
+    rows = []
+    # first Google's own building outlines (Open Buildings v3), where saved: real shapes
+    gp = raw / "google_open_buildings.json"
+    if gp.exists():
+        import json
+        from shapely.strtree import STRtree
+        have_ll = [r["geometry"] for r in mapped if r.get("geometry") is not None]
+        tree = STRtree(have_ll) if have_ll else None
+        ko_p = shapely.prepared.prep(keep_out) if keep_out is not None and not keep_out.is_empty else None
+        for g in json.loads(gp.read_text()):
+            if g.get("confidence", 0) < 0.7:
+                continue
+            poly = shapely.from_wkt(g["geometry"])
+            if tree is not None and any(poly.intersection(have_ll[int(i)]).area > 0.25 * poly.area
+                                        for i in tree.query(poly)):
+                continue
+            if ko_p is not None and ko_p.intersects(poly):
+                continue
+            rows.append({"id": "gob-" + hashlib.md5(g["geometry"].encode()).hexdigest()[:16],
+                         "geometry": poly, "source": "google_open_buildings_v3", "is_underground": False})
+        log(f"  buildings added from Google's outlines: {len(rows)}")
+        mapped = list(mapped) + rows
     p = raw / "heights_obt.tif"
     if not p.exists():
-        return []
+        return rows
     import rasterio
     from rasterio.features import rasterize, shapes
     from pyproj import Transformer
@@ -91,7 +114,7 @@ def missing_buildings(raw: Path, mapped: list, keep_out, log=print) -> list[dict
         built &= rasterize([(ko, 1)], out_shape=h.shape, transform=tr, all_touched=True) == 0
     # drop specks and thin edges left round mapped buildings
     built = ndimage.binary_opening(built, structure=np.ones((5, 5)))
-    rows = []
+    n_outline = len(rows)
     ko_m = to_m(keep_out) if keep_out is not None and not keep_out.is_empty else None
     for geom, v in shapes(built.astype(np.uint8), mask=built, transform=tr):
         if not v:
@@ -110,5 +133,5 @@ def missing_buildings(raw: Path, mapped: list, keep_out, log=print) -> list[dict
             rows.append({"id": f"gob-{hashlib.md5(f'{key}/{k}'.encode()).hexdigest()[:16]}",
                          "geometry": to_ll(c), "source": "google_open_buildings_2.5d",
                          "is_underground": False})
-    log(f"  missing buildings filled from Google 2.5D: {len(rows)}")
+    log(f"  missing buildings filled from Google 2.5D: {len(rows) - n_outline}")
     return rows

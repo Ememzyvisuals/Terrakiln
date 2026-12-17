@@ -269,6 +269,12 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                 landuse.append({"class": r.get("class"), "subtype": r.get("subtype"),
                                 "name": (r.get("names") or {}).get("primary"), "poly": p})
 
+    # ---- what the ground really is: green where the satellite photo is green
+    from .imagery import fetch_imagery, green_ground
+    sat_green = []
+    if fetch_imagery(folder / "raw", area.bbox, log=log):
+        sat_green = green_ground(folder / "raw", proj, frame.difference(water), log=log)
+
     # ---- roads and rail
     ground_roads, elevated, road_lines = [], [], []
     for r in load_layer(folder, "segments"):
@@ -461,11 +467,40 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     # ---- ground: whatever is left is open ground (yards, lots, plaza)
     ground = frame.difference(water)
 
+    canopy_used = False
     # ---- props by rules
     props = pack.place_props(car_lines=car_lines, sidewalks=sidewalks, roads=roads_union,
                              buildings=bld_union, landuse=landuse, water=water, frame=frame,
                              places=places, terrain=terrain, building_list=buildings)
     log(f"  props placed: {sum(len(v) for v in props.values())}")
+    # the green ground goes in after the props, so the rules for parks do not fill it with palms
+    for k, q in enumerate(sat_green):
+        landuse.append({"class": "grass", "subtype": "satellite", "name": f"satellite green {k}", "poly": q})
+    # real trees where the satellite photo shows crowns, sized by the canopy height map
+    from .imagery import tree_points
+    blocked = unary_union([bld_union.buffer(2.0), roads_union.buffer(1.5), water])
+    tp = tree_points(folder / "raw", proj, frame, blocked, log=log) if sat_green else []
+    if tp:
+        from .canopy import fetch_canopy, heights_at
+        fetch_canopy(folder / "raw", area.bbox, log=log)
+        Pf = pack.cfg["props"]
+        tfiles, pfiles = Pf["tree"]["files"], Pf.get("palm", {}).get("files") or []
+        arr = np.asarray(tp)
+        zs = terrain.z(arr[:, 0], arr[:, 1])
+        hs = heights_at(folder / "raw", proj, arr)
+        trng = np.random.default_rng(5)
+        trees, palms = [], []
+        for (x, y), z, hh in zip(tp, zs, hs):
+            sc = float(np.clip(hh / 9.0, 0.75, 1.5)) if hh and hh > 3 else float(trng.uniform(0.8, 1.25))
+            palm = pfiles and trng.random() < 0.18
+            lst, files = (palms, pfiles) if palm else (trees, tfiles)
+            lst.append({"file": str(files[int(trng.integers(len(files)))]), "x": round(x, 2), "y": round(y, 2),
+                        "z": round(float(z), 3), "heading": round(float(trng.uniform(0, 6.283)), 3),
+                        "scale": round(sc, 2), "source": "satellite"})
+        props["tree"] = [dict(t, id=f"tree_{i}") for i, t in enumerate(trees)]
+        n0 = len(props.get("palm", []))
+        props.setdefault("palm", []).extend(dict(t, id=f"palm_{n0 + i}") for i, t in enumerate(palms))
+        canopy_used = True
     if getattr(pack, "last_trade", None):
         log(f"  street trade: {pack.last_trade}")
 
@@ -523,6 +558,8 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "fences": fences,
         "props": props,
         "wires": pole_wires(props.get("pole", [])),
+        "canopy_trees": canopy_used,
+        "ground_cover": "satellite" if sat_green else "estimated",
     }
     if not terrain.flat:
         layout["terrain_grid"] = _terrain_grid(terrain, frame)
