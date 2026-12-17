@@ -61,3 +61,20 @@ the engine can add its own scattering and traffic on top.
 
 Look at every region of every render, at full size, against the satellite photo and street
 photos. A render is shown only when it is better than the last one everywhere.
+
+## 8. Targets: what good looks like
+
+These are the bars each part of a build is judged against. A render is not shown until it meets the target for its part.
+
+- **Lagos residential street (the main bar).** A Gbagada street made in Blender from phone photos: simple boxes with real photo textures. What makes it read as Lagos:
+  - a compound wall around every plot, with pillars, a coloured base band, coping, and one steel gate (sliding or double leaf) per plot
+  - the same fence kit, cut from one photo, repeated around every plot with small changes, so a whole street comes from a few photos
+  - two to four storey blocks behind the walls, with hip roofs in grey long-span sheet, balconies with railings, burglary-proof window bars, AC units on the walls and pipes down the face
+  - open concrete drains on both sides of the road, with slabs over them at each gate
+  - a dirt or broken road with ruts, sand, patchy grass along the edges and in the middle, and grass tufts at wall bases
+  - Method: project one photo per wall face, split it into wall, pillar and gate pieces, and instance those per plot edge. Our facade library and gate kit should work the same way.
+- **Edinburgh Old Town (Blender, 14 shots, one editable scene).** Dense old stone streets as one scene a person can edit and film. The target is the finish: every roof, chimney and window carries detail, and the whole place reads as one city, not a set of separate models.
+- **isometric.nyc.** A whole city as a pixel-art isometric map, made with an image model plus coding agents. The target is a second output style: once a place is built, render it as a clean isometric map in tiles you can pan and zoom.
+- **Istanbul metro in 3D.** Stations you can walk through and ride between. The target is that transport (rail, BRT, ferry routes) is part of a place, with stations as landmarks.
+- **Riyadh Isometric.** A city district as a stylised isometric model cut out on a white ground. The target is a clean "diorama" export of any area, for posters and social posts.
+- **Shanghai UE5 city (earlier video).** Facades built from rules, shop fronts with signs and goods, three times of day, and a night light show. The target for light and shop fronts.
