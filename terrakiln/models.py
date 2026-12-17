@@ -63,8 +63,25 @@ def assign_models(layout: dict, log=print, force: bool = False) -> int:
     props = layout.setdefault("props", {})
     if not lib:
         return 0
-    if not force and layout.get("models_version") == MODELS_VERSION and "building_model" in props:
+    # a region pack can limit the model library ("building_models": names, [] for none); Lagos uses all
+    from .stylepack import load_stylepack
+    pack = layout.get("stylepack") or "lagos"
+    try:
+        allowed = load_stylepack(pack).cfg.get("building_models")
+    except FileNotFoundError:
+        allowed = None
+    if allowed is not None:
+        lib = {k: v for k, v in lib.items() if k in allowed}
+    if not force and layout.get("models_version") == MODELS_VERSION and "building_model" in props \
+            and layout.get("models_pack", "lagos") == pack:
         return 0
+    layout["models_pack"] = pack
+    if not lib:  # this region has no stock models: every building is built from the pack's rules
+        for b in layout["buildings"]:
+            b.pop("model", None)
+        props["building_model"] = []
+        layout["models_version"] = MODELS_VERSION
+        return 1
     for b in layout["buildings"]:
         b.pop("model", None)
     rng = np.random.default_rng(5)

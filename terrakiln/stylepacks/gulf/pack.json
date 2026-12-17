@@ -1,0 +1,200 @@
+{
+ "extends": "global",
+ "name": "gulf",
+ "title": "Dubai and the Gulf",
+ "description": "Gulf suburbs and boulevards (Jumeirah, Al Barsha, Riyadh's villa districts): smooth sand and white stucco villas behind tall plain boundary walls, flat roofs with parapets, glass and tinted windows, clean asphalt, interlocking paving, sand in the open plots, date palms along the roads and in the gardens, big clean cars. No okadas, kekes, danfos, market stalls, open drains or overhead wires.",
+ "floors_by_area": [
+  [
+   40,
+   [
+    1
+   ]
+  ],
+  [
+   120,
+   [
+    1,
+    2,
+    2
+   ]
+  ],
+  [
+   400,
+   [
+    2,
+    2,
+    3
+   ]
+  ],
+  [
+   1500,
+   [
+    3,
+    4,
+    6,
+    8
+   ]
+  ],
+  [
+   100000,
+   [
+    6,
+    10,
+    14,
+    20
+   ]
+  ]
+ ],
+ "market_floor_bonus": 0,
+ "wall_colors": [
+  "#efe6d6",
+  "#e8dcc4",
+  "#f4efe6",
+  "#dcc9a8",
+  "#e9d8bb",
+  "#d8cbb4",
+  "#f2ece2"
+ ],
+ "base_colors": [
+  "#cdbb9c",
+  "#b9a888",
+  "#d6c7ab"
+ ],
+ "trim_colors": [
+  "#f6f3ee",
+  "#d8c9ad",
+  "#b49d7a"
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 1,
+  "hipped_min_rectangularity": 2.0,
+  "compound_min_rectangularity": 2.0
+ },
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "awnings": [
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised"
+  ],
+  "water_tank_chance": 0.0,
+  "grime": [
+   0.02,
+   0.12
+  ],
+  "sign_chance": 0.0,
+  "balconies": [
+   "none",
+   "none",
+   "every_floor"
+  ],
+  "flats": false,
+  "wall_ads": false
+ },
+ "street_rules": {
+  "compound_walls": true,
+  "wall_tints": [
+   "#e9dcc4",
+   "#efe6d6",
+   "#dcc9a8",
+   "#f2ece2"
+  ],
+  "sidewalk_tones": [
+   "#d9cdb8",
+   "#cfc1a8",
+   "#e1d6c3"
+  ],
+  "wall_bases": [
+   null,
+   null,
+   "#cdbb9c"
+  ],
+  "wall_heights": [
+   2.4,
+   2.7,
+   3.0
+  ],
+  "wall_lines": 0
+ },
+ "props": {
+  "street_tree": {
+   "as": "palm",
+   "files": [
+    "palm_a.glb",
+    "palm_b.glb",
+    "palm_c.glb"
+   ],
+   "spacing": 11,
+   "kerb_offset": 1.4,
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary"
+   ],
+   "chance": 0.9,
+   "radius": 1.2,
+   "jitter": 1.0
+  },
+  "palm": {
+   "files": [
+    "palm_a.glb",
+    "palm_b.glb",
+    "palm_c.glb"
+   ],
+   "park_spacing": 8,
+   "open_ground_chance": 0.03
+  },
+  "tree": {
+   "share": 0.25
+  },
+  "bush": {
+   "file": "bush.glb",
+   "spacing": 5,
+   "chance": 0.3
+  },
+  "car": {
+   "per_100m": {
+    "residential": 0.8,
+    "unclassified": 0.6,
+    "tertiary": 0.6,
+    "secondary": 0.5,
+    "primary": 0.4
+   }
+  },
+  "trade": {
+   "life": {
+    "spacing": 16.0,
+    "chance": {
+     "residential": 0.25,
+     "main": 0.0,
+     "market": 0.0
+    }
+   }
+  }
+ },
+ "texture_alias": {
+  "ground": "sand"
+ },
+ "building_models": [
+  "warehouse_flat",
+  "warehouse_hall",
+  "office_grid",
+  "office_curve",
+  "office_low",
+  "tower_slim",
+  "tower_stepped",
+  "tower_res"
+ ],
+ "people_rules": {
+  "density": 0.3,
+  "road_edge": 0.0
+ },
+ "satellite_palm_share": 0.6,
+ "texture_scale": {
+  "plaster": 2.0
+ }
+}

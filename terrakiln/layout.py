@@ -483,8 +483,12 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     if tp:
         from .canopy import fetch_canopy, heights_at
         fetch_canopy(folder / "raw", area.bbox, log=log)
-        Pf = pack.cfg["props"]
-        tfiles, pfiles = Pf["tree"]["files"], Pf.get("palm", {}).get("files") or []
+        Pf = {k: v for k, v in pack.cfg["props"].items() if v is not None}
+        tfiles, pfiles = Pf["tree"]["files"], (Pf.get("palm") or {}).get("files") or []
+        if pack.cfg.get("satellite_palm_share") is not None:
+            palm_share = pack.cfg["satellite_palm_share"]
+        else:
+            palm_share = 0.18
         arr = np.asarray(tp)
         zs = terrain.z(arr[:, 0], arr[:, 1])
         hs = heights_at(folder / "raw", proj, arr)
@@ -492,7 +496,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         trees, palms = [], []
         for (x, y), z, hh in zip(tp, zs, hs):
             sc = float(np.clip(hh / 9.0, 0.75, 1.5)) if hh and hh > 3 else float(trng.uniform(0.8, 1.25))
-            palm = pfiles and trng.random() < 0.18
+            palm = pfiles and trng.random() < palm_share
             lst, files = (palms, pfiles) if palm else (trees, tfiles)
             lst.append({"file": str(files[int(trng.integers(len(files)))]), "x": round(x, 2), "y": round(y, 2),
                         "z": round(float(z), 3), "heading": round(float(trng.uniform(0, 6.283)), 3),
@@ -523,10 +527,10 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     gate_roads = unary_union([r["line"].buffer(r["width"] / 2) for r in car_lines
                               if r["class"] in MAJOR[1:]] or [Polygon()])
     clear_grounds(buildings, major, log=log)
-    P = pack.cfg["props"]
+    P = {k: v for k, v in pack.cfg["props"].items() if v is not None}
     g_paved, g_lawns, fences = dress(buildings, props, roads=roads_union, sidewalks=sidewalks, water=water,
                                      walks=walks_union, terrain_z=terrain.z, car_files=P["car"]["files"],
-                                     tree_files=P["tree"]["files"], palm_files=P["palm"]["files"], gate_roads=gate_roads, log=log)
+                                     tree_files=P["tree"]["files"], palm_files=(P.get("palm") or {}).get("files") or [], gate_roads=gate_roads, log=log)
     if g_paved:
         walks_union = unary_union([walks_union] + g_paved).difference(roads_union)
         sidewalks = sidewalks.difference(unary_union(g_paved))
@@ -546,7 +550,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "slug": slug, "bbox": list(area.bbox), "epsg": proj.epsg,
         "origin_lonlat": [proj.lon0, proj.lat0],
         "frame": [frame.bounds[0], frame.bounds[1], frame.bounds[2], frame.bounds[3]],
-        "chunk_size": CHUNK, "stylepack": pack_name,
+        "chunk_size": CHUNK, "stylepack": pack_name, "street_rules": pack.cfg.get("street_rules", {}), "people_rules": pack.cfg.get("people_rules", {}),
         "terrain": {"flat": terrain.flat, "relief": round(getattr(terrain, "relief", 0.0), 2)},
         "buildings": buildings,
         "roads": pl(roads_union), "walkways": pl(walks_union), "sidewalks": pl(sidewalks),

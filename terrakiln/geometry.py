@@ -406,7 +406,7 @@ class BuildingMaker:
                 continue
             # a painted advert on a blank side wall (Lagos sells wall space to brands)
             ad_here = (not is_front and not party and L >= 5.5 and floors >= 2 and not self.hero
-                       and self.drng.random() < 0.22)
+                       and self.drng.random() < 0.22 and s.get("wall_ads", True))
             for f in range(floors):
                 fz = base + (0 if f == 0 else gh + (f - 1) * fh)
                 h = gh if f == 0 else fh
@@ -1595,7 +1595,10 @@ def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 170.0,
 
 def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     """Ground, water, roads, sidewalks with open drains, potholes, compound fences, lane marks.
-    Returns extra props (gates in the fences) for the chunk."""
+    Returns extra props (gates in the fences) for the chunk.
+    The style pack's street_rules switch the regional parts on and off (open drains, potholes,
+    sand on the road edges, compound walls), so New York or Dubai do not get Lagos streets."""
+    rules = layout.get("street_rules") or {}
     zf = terr
     extra = []
 
@@ -1719,7 +1722,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                                  [[0, 0], [L / 3, 0], [L / 3, 0.4], [0, 0.4]], rgb("#8d877b"))
     surface("roads", "asphalt", 0.02, WHITE, 6.0)
     # sand blown and washed onto the road edges, thickest by the kerb
-    if not roads_u.is_empty:
+    if not roads_u.is_empty and rules.get("road_dust", True):
         rc = roads_u.intersection(cbox)
         for w_, off in ((0.7, 0.03),):
             edge = rc.difference(roads_u.buffer(-w_))
@@ -1731,7 +1734,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     # open drains: the 0.6 m of sidewalk next to the road is a concrete channel with dark water,
     # bridged now and then by cover slabs, as along most Lagos streets
     drng = _rng_for(cbox, 29)
-    road_edge = roads_u.buffer(0.75)
+    road_edge = roads_u.buffer(0.75) if rules.get("open_drains", True) else Polygon()
+    side_tones = [rgb(c) for c in rules["sidewalk_tones"]] if rules.get("sidewalk_tones") else SIDEWALK_TONES
     for q in each("sidewalks"):
         drain = q.intersection(road_edge)
         walk = q.difference(road_edge) if not drain.is_empty else q
@@ -1739,9 +1743,10 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
             if wq.geom_type == "Polygon" and wq.area > 0.02:
                 for piece in cells(wq):
                     # worn, stained concrete, a little different slab to slab, with sand in places
-                    cap_polygon(buf, "concrete", piece, drape(0.16), SIDEWALK_TONES[int(drng.integers(len(SIDEWALK_TONES)))],
+                    cap_polygon(buf, "concrete", piece, drape(0.16), side_tones[int(drng.integers(len(side_tones)))],
                                 uvscale=3.0)
-                    cap_polygon(buf, "dust", piece, drape(0.168), WHITE, uvscale=6.0)
+                    if rules.get("sidewalk_dust", True):
+                        cap_polygon(buf, "dust", piece, drape(0.168), WHITE, uvscale=6.0)
         for dq in getattr(drain, "geoms", [drain]):
             if dq.geom_type != "Polygon" or dq.area < 0.05:
                 continue
@@ -1785,7 +1790,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     for q in each("sidewalks"):
         q = shapely.geometry.polygon.orient(q, 1.0)
         # many Lagos kerbs are painted in black and white blocks, the paint worn and dusty
-        striped = drng.random() < 0.55
+        striped = drng.random() < 0.55 and rules.get("kerb_paint", True)
         # kerb faces: with ccw shells and cw holes the outside is always on the right
         for ring in [q.exterior] + list(q.interiors):
             c = np.asarray(ring.coords)
@@ -1812,7 +1817,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                              [[t0 * L / 3, 0], [t1 * L / 3, 0], [t1 * L / 3, 0.07], [t0 * L / 3, 0.07]], col)
     # potholes on the smaller streets: ragged patches of wet laterite, some holding water
     prng = _rng_for(cbox, 41)
-    for r in layout["road_lines"]:
+    for r in (layout["road_lines"] if rules.get("potholes", True) else []):
         if r["class"] not in ("residential", "unclassified", "tertiary", "service"):
             continue
         line = LineString(r["coords"])
@@ -1852,8 +1857,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     shopb = [Polygon(b["footprint"]).buffer(15) for b in layout["buildings"]
              if (b.get("style") or {}).get("ground_floor") == "shops" and Polygon(b["footprint"]).intersects(near)]
     hero_zone = shapely.union_all([hero_zone] + shopb) if shopb else hero_zone
-    tints = [rgb("#e8e2d4"), rgb("#d9c9a8"), rgb("#c8d2d4"), rgb("#d8b99a"), rgb("#b9c2a4")]
-    for d in layout["sidewalks"]:
+    tints = [rgb(c) for c in rules.get("wall_tints", ["#e8e2d4", "#d9c9a8", "#c8d2d4", "#d8b99a", "#b9c2a4"])]
+    for d in (layout["sidewalks"] if rules.get("compound_walls", True) else []):
         sp = _poly_from(d)
         if not sp.is_valid:
             sp = sp.buffer(0)
@@ -1891,7 +1896,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     if ok:
                         run.append((a, b, nr))
                     if (not ok or i == len(c) - 2) and run:
-                        _fence_run(buf, run, zf, tint, frng, extra)
+                        _fence_run(buf, run, zf, tint, frng, extra, rules)
                         run = []
 
     # walls round landmark grounds, with an iron gate where they come closest to the road
@@ -2059,10 +2064,15 @@ def _road_markings(layout, cbox, zf, buf):
 _FENCE_BASES = [(0.61, 0.33, 0.22), (0.46, 0.45, 0.42), (0.55, 0.50, 0.40), None]
 
 
-def _fence_style(tint, rng):
-    base = _FENCE_BASES[int(rng.integers(len(_FENCE_BASES)))]
+def _fence_style(tint, rng, rules=None):
+    """One compound wall's look. The region pack can change it through street_rules:
+    wall_bases (hex colours, null for none), wall_heights, wall_lines (most groove lines)."""
+    rules = rules or {}
+    bases = [None if c is None else tuple(rgb(c)[:3]) for c in rules["wall_bases"]] if "wall_bases" in rules else _FENCE_BASES
+    base = bases[int(rng.integers(len(bases)))]
     return {"tint": tint, "base": None if base is None else rgb_tuple(base),
-            "h": float(rng.choice([2.1, 2.4, 2.7])), "lines": int(rng.integers(0, 3)),
+            "h": float(rng.choice(rules.get("wall_heights", [2.1, 2.4, 2.7]))),
+            "lines": int(rng.integers(0, rules.get("wall_lines", 2) + 1)),
             "pier": float(rng.choice([2.8, 3.2, 3.6]))}
 
 
@@ -2070,11 +2080,11 @@ def rgb_tuple(c):
     return np.array([float(x) for x in c] + [1.0])
 
 
-def _fence_run(buf, run, zf, tint, rng, extra):
+def _fence_run(buf, run, zf, tint, rng, extra, rules=None):
     total = sum(float(np.hypot(*(b - a))) for a, b, _ in run)
     if total < 3:
         return
-    st = _fence_style(tint, rng)
+    st = _fence_style(tint, rng, rules)
     # one gate per plot: plots are 12 to 20 m wide along the street
     gates = []
     if total > 9:

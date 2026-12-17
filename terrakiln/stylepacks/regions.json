@@ -1,0 +1,25 @@
+{
+ "note": "How a place picks its style pack. Rules are tried in order: the first city box that holds the place, then its country, then its part of the world, then the fallback. A pack that is not built yet falls through to the next rule.",
+ "cities": [
+  {"name": "New York City", "bbox": [-74.27, 40.49, -73.68, 40.92], "pack": "nyc"},
+  {"name": "Dubai", "bbox": [54.9, 24.6, 55.65, 25.45], "pack": "gulf"},
+  {"name": "Abu Dhabi", "bbox": [54.2, 24.2, 54.75, 24.6], "pack": "gulf"},
+  {"name": "Edinburgh", "bbox": [-3.35, 55.88, -3.07, 55.99], "pack": "uk_oldtown"},
+  {"name": "Abuja", "bbox": [7.25, 8.85, 7.6, 9.2], "pack": "abuja"},
+  {"name": "Kano", "bbox": [8.42, 11.9, 8.62, 12.1], "pack": "kano"},
+  {"name": "Lagos", "bbox": [2.7, 6.35, 3.75, 6.75], "pack": "lagos"}
+ ],
+ "countries": {
+  "NG": "lagos",
+  "AE": "gulf", "SA": "gulf", "QA": "gulf", "KW": "gulf", "BH": "gulf", "OM": "gulf",
+  "GB": "uk_oldtown", "IE": "uk_oldtown",
+  "US": "north_america", "CA": "north_america"
+ },
+ "subregions": {
+  "Western Africa": "lagos",
+  "Western Asia": "gulf",
+  "Northern Europe": "uk_oldtown",
+  "Northern America": "north_america"
+ },
+ "fallback": "global"
+}

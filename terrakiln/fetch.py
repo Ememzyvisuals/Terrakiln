@@ -102,7 +102,7 @@ def geocode(place: str) -> tuple:
     import requests
     r = requests.get("https://nominatim.openstreetmap.org/search",
                      params={"q": place, "format": "json", "limit": 1},
-                     headers={"User-Agent": "terrakiln/0.1"}, timeout=30)
+                     headers={"User-Agent": "TerrakilnBot/0.7 (open-source map-to-3D builder)"}, timeout=30)
     r.raise_for_status()
     hits = r.json()
     if not hits:
@@ -195,7 +195,7 @@ def fetch_osm_extras(bbox: tuple) -> list[dict]:
     out tags center;"""
     try:
         r = requests.post("https://overpass-api.de/api/interpreter", data={"data": q},
-                          headers={"User-Agent": "terrakiln/0.1"}, timeout=90)
+                          headers={"User-Agent": "TerrakilnBot/0.7 (open-source map-to-3D builder)"}, timeout=90)
         r.raise_for_status()
         return [{"osm_id": el["id"], "lat": el["center"]["lat"], "lon": el["center"]["lon"],
                  "tags": el.get("tags", {})}

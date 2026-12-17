@@ -158,12 +158,16 @@ def kinds_of(f: dict) -> list[str]:
     return [k] if isinstance(k, str) else list(k)
 
 
-def prepare(out: Path, log=print) -> list[dict]:
+def prepare(out: Path, log=print, regions: list | None = None) -> list[dict]:
     """Write the colour variants of every facade into the build's photo folder and return them
-    as material names with their measurements."""
+    as material names with their measurements. Each photo belongs to a region (facade.json
+    "region", "lagos" when unset), and a build only uses the regions its style pack names, so a
+    Lagos wall never turns up in Dubai."""
     out.mkdir(parents=True, exist_ok=True)
     variants = []
     for f in library():
+        if regions is not None and f.get("region", "lagos") not in regions:
+            continue
         src = np.asarray(Image.open(f["image"]).convert("RGB")).astype(np.float32)
         looks = [(k, np.clip(src * np.array(mul, np.float32), 0, 255)) for k, mul in TINTS.items()]
         if f.get("recolour"):
@@ -182,7 +186,7 @@ def goods_dir() -> Path:
     return Path(os.environ.get("TERRAKILN_GOODS") or Path.home() / ".terrakiln" / "goods")
 
 
-def prepare_goods(out: Path, log=print) -> list[dict]:
+def prepare_goods(out: Path, log=print, regions: list | None = None) -> list[dict]:
     """Photos of real shop stock (bolts of fabric on shelves, cloth hung on rails), kept in
     ~/.terrakiln/goods/<name>.jpg with goods.json giving each card's kind ("back": the back of an
     open shop, "hang": cloth hung outside) and its width over height. Open shops show them."""
@@ -195,6 +199,8 @@ def prepare_goods(out: Path, log=print) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     cards = []
     for name, m in sorted(meta.items()):
+        if regions is not None and m.get("region", "lagos") not in regions:
+            continue
         src = d / f"{name}.jpg"
         if not src.exists():
             continue

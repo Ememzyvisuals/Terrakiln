@@ -177,6 +177,7 @@ def dress(buildings, props, *, roads, sidewalks, water, walks, terrain_z, car_fi
                 if not ok.contains(q):
                     continue
                 use_palm = kind == "palm" or (kind == "mixed" and rng.random() < 0.5)
+                use_palm = use_palm and bool(palm_files)
                 files = palm_files if use_palm else tree_files
                 add("palm" if use_palm else "tree", files[int(rng.integers(len(files)))], q.x, q.y,
                     rng.uniform(0, 2 * math.pi), rng.uniform(0.9, 1.15))
@@ -238,7 +239,7 @@ def _entrance(b, fp, zone, g, paved, lawns, add, palm_files, rng):
             while 4 + k * step < dl - 4:
                 for sgn in (1, -1):
                     pt = g + dv * (4 + k * step) + nr * sgn * 5.2
-                    if zone.buffer(-0.8).contains(Point(*pt)) and not fp.buffer(2).contains(Point(*pt)):
+                    if palm_files and zone.buffer(-0.8).contains(Point(*pt)) and not fp.buffer(2).contains(Point(*pt)):
                         add("palm", palm_files[int(rng.integers(len(palm_files)))], pt[0], pt[1],
                             rng.uniform(0, 2 * math.pi), rng.uniform(0.95, 1.1))
                 k += 1

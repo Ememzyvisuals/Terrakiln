@@ -129,9 +129,28 @@ def make_water_normal(size=1024, seed=5):
     return img
 
 
+TEX_SCALE: dict = {}  # texture set -> UV scale, from the pack's "texture_scale"
+
+
+def _scale_uvs(m, tex: str, k: float):
+    nt = m.node_tree
+    imgs = [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image and n.image.name.startswith(tex + "_")]
+    if not imgs:
+        return
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (k, k, 1.0)
+    nt.links.new(uv.outputs["UV"], mp.inputs["Vector"])
+    for n in imgs:
+        nt.links.new(mp.outputs["Vector"], n.inputs["Vector"])
+
+
 def make_material(name: str, pack: Path, tex_size: int | None):
     base, lit = (name.split("_lit_") + [None])[:2] if "_lit_" in name else (name, None)
     m = _make_material(name, base, pack, tex_size)
+    tex = MATERIALS.get(base, (None,))[0]
+    if tex and TEX_SCALE.get(tex) and m.node_tree:
+        _scale_uvs(m, tex, float(TEX_SCALE[tex]))
     if lit:
         m["tk_lit"] = lit  # read by night previews and by games that switch the lights on
         if NIGHT:
@@ -898,10 +917,14 @@ def main(argv=None):
     ap.add_argument("--flythrough", help="flythrough.json: {fps, seconds, keys: [{loc, look_at, lens}]}")
     ap.add_argument("--fly-samples", type=int, default=10)
     a = ap.parse_args(argv)
-    global PHOTOS, NIGHT
+    global PHOTOS, NIGHT, TEX_SCALE
     PHOTOS = Path(a.photos)
     NIGHT = a.night
     chunks, pack, out = Path(a.chunks), Path(a.pack), Path(a.out)
+    try:  # a region pack can draw a scan smaller or larger (New York brick is finer than Lagos plaster)
+        TEX_SCALE = json.loads((pack / "pack.json").read_text()).get("texture_scale", {}) or {}
+    except Exception:  # noqa: BLE001
+        TEX_SCALE = {}
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     reset()

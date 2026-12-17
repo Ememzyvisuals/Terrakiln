@@ -262,13 +262,19 @@ def flythrough_path(layout: dict, views: list, target: str | None, seconds: floa
     return {"fps": fps, "seconds": seconds, "target": tv["name"], "keys": keys}
 
 
-def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, render: bool = True,
+def build_area(slug: str, pack: str | None = None, out: str | Path | None = None, render: bool = True,
                export: bool = True, blend: bool = True, compress: bool = True, samples: int = 24,
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
                relayout: bool | None = None, night: bool = False, flythrough: float = 0.0,
                fly_target: str | None = None, log=print) -> dict:
     t0 = time.time()
     folder = area_dir(slug)
+    if not pack:  # pick the region's pack from where the area is on earth
+        from .fetch import Area
+        from .regions import pack_for_bbox
+        pick = pack_for_bbox(Area.load(folder).bbox)
+        pack = pick["pack"]
+        log(f"style pack: {pack} ({pick['why']})")
     out = Path(out) if out else folder / "build"
     out.mkdir(parents=True, exist_ok=True)
     log(f"[1/4] layout for {slug}")
@@ -316,13 +322,14 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     if buffers.exists():
         shutil.rmtree(buffers)
     facades = []
+    photo_regions = load_stylepack(pack).cfg.get("photo_regions", ["lagos"])
     if layout.get("photo_facades", True):
         from .facades import prepare as prepare_facades
-        facades = prepare_facades(photos_dir, log)
+        facades = prepare_facades(photos_dir, log, regions=photo_regions)
     goods = []
     if layout.get("photo_goods", True):
         from .facades import prepare_goods
-        goods = prepare_goods(photos_dir, log)
+        goods = prepare_goods(photos_dir, log, regions=photo_regions)
     views = views or pick_views(layout)
     # a landmark's signs go on the face its front view looks at
     by_id = {b["id"]: b for b in layout["buildings"]}
@@ -336,7 +343,7 @@ def build_area(slug: str, pack: str = "lagos", out: str | Path | None = None, re
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))
-    cmd = blender_command() + ["--chunks", str(buffers), "--pack", str(load_stylepack(pack).folder),
+    cmd = blender_command() + ["--chunks", str(buffers), "--pack", str(load_stylepack(pack).blender_dir(out / "pack")),
                                "--out", str(out), "--photos", str(photos_dir), "--views", str(out / "views.json"),
                                "--samples", str(samples), "--res", res]
     if blend:

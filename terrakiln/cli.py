@@ -16,7 +16,7 @@ def main(argv=None):
     f.add_argument("--force", action="store_true")
     b = sub.add_parser("build", help="build GLB chunks, a .blend and previews")
     b.add_argument("slug")
-    b.add_argument("--pack", default="lagos")
+    b.add_argument("--pack", default=None, help="style pack (default: picked from where the area is, see stylepacks/regions.json)")
     b.add_argument("--out")
     b.add_argument("--no-render", action="store_true")
     b.add_argument("--no-export", action="store_true")

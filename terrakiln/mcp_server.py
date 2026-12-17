@@ -139,7 +139,7 @@ def landmark_photo_sheet(slug: str, landmark: str):
 
 
 @server.tool()
-def build_area(slug: str, stylepack: str = "lagos", render: bool = True, export: bool = True,
+def build_area(slug: str, stylepack: str | None = None, render: bool = True, export: bool = True,
                samples: int = 24, resolution: str = "1280x720", night: bool = False,
                start_again: bool = False) -> dict:
     """Build the area: layout, geometry, then Blender in its own process. Writes GLB chunks

@@ -124,6 +124,10 @@ def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
     # walkers along the pavements, many more where the stalls are
     stree = shapely.STRtree([Point(s["x"], s["y"]) for s in stalls]) if stalls else None
     n_walk = 0
+    # the region pack says how busy the pavements are and whether people walk in the road
+    # (Lagos: yes, at the edge; New York and Dubai: no)
+    pr = layout.get("people_rules") or {}
+    dens, edge = pr.get("density", 1.0), pr.get("road_edge", 1.0)
     for rl in layout.get("road_lines", []):
         if rl["class"] in ("motorway", "service"):
             continue
@@ -137,11 +141,11 @@ def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
             h = math.atan2(q.y - p.y, q.x - p.x)
             nx, ny = -math.sin(h), math.cos(h)
             for side in (-1, 1):
-                if rng.random() > (0.75 if busy else 0.35):
+                if rng.random() > (0.75 if busy else 0.35) * dens:
                     continue
                 on_walk = True
                 off = w / 2 + rng.uniform(0.6, 2.4)
-                if rng.random() < (0.25 if busy else 0.15):   # people walk the road edge too
+                if rng.random() < (0.25 if busy else 0.15) * edge:   # people walk the road edge too
                     off, on_walk = w / 2 - rng.uniform(0.3, 0.9), False
                 x, y = p.x + nx * off * side, p.y + ny * off * side
                 if on_walk and not walk.contains(Point(x, y)):
