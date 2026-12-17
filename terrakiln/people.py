@@ -14,7 +14,9 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-PEOPLE_VERSION = 1
+PEOPLE_VERSION = 2
+# work clothes are rare on a market street: a builder in a hard hat shows up now and then
+RARE = {"construction": 0.25, "cm0": 0.25}
 SIDEWALK_TOP = 0.15   # pavements stand this far above the road
 SKIP_NEAR = ("litter", "bush", "wire", "tree", "palm", "plantain")
 
@@ -41,6 +43,8 @@ def _heading_facing(phi: float) -> float:
 
 def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
     files = people_files()
+    wts = np.array([min([v for k, v in RARE.items() if k in Path(f).name.lower()] or [1.0]) for f in files], float)
+    wts = wts / wts.sum() if len(files) else wts
     props = layout.setdefault("props", {})
     if not files:
         return 0
@@ -88,7 +92,7 @@ def add_people(layout: dict, terrain, log=print, force: bool = False) -> int:
 
     def put(x, y, phi, on_walk):
         z = float(terrain(np.array([x]), np.array([y]))[0]) + (SIDEWALK_TOP if on_walk else 0.0)
-        out.append({"file": str(rng.choice(files)), "x": round(float(x), 2), "y": round(float(y), 2),
+        out.append({"file": str(rng.choice(files, p=wts)), "x": round(float(x), 2), "y": round(float(y), 2),
                     "z": round(z, 2), "heading": round(_heading_facing(phi + rng.uniform(-0.35, 0.35)), 3),
                     "scale": round(float(rng.uniform(0.93, 1.06)), 3)})
         mine.append(Point(x, y))

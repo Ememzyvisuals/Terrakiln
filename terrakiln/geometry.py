@@ -1873,7 +1873,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     a, b = c[i], c[i + 1]
                     L = float(np.hypot(*(b - a)))
                     m = Point(*(a + b) / 2)
-                    ok = L > 1e-3 and roads_u.distance(m) > 0.9 and bldg.distance(m) > 4.0 and not water.contains(m) \
+                    ok = L > 1e-3 and roads_u.distance(m) > 0.9 and bldg.distance(m) > 2.2 and not water.contains(m) \
                         and not hero_zone.contains(m)
                     if ok:
                         v = (b - a) / L
@@ -2054,42 +2054,112 @@ def _road_markings(layout, cbox, zf, buf):
             _paint_quad(buf, zf, s1 - side * 0.15, s1 - side * (w / 2 - 0.3), 0.2, white)
 
 
+# Lagos compound walls (the Gbagada street look): block wall with a darker base band and a
+# moulded line or two, square pillars every few metres with caps, and one steel gate per plot.
+_FENCE_BASES = [(0.61, 0.33, 0.22), (0.46, 0.45, 0.42), (0.55, 0.50, 0.40), None]
+
+
+def _fence_style(tint, rng):
+    base = _FENCE_BASES[int(rng.integers(len(_FENCE_BASES)))]
+    return {"tint": tint, "base": None if base is None else rgb_tuple(base),
+            "h": float(rng.choice([2.1, 2.4, 2.7])), "lines": int(rng.integers(0, 3)),
+            "pier": float(rng.choice([2.8, 3.2, 3.6]))}
+
+
+def rgb_tuple(c):
+    return np.array([float(x) for x in c] + [1.0])
+
+
 def _fence_run(buf, run, zf, tint, rng, extra):
     total = sum(float(np.hypot(*(b - a))) for a, b, _ in run)
     if total < 3:
         return
-    gate_at = total / 2 if total > 9 and rng.random() < 0.7 else None
+    st = _fence_style(tint, rng)
+    # one gate per plot: plots are 12 to 20 m wide along the street
+    gates = []
+    if total > 9:
+        plot = float(rng.uniform(12.0, 20.0))
+        g = min(plot / 2, total / 2)
+        while g < total - 2.5:
+            if rng.random() < 0.85:
+                gates.append(g + float(rng.uniform(-2.0, 2.0)))
+            g += plot
+    gw = 3.0
     t = 0.0
+    next_pier = 0.0
     for a, b, nr in run:
         L = float(np.hypot(*(b - a)))
-        if gate_at is not None and t <= gate_at < t + L and L > 0:
-            k = (gate_at - t) / L
-            g = a + (b - a) * k
-            v = (b - a) / L
-            # leave a 3 m opening and hang a gate in it
-            gz = float(zf(g[0:1], g[1:2])[0]) + 0.16
-            p = g + nr * 0.1
-            extra.append({"kind": "iron_gate", "file": "iron_gate.glb", "x": round(float(p[0]), 3),
-                          "y": round(float(p[1]), 3), "z": round(gz, 3),
-                          "heading": round(math.atan2(-nr[1], -nr[0]), 4), "scale": [1.0, 3.0 / 2.92, 2.1 / 2.9]})
-            for s0, s1 in ((0.0, k * L - 1.5), (k * L + 1.5, L)):
-                if s1 - s0 > 0.2:
-                    _fence_piece(buf, a + v * s0, a + v * s1, nr, zf, tint)
-            gate_at = None
-        else:
-            _fence_piece(buf, a, b, nr, zf, tint)
+        if L <= 0:
+            continue
+        v = (b - a) / L
+        cuts = [(0.0, L)]
+        for gpos in gates:
+            if t - gw / 2 - 0.3 < gpos < t + L + gw / 2 + 0.3:
+                k = gpos - t
+                if 0 <= k <= L:
+                    p = a + v * k
+                    gz = float(zf(p[0:1], p[1:2])[0]) + 0.16
+                    q = p + nr * 0.1
+                    extra.append({"kind": "iron_gate", "file": "iron_gate.glb", "x": round(float(q[0]), 3),
+                                  "y": round(float(q[1]), 3), "z": round(gz, 3),
+                                  "heading": round(math.atan2(-nr[1], -nr[0]), 4),
+                                  "scale": [1.0, gw / 2.92, min(st["h"], 2.4) / 2.9]})
+                    # gate pillars either side, a little taller than the wall
+                    for e in (-1, 1):
+                        pp = p + v * e * (gw / 2 + 0.2)
+                        _fence_pier(buf, pp, nr, v, zf, st, tall=0.35)
+                new = []
+                for s0, s1 in cuts:
+                    lo, hi = k - gw / 2 - 0.2, k + gw / 2 + 0.2
+                    if hi <= s0 or lo >= s1:
+                        new.append((s0, s1))
+                        continue
+                    if lo - s0 > 0.05:
+                        new.append((s0, lo))
+                    if s1 - hi > 0.05:
+                        new.append((hi, s1))
+                cuts = new
+        for s0, s1 in cuts:
+            _fence_piece(buf, a + v * s0, a + v * s1, nr, zf, tint, st)
+        # piers at a steady spacing along the whole run, skipping gate openings
+        while next_pier <= t + L:
+            k = next_pier - t
+            if all(abs(next_pier - gpos) > gw / 2 + 0.6 for gpos in gates):
+                _fence_pier(buf, a + v * k, nr, v, zf, st)
+            next_pier += st["pier"]
         t += L
 
 
-def _fence_piece(buf, a, b, nr, zf, tint):
+def _fence_pier(buf, p, nr, v, zf, st, tall=0.15):
+    z = float(zf(p[0:1], p[1:2])[0]) + 0.1
+    q = p + nr * 0.12
+    heading = math.atan2(v[1], v[0])
+    h = st["h"] + tall
+    box_oriented(buf, "plaster", (q[0], q[1], z), (0.36, 0.36, h), heading, st["tint"], uvscale=2.0)
+    if st["base"] is not None:
+        box_oriented(buf, "plaster", (q[0], q[1], z), (0.39, 0.39, 0.62), heading, st["base"], uvscale=2.0)
+    box_oriented(buf, "concrete", (q[0], q[1], z + h), (0.44, 0.44, 0.1), heading, rgb("#b1ab9f"), uvscale=1.0)
+
+
+def _fence_piece(buf, a, b, nr, zf, tint, st=None):
     L = float(np.hypot(*(b - a)))
     if L < 0.1:
         return
+    h = 2.1 if st is None else st["h"]
     mid = (a + b) / 2 + nr * 0.12
     z = float(zf(mid[0:1], mid[1:2])[0]) + 0.1
     heading = math.atan2(b[1] - a[1], b[0] - a[0])
-    box_oriented(buf, "plaster", (mid[0], mid[1], z), (L + 0.02, 0.2, 2.1), heading, tint, uvscale=3.0)
-    box_oriented(buf, "concrete", (mid[0], mid[1], z + 2.1), (L + 0.04, 0.26, 0.06), heading, rgb("#a9a397"),
+    box_oriented(buf, "plaster", (mid[0], mid[1], z), (L + 0.02, 0.2, h), heading, tint, uvscale=3.0)
+    if st is not None and st["base"] is not None:
+        # darker painted base band, as on most Lagos compound walls
+        box_oriented(buf, "plaster", (mid[0], mid[1], z), (L + 0.02, 0.23, 0.6), heading, st["base"], uvscale=3.0)
+    if st is not None:
+        # moulded grooves two thirds of the way up
+        dark = np.array([tint[0] * 0.72, tint[1] * 0.72, tint[2] * 0.72, 1.0])
+        for i in range(st["lines"]):
+            box_oriented(buf, "plaster", (mid[0], mid[1], z + h * 0.62 + i * 0.12), (L + 0.02, 0.215, 0.035),
+                         heading, dark, uvscale=3.0)
+    box_oriented(buf, "concrete", (mid[0], mid[1], z + h), (L + 0.04, 0.28, 0.07), heading, rgb("#a9a397"),
                  uvscale=1.5)
 
 

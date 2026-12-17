@@ -597,6 +597,24 @@ def add_haze(sc, color=(0.80, 0.78, 0.72), strength=0.38):
         log("haze skipped:", e)
 
 
+def add_bloom(ng, threshold=1.0, strength=0.55, size=0.75):
+    """Glow round lamps, lit signs and windows at night, as a game engine's bloom does: a glare
+    node in bloom mode between the haze mix and the output."""
+    try:
+        out = next(n for n in ng.nodes if n.bl_idname == "NodeGroupOutput")
+        src = out.inputs[0].links[0].from_socket
+        g = ng.nodes.new("CompositorNodeGlare")
+        g.inputs["Type"].default_value = "Bloom"
+        g.inputs["Quality"].default_value = "High"
+        g.inputs["Threshold"].default_value = threshold
+        g.inputs["Strength"].default_value = strength
+        g.inputs["Size"].default_value = size
+        ng.links.new(src, g.inputs["Image"])
+        ng.links.new(g.outputs[0], out.inputs[0])
+    except Exception as e:
+        log("bloom skipped:", e)
+
+
 def _heads(ob):
     """Lamp heads of a street light: the tips of its arms at the top of the mesh, in world space."""
     me = ob.data
@@ -630,6 +648,7 @@ def setup_night(seed=7, markers: dict | None = None):
         for n in hz.nodes:
             if n.bl_idname == "ShaderNodeMix":
                 n.inputs[7].default_value = (0.012, 0.016, 0.026, 1)
+        add_bloom(hz)
     nt = sc.world.node_tree
     for n in list(nt.nodes):
         if n.type != "OUTPUT_WORLD":
