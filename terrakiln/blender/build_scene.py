@@ -705,16 +705,16 @@ def setup_night(seed=7, markers: dict | None = None):
     ramp.color_ramp.elements[0].position = 0.0
     ramp.color_ramp.elements[0].color = (0.10, 0.055, 0.028, 1)   # orange city glow at the horizon
     ramp.color_ramp.elements[1].position = 0.4
-    ramp.color_ramp.elements[1].color = (0.006, 0.009, 0.024, 1)
+    ramp.color_ramp.elements[1].color = (0.009, 0.013, 0.034, 1)
     nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 1.0
     nt.links.new(bg.outputs["Background"], nt.nodes["World Output"].inputs["Surface"])
     for ob in list(bpy.data.objects):
         if ob.type == "LIGHT" and ob.data.type == "SUN":
-            ob.data.energy = 0.09
+            ob.data.energy = 0.2     # moonlight: enough to read walls and roofs, as in a game's night
             ob.data.color = (0.62, 0.72, 1.0)
             ob.rotation_euler = (math.radians(30), 0, math.radians(60))
-    sc.view_settings.exposure = 0.9
+    sc.view_settings.exposure = 1.25
     n_l = 0
 
     def light(kind, loc, energy, color, size, name):
@@ -769,6 +769,12 @@ def setup_night(seed=7, markers: dict | None = None):
             for h in _heads(ob):
                 light("SPOT", h, 1400.0, col, 0.18, f"night_streetlight_{n_l}")
                 lamp_glow(h + Vector((0, 0, 0.06)), col)
+        elif k == "iron_gate" and rng.random() < 0.65:
+            # a security bulb over the compound gate, run off the generator: warm old bulb or white LED
+            col = (1.0, 0.66, 0.36) if rng.random() < 0.55 else (0.9, 0.96, 1.0)
+            p = ob.matrix_world.translation
+            light("POINT", Vector((p.x, p.y, p.z + 3.0)), 240.0, col, 0.05, f"night_gate_{n_l}")
+            lamp_glow(Vector((p.x, p.y, p.z + 2.95)), col)
         elif k in ("stall", "kiosk") and rng.random() < (0.35 if k == "stall" else 0.7):
             col = (1.0, 0.7, 0.42) if rng.random() < 0.4 else (0.92, 0.97, 1.0)
             p = ob.matrix_world.translation

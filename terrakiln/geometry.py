@@ -304,7 +304,7 @@ class BuildingMaker:
         # out and there is no generator; the rest show a share of rooms lit, mostly by white LED and
         # fluorescent tubes, some by warm bulbs. Its own rng so the daytime look does not move.
         self.lrng = np.random.default_rng(s.get("seed", 1) + 15485863)
-        self.lit_frac = float(self.lrng.choice([0.0, 0.0, 0.12, 0.25, 0.4, 0.6]))
+        self.lit_frac = float(self.lrng.choice([0.0, 0.15, 0.25, 0.35, 0.5, 0.65]))
         self.lit_warm = float(self.lrng.uniform(0.35, 0.8))
         ext = np.asarray(b["footprint"], dtype=np.float64)
         n_e = len(ext)
