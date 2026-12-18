@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -263,6 +264,14 @@ def _apply_use(style: dict, use, area_m2: float, has_front: bool, cfg: dict, rng
             style["balconies"] = "none"
 
 
+def _norm_name(s):
+    """A building or article name for matching: no brackets, spaces or punctuation, lower case."""
+    if not s:
+        return ""
+    s = re.sub(r"[(（].*?[)）]", "", str(s))
+    return re.sub(r"[\s\-_.,'·・]", "", s).lower()
+
+
 def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     folder = area_dir(slug)
     area = Area.load(folder)
@@ -398,6 +407,30 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         except Exception:
             _cents.append(Point(1e9, 1e9))
     _ctree = shapely.STRtree(_cents)
+    # real heights of named towers (Wikipedia): the 90 m height grid flattens a skyline
+    wiki_pts = []
+    if pack.cfg.get("street_rules", {}).get("wiki_heights", True):
+        try:
+            from .wiki_heights import wiki_heights, tower_height
+            wnames = [(rr.get("names") or {}).get("primary") for rr in raw_b if rr.get("names")]
+            for t_ in wiki_heights(folder, area.bbox, wnames, log=log):
+                h_ = tower_height(t_)
+                if h_ and t_.get("lat") is not None:
+                    pt_ = Point(*proj.from_lonlat(t_["lon"], t_["lat"]))
+                    # a tower the map already measures (its own height or 3D parts) needs no help,
+                    # and its podium next door must not take the tower's height
+                    known = False
+                    for i_ in _ctree.query(pt_.buffer(60)):
+                        rr = raw_b[int(i_)]
+                        mh_ = max([float(rr.get("height") or 0)] +
+                                  [float(q.get("height") or 0) for q in parts_of.get(rr.get("id"), [])])
+                        if mh_ >= 0.6 * h_ and _cents[int(i_)].distance(pt_) < 60:
+                            known = True
+                            break
+                    if not known:
+                        wiki_pts.append((pt_, h_, t_.get("floors"), t_["title"]))
+        except Exception as ex:
+            log(f"  wikipedia heights skipped: {ex}")
     for r in raw_b:
         if r.get("is_underground"):
             continue
@@ -460,6 +493,20 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             hsrc = "estimated"
             floors = pack.estimate_floors(area_m2, shops, rng)
             height = None
+        # not where mappers drew the 3D parts: those carry their own heights and shape
+        if not r.get("height") and wiki_pts and area_m2 >= 400 and bid not in parts_of:
+            near = poly.buffer(10)
+            bname = _norm_name((r.get("names") or {}).get("primary"))
+            for pt, wh, wf, wt in wiki_pts:
+                wn = _norm_name(wt)
+                named = bool(bname and wn and (bname in wn or wn in bname))
+                # the article's name on the building, or its point inside a big unnamed one
+                ok = (named and poly.buffer(40).contains(pt)) or (not bname and area_m2 >= 800 and poly.contains(pt))
+                if ok and wh > (height or floors * 3.2) + 6:
+                    hsrc, height = "wiki", round(wh, 1)
+                    floors = int(wf) if wf and 3.0 <= wh / wf <= 6.0 else max(1, int(round(wh / 3.9)))
+                    log(f"  height from wikipedia: {wt} {height:.0f} m")
+                    break
         if hsrc in ("ghsl", "estimated"):
             # a region's cap on guessed floors: Jumeirah villa plots stay at two storeys even where
             # the 90 m height cell averages in a tower down the road

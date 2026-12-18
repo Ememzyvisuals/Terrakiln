@@ -189,7 +189,8 @@
     "dark",
     "gold",
     "green"
-   ]
+   ],
+   "always_above": 80
   }
  },
  "props": {

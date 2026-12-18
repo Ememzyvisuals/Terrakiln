@@ -121,6 +121,7 @@
   "curtain_wall": {
    "min_height": 45,
    "chance": 0.9,
+   "always_above": 80,
    "tints": [
     "blue",
     "silver",

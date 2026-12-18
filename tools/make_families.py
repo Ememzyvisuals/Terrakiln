@@ -302,7 +302,7 @@ def write(name: str, f: dict):
     # modern towers are glass curtain walls; East Asian business districts almost all of them
     if name in ("east_asia", "japan"):
         rules["sphere_tint"] = "rose"     # TV tower pearls (Shanghai's Oriental Pearl)
-        rules["curtain_wall"] = {"min_height": 45, "chance": 0.9,
+        rules["curtain_wall"] = {"min_height": 45, "chance": 0.9, "always_above": 80,
                                  "tints": ["blue", "silver", "green", "dark", "blue", "silver"]}
     else:
         rules.setdefault("curtain_wall", {"min_height": 70, "chance": 0.65,

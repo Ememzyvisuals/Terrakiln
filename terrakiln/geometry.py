@@ -424,7 +424,8 @@ class BuildingMaker:
         cw = self.rules.get("curtain_wall") or {}
         tall = max([parent_h] + [float(p["height"] or 0) for p in parts])
         crng = np.random.default_rng(int(s.get("seed", 1)) + 6007)
-        cur_on = bool(cw) and tall >= cw.get("min_height", 60) and crng.random() < cw.get("chance", 0.8)
+        cur_on = bool(cw) and tall >= cw.get("min_height", 60) and (crng.random() < cw.get("chance", 0.8)
+                                                                  or tall >= cw.get("always_above", 150))
         tints = cw.get("tints", ["blue", "silver", "green", "dark"])
         cur_tint = tints[int(crng.integers(len(tints)))]
         # spheres: the map slices a ball into stacked round discs (a TV tower's pearls); put
@@ -568,7 +569,8 @@ class BuildingMaker:
             on, tint = b.get("curtain_on"), b.get("curtain_tint")
         else:
             crng = np.random.default_rng(s.get("seed", 1) + 6007)
-            on = bool(cw) and tall >= cw.get("min_height", 60) and crng.random() < cw.get("chance", 0.8)
+            on = bool(cw) and tall >= cw.get("min_height", 60) and (crng.random() < cw.get("chance", 0.8)
+                                                                    or tall >= cw.get("always_above", 150))
             tints = cw.get("tints", ["blue", "silver", "green", "dark"])
             tint = tints[int(crng.integers(len(tints)))]
         if on and not self.hero and photo_tex is None:
