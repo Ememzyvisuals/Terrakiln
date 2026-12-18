@@ -341,6 +341,14 @@ SHUTTER_MODELS = {"shutter_door_blue.glb": "#2f5d9e", "shutter_door_maroon.glb":
 
 # Real 3D shop stock (tools/prepare_shop_stock.py): file -> (width, height, depth) in metres.
 # Shelf units stand against the back of an open shop; garments hang down the pillars outside.
+# what each shop's sign says it sells, by its stock (rows of signs_color.jpg, tools/make_artwork.py):
+# 0 provisions, 1 phones, 2 chemist, 3 POS, 4 hair salon, 5 bukka, 6 electricals, 7 building
+# materials, 8 spare parts, 9 fabrics, 10 barber, 11 tailor
+SIGN_FOR_STOCK = {"stock_cloth_a.glb": (9, 11), "stock_cloth_b.glb": (9, 11), "stock_cloth_c.glb": (9, 11),
+                  "stock_provisions.glb": (0,), "stock_shelf_jars.glb": (0, 2), "stock_shelf_boxes.glb": (0, 2),
+                  "stock_shelf_sweets.glb": (0,)}
+CLOTH_STOCK = ("stock_cloth_a.glb", "stock_cloth_b.glb", "stock_cloth_c.glb")
+SIGN_COUNT = 12
 SHOP_WALL = rgb("#c9c2b4")   # the painted inside of a shop
 STOCK = {
     "stock_cloth_a.glb": (1.8, 2.3, 0.58), "stock_cloth_b.glb": (1.8, 2.3, 0.58),
@@ -1431,13 +1439,14 @@ class BuildingMaker:
         if glazed:
             tones = self.rules.get("shopfront_colors", ["#1f3b2d", "#1c2533", "#141414", "#4a1c22"])
             front_col = rgb(tones[int(self.krng.integers(len(tones)))])
-        for x0, x1, h0, h1 in holes:
+        trade = {}      # hole -> the stock on its shelves, so its sign can say what it sells
+        for hi, (x0, x1, h0, h1) in enumerate(holes):
             if glazed:
                 # a painted timber shopfront: low panel under a big display window, thin glazing bars
                 # stock on real shelves seen through the display window
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, 1.2, "plaster" if self.goods["back"] else "interior",
                               SHOP_WALL if self.goods["back"] else INTERIOR, front_col)
-                self._stock(a, u, nrm, x0, x1, h0, h1, 1.2, buf)
+                trade[hi] = self._stock(a, u, nrm, x0, x1, h0, h1, 1.2, buf)
                 p0, p1 = a + u * x0, a + u * x1
                 strip_between(buf, "paint", p0, p1, h0, h0 + 0.55, nrm, -0.04, front_col, uvscale=1.0)
                 strip_between(buf, "shopglass", p0, p1, h0 + 0.55, h1 - 0.04, nrm, -0.07, WHITE)
@@ -1455,9 +1464,9 @@ class BuildingMaker:
                 # a painted room under the shop's tube light, its stock on shelves at the back
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, depth, "plaster" if self.goods["back"] else "interior",
                               SHOP_WALL if self.goods["back"] else INTERIOR, band)
-                self._stock(a, u, nrm, x0, x1, h0, h1, depth, buf)
+                trade[hi] = self._stock(a, u, nrm, x0, x1, h0, h1, depth, buf)
                 hangs = self.goods["hang"]
-                if hangs:
+                if hangs and trade[hi] in CLOTH_STOCK:
                     # garments on hangers down the pillars either side of the opening
                     for side in (0, 1):
                         if self.krng.random() < 0.7:
@@ -1489,9 +1498,16 @@ class BuildingMaker:
             self._ledge(buf, a + u * 0.15, c - u * 0.15, u, nrm, sz, top - sz, 0.12, rgb(s["sign_color"]))
             if not self.detail:
                 # each shop paints its own name on its part of the board
-                for x0, x1, h0, h1 in holes:
+                used = set()
+                for hi, (x0, x1, h0, h1) in enumerate(holes):
                     if self.drng.random() < 0.85:
-                        k = int(self.drng.integers(12))
+                        # a stocked shop's sign names its own trade; a shut or empty one may be any
+                        # other trade. Neighbours along one front never share a name.
+                        stocked = SIGN_FOR_STOCK.get(trade.get(hi))
+                        pool = stocked or [k for k in range(SIGN_COUNT) if k not in (0, 9, 11)]
+                        fresh = [k for k in pool if k not in used] or list(pool)
+                        k = int(fresh[int(self.drng.integers(len(fresh)))])
+                        used.add(k)
                         self._decal(buf, "signs", a, u, nrm, max(0.2, x0 - 0.1), min(L - 0.2, x1 + 0.1),
                                     sz + 0.04, top - 0.04, out=0.125, v=(1 - (k + 1) / 12, 1 - k / 12))
         if s.get("awning", "none") != "none" and L > 2.0:
@@ -1502,7 +1518,7 @@ class BuildingMaker:
         under a strip light on the shop's ceiling."""
         backs = self.goods["back"]
         if not backs:
-            return
+            return None
         if buf is not None:
             def P(x, z, d):
                 return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
@@ -1515,12 +1531,13 @@ class BuildingMaker:
         room_w, room_h = x1 - x0 - 0.12, h1 - h0 - 0.12
         k = min(1.0, room_h / h, room_w / w, (depth - 0.1) / d)
         if k < 0.55:
-            return
+            return None
         n = max(1, int(room_w // (w * k)))
         gap = (room_w - n * w * k) / n
         for i in range(n):
             xm = x0 + 0.06 + gap / 2 + (i + 0.5) * (w * k + gap)
             self._kit("goods", f, a, u, nrm, xm, h0 + 0.01, out=-(depth - 0.05 - d * k / 2), scale=float(round(k, 3)))
+        return f
 
     def _garage(self, buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u0, L):
         gw = min(L - 1.0, 3.2)
