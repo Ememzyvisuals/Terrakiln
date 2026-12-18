@@ -225,3 +225,47 @@ def context_image(raw: Path, bbox: tuple, epsg: int, origin_lonlat, radius_m: fl
     meta.write_text(json.dumps({"rect": rect}))
     log(f"  horizon photo saved: {N}x{N} px over {2 * half / 1000:.1f} km")
     return {"image": str(out), "rect": rect}
+
+
+def roof_colours(raw: Path, proj, polys, log=print) -> list:
+    """The colour each roof shows in the satellite photo, as hex (None where it cannot tell).
+
+    The footprint is pulled in by a metre so walls, eaves shadows and the street do not bleed in,
+    and the median of the pixels left is taken, so a water tank or a solar panel does not decide
+    it. Microsoft Flight Simulator's world builds its roofs the same way: the shape from the map,
+    the colour from the photo."""
+    if not (raw / "imagery.tif").exists() or not polys:
+        return [None] * len(polys)
+    import rasterio
+    import shapely
+    with rasterio.open(raw / "imagery.tif") as ds:
+        a, tr = ds.read()[:3].astype(np.float32), ds.transform
+    h, w = a.shape[1:]
+    cols, rows = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    mx = tr.c + cols * tr.a + rows * tr.b
+    my = tr.f + cols * tr.d + rows * tr.e
+    loc = _to_local(proj)(np.column_stack([mx.ravel(), my.ravel()]))
+    lx, ly = loc[:, 0].reshape(h, w), loc[:, 1].reshape(h, w)
+    out, n_ok = [], 0
+    for poly in polys:
+        q = poly.buffer(-1.0)
+        if q.is_empty or q.area < 6:
+            q = poly.buffer(-0.4)
+        if q.is_empty:
+            out.append(None)
+            continue
+        x0, y0, x1, y1 = q.bounds
+        sel = (lx >= x0) & (lx <= x1) & (ly >= y0) & (ly <= y1)
+        if sel.sum() < 4:
+            out.append(None)
+            continue
+        inside = shapely.contains_xy(q, lx[sel], ly[sel])
+        px = a[:, sel][:, inside]
+        if px.shape[1] < 4:
+            out.append(None)
+            continue
+        m = np.median(px, axis=1)
+        out.append("#" + "".join(f"{int(round(v)):02x}" for v in np.clip(m, 0, 255)))
+        n_ok += 1
+    log(f"  roof colours from the satellite photo: {n_ok} of {len(polys)} buildings")
+    return out

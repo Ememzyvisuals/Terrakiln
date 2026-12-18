@@ -176,6 +176,13 @@ def _mapped_style(r) -> dict:
     fc = _colour(r.get("facade_color"))
     if fc:
         out["wall_color"] = fc
+    fm = str(r.get("facade_material") or "").lower()
+    fm = {"bricks": "brick", "sandstone": "stone", "limestone": "stone", "timber_framing": "wood",
+          "wood": "wood", "timber": "wood", "render": "plaster", "plaster": "plaster", "stucco": "plaster",
+          "concrete": "concrete", "cement_block": "concrete", "brick": "brick", "stone": "stone",
+          "glass": "glass", "metal": "concrete"}.get(fm)
+    if fm:
+        out["wall_material"] = fm
     return out
 
 
@@ -475,6 +482,14 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         occupied.append(poly)
     bld_union = unary_union(occupied) if occupied else Polygon()
     log(f"  buildings kept: {len(buildings)}")
+    # world families: each roof takes the colour the satellite photo shows for it (the detailed
+    # city packs keep their own roofs). A colour a mapper tagged still wins.
+    if pack.cfg.get("satellite_roofs") and buildings:
+        from .imagery import roof_colours
+        rc = roof_colours(folder / "raw", proj, occupied[-len(buildings):], log=log)
+        for b, c in zip(buildings, rc):
+            if c and "roof_color" not in b["mapped"] and not b.get("recipe"):
+                b["style"]["sat_roof"] = c
 
     # ---- sidewalks
     side = []

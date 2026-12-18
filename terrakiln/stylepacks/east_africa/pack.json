@@ -1,0 +1,110 @@
+{
+ "extends": "global",
+ "name": "east_africa",
+ "title": "East and Southern African towns",
+ "description": "Kenya, Tanzania, Uganda, Ethiopia, Rwanda and down to Zambia and Zimbabwe: rendered block houses with red, green and blue painted or rusted corrugated roofs, two to five storey blocks in town, compound walls with steel gates, jacarandas and eucalyptus.",
+ "family": "east_africa",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    1
+   ]
+  ],
+  [
+   120,
+   [
+    1,
+    1,
+    2
+   ]
+  ],
+  [
+   300,
+   [
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   1200,
+   [
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   100000,
+   [
+    6,
+    8,
+    12
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 20,
+  "flat_from_floors": 3,
+  "hipped_min_rectangularity": 0.82
+ },
+ "floor_height": 3.0,
+ "ground_height": 3.5,
+ "wall_colors": [
+  "#efe8da",
+  "#e6d8b8",
+  "#d9cdb5",
+  "#e9d0b6",
+  "#c9d3c3",
+  "#f2efe8"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass_bars",
+   "glass"
+  ],
+  "balconies": [
+   "none",
+   "top_floor"
+  ],
+  "roof_colors": [
+   "rusty",
+   "galvanised"
+  ],
+  "water_tank_chance": 0.4,
+  "grime": [
+   0.1,
+   0.4
+  ],
+  "awnings": [
+   "zinc",
+   "none"
+  ],
+  "sign_chance": 0.5
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "compound_walls": true,
+  "wall_lines": 1,
+  "roof_finish_means": {
+   "zinc_galv": "#595851",
+   "zinc_rust": "#572918"
+  },
+  "facade_materials": {
+   "plaster": "plaster"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_a.glb",
+    "tree_b.glb",
+    "tree_c.glb",
+    "tree_young.glb"
+   ],
+   "share": 0.6
+  }
+ }
+}

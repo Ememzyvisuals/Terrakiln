@@ -1,0 +1,103 @@
+{
+ "extends": "lagos",
+ "name": "sahel",
+ "title": "Sahel earth towns",
+ "description": "From northern Nigeria and Niger to Mali, Chad and Sudan: one and two storey houses of mud plaster and painted block behind compound walls, flat earth roofs, sandy streets, neem trees.",
+ "family": "sahel",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   60,
+   [
+    1
+   ]
+  ],
+  [
+   200,
+   [
+    1,
+    1,
+    2
+   ]
+  ],
+  [
+   600,
+   [
+    1,
+    2,
+    2
+   ]
+  ],
+  [
+   100000,
+   [
+    2,
+    3,
+    4
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 20,
+  "flat_from_floors": 1,
+  "hipped_min_rectangularity": 2.0,
+  "compound_min_rectangularity": 2.0
+ },
+ "wall_colors": [
+  "#c99a6a",
+  "#b98a5c",
+  "#d6b089",
+  "#e1c7a2",
+  "#a8754e",
+  "#e9dcc4"
+ ],
+ "style_options": {
+  "window_styles": [
+   "louvre_bars",
+   "glass_bars"
+  ],
+  "balconies": [
+   "none"
+  ],
+  "roof_colors": [
+   "rusty"
+  ],
+  "water_tank_chance": 0.2,
+  "grime": [
+   0.2,
+   0.5
+  ],
+  "flats": false
+ },
+ "photo_regions": [],
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "roof_deck": true,
+  "roof_deck_tints": [
+   "#b48a62",
+   "#a37a55",
+   "#c29a72"
+  ],
+  "compound_walls": true,
+  "wall_tints": [
+   "#c99a6a",
+   "#b98a5c",
+   "#d6b089"
+  ],
+  "roof_finish_means": {
+   "roofdeck": "#735b3e"
+  },
+  "facade_materials": {
+   "plaster": "plaster"
+  }
+ },
+ "props": {
+  "palm": {
+   "files": [
+    "palm_a.glb"
+   ],
+   "park_spacing": 14,
+   "open_ground_chance": 0.02
+  }
+ }
+}

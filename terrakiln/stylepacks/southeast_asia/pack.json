@@ -1,0 +1,137 @@
+{
+ "extends": "global",
+ "name": "southeast_asia",
+ "title": "Southeast Asian shophouses",
+ "description": "Thailand, Vietnam, Malaysia, Indonesia, the Philippines: narrow three and four storey shophouses with shops below, painted concrete fronts, metal and tile roofs, balconies, signs, scooters, tropical trees.",
+ "family": "southeast_asia",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   120,
+   [
+    3,
+    3,
+    4
+   ]
+  ],
+  [
+   300,
+   [
+    3,
+    4,
+    5
+   ]
+  ],
+  [
+   1200,
+   [
+    4,
+    6,
+    8
+   ]
+  ],
+  [
+   100000,
+   [
+    10,
+    16,
+    24
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 15,
+  "flat_from_floors": 3,
+  "hipped_min_rectangularity": 0.85
+ },
+ "floor_height": 3.2,
+ "ground_height": 3.8,
+ "wall_colors": [
+  "#f0ece2",
+  "#e9dca8",
+  "#d4e0d8",
+  "#efc9a8",
+  "#c8d8e8",
+  "#e6e1d6",
+  "#f2d0d0"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass",
+   "glass_bars"
+  ],
+  "balconies": [
+   "every_floor",
+   "top_floor",
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised",
+   "rusty"
+  ],
+  "water_tank_chance": 0.5,
+  "grime": [
+   0.2,
+   0.5
+  ],
+  "awnings": [
+   "fabric",
+   "zinc"
+  ],
+  "sign_chance": 0.8
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "roof_finish_means": {
+   "zinc_galv": "#8e5537"
+  },
+  "facade_materials": {
+   "plaster": "plaster"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_a.glb",
+    "tree_b.glb",
+    "tree_c.glb",
+    "tree_young.glb"
+   ],
+   "share": 0.6
+  },
+  "palm": {
+   "files": [
+    "palm_a.glb",
+    "palm_b.glb",
+    "palm_c.glb"
+   ],
+   "park_spacing": 9,
+   "open_ground_chance": 0.05
+  },
+  "street_tree": {
+   "as": "palm",
+   "files": [
+    "palm_a.glb",
+    "palm_b.glb",
+    "palm_c.glb"
+   ],
+   "spacing": 13,
+   "kerb_offset": 1.3,
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary"
+   ],
+   "chance": 0.6,
+   "radius": 1.2,
+   "jitter": 1.5
+  }
+ }
+}

@@ -1,0 +1,142 @@
+{
+ "extends": "global",
+ "name": "north_europe",
+ "title": "Northern European brick towns",
+ "description": "The Low Countries, Germany, Scandinavia and the Baltic: red and brown brick terraces and blocks, steep tiled or slate roofs, big windows, four to six storeys in town, linden and plane street trees, wide brick pavements.",
+ "family": "north_europe",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   120,
+   [
+    2,
+    3,
+    3
+   ]
+  ],
+  [
+   300,
+   [
+    3,
+    4,
+    4,
+    5
+   ]
+  ],
+  [
+   1200,
+   [
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   100000,
+   [
+    6,
+    8,
+    10
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 7,
+  "hipped_min_rectangularity": 0.8,
+  "compound_min_rectangularity": 0.55
+ },
+ "floor_height": 3.2,
+ "ground_height": 3.6,
+ "wall_colors": [
+  "#ffffff",
+  "#f2ece4",
+  "#e7ddd0",
+  "#d8cfc4"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "balconies": [
+   "none",
+   "none",
+   "every_floor"
+  ],
+  "roof_colors": [
+   "galvanised",
+   "rusty"
+  ],
+  "pitched_roofs": [
+   "gable_zinc",
+   "gable_zinc",
+   "hipped_zinc"
+  ],
+  "grime": [
+   0.05,
+   0.2
+  ]
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "wall_textures": [
+   [
+    "plaster",
+    0.5
+   ],
+   [
+    "wall2",
+    0.3
+   ],
+   [
+    "wall3",
+    0.2
+   ]
+  ],
+  "sidewalk_width": 3.0,
+  "roof_finish_means": {
+   "zinc_galv": "#968d66",
+   "zinc_rust": "#908675"
+  },
+  "facade_materials": {
+   "brick": "plaster",
+   "plaster": "wall3"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 11,
+   "open_ground_chance": 0.04
+  },
+  "street_tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "spacing": 11,
+   "kerb_offset": 1.1,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary"
+   ],
+   "chance": 0.45,
+   "radius": 1.0,
+   "jitter": 2.0,
+   "scale": [
+    0.85,
+    1.1
+   ]
+  }
+ }
+}

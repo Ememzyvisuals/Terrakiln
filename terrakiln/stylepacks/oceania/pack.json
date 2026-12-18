@@ -1,0 +1,128 @@
+{
+ "extends": "global",
+ "name": "oceania",
+ "title": "Australian and New Zealand suburbs",
+ "description": "Australia and New Zealand: single storey brick and weatherboard houses under red tile and painted corrugated iron roofs, lawns, gum trees, low commercial strips with flat roofs and verandas.",
+ "family": "oceania",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   60,
+   [
+    1
+   ]
+  ],
+  [
+   400,
+   [
+    1,
+    1,
+    2
+   ]
+  ],
+  [
+   1500,
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   100000,
+   [
+    4,
+    8,
+    15
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 7,
+  "hipped_min_rectangularity": 0.8,
+  "compound_min_rectangularity": 0.55
+ },
+ "floor_height": 3.0,
+ "ground_height": 3.6,
+ "wall_colors": [
+  "#f3f1ea",
+  "#e6dfd0",
+  "#d8d2c4",
+  "#c9cfc9"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "balconies": [
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised",
+   "rusty"
+  ],
+  "pitched_roofs": [
+   "hipped_zinc",
+   "hipped_zinc",
+   "gable_zinc"
+  ],
+  "grime": [
+   0.02,
+   0.12
+  ],
+  "awnings": [
+   "zinc",
+   "none"
+  ]
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "wall_textures": [
+   [
+    "plaster",
+    0.6
+   ],
+   [
+    "wall2",
+    0.4
+   ]
+  ],
+  "roof_finish_means": {
+   "zinc_galv": "#91502b",
+   "zinc_rust": "#aab3ae"
+  },
+  "facade_materials": {
+   "brick": "plaster",
+   "wood": "wall2"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 11,
+   "open_ground_chance": 0.04
+  },
+  "street_tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "spacing": 11,
+   "kerb_offset": 1.1,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary"
+   ],
+   "chance": 0.45,
+   "radius": 1.0,
+   "jitter": 2.0,
+   "scale": [
+    0.85,
+    1.1
+   ]
+  }
+ }
+}

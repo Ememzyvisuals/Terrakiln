@@ -1,0 +1,140 @@
+{
+ "extends": "global",
+ "name": "north_america",
+ "title": "North American towns",
+ "description": "US and Canadian towns and suburbs outside the big-city cores: detached houses in painted clapboard siding and brick under grey and brown shingle roofs, low commercial strips with flat roofs, lawns, broad-leaf street trees, wide roads.",
+ "family": "north_america",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   60,
+   [
+    1
+   ]
+  ],
+  [
+   250,
+   [
+    1,
+    2,
+    2
+   ]
+  ],
+  [
+   800,
+   [
+    2,
+    2,
+    3
+   ]
+  ],
+  [
+   3000,
+   [
+    3,
+    4,
+    6
+   ]
+  ],
+  [
+   100000,
+   [
+    6,
+    10,
+    20
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 7,
+  "hipped_min_rectangularity": 0.8,
+  "compound_min_rectangularity": 0.55
+ },
+ "floor_height": 3.0,
+ "ground_height": 3.6,
+ "wall_colors": [
+  "#f4f2ec",
+  "#e3e1da",
+  "#d7dcd8",
+  "#c8d2d8",
+  "#e8dcc6",
+  "#d6cfc2",
+  "#b9c4b8"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "balconies": [
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised",
+   "rusty"
+  ],
+  "pitched_roofs": [
+   "gable_zinc",
+   "hipped_zinc"
+  ],
+  "grime": [
+   0.02,
+   0.12
+  ],
+  "awnings": [
+   "fabric",
+   "none"
+  ]
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "wall_textures": [
+   [
+    "plaster",
+    0.6
+   ],
+   [
+    "wall2",
+    0.4
+   ]
+  ],
+  "sidewalk_width": 1.8,
+  "roof_finish_means": {
+   "zinc_galv": "#3b3634",
+   "zinc_rust": "#716f68"
+  },
+  "facade_materials": {
+   "wood": "plaster",
+   "brick": "wall2"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 11,
+   "open_ground_chance": 0.04
+  },
+  "street_tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "spacing": 11,
+   "kerb_offset": 1.1,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary"
+   ],
+   "chance": 0.45,
+   "radius": 1.0,
+   "jitter": 2.0,
+   "scale": [
+    0.85,
+    1.1
+   ]
+  }
+ }
+}

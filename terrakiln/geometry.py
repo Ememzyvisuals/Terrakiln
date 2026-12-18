@@ -271,6 +271,11 @@ class BuildingMaker:
                 pick = names[int(wr.choice(len(names), p=np.asarray(wts) / sum(wts)))]
                 if pick != "plaster":
                     buf.remap = {"plaster": pick}
+            # the map says what the wall is made of (brick, stone, wood...): use the family's wall of
+            # that kind when it has one
+            fm = (self.rules.get("facade_materials") or {}).get(b["style"].get("wall_material"))
+            if fm and not lm:
+                buf.remap = {} if fm == "plaster" else {"plaster": fm}
             try:
                 self._make(b, idx, buf, photo_tex)
             finally:
@@ -479,6 +484,19 @@ class BuildingMaker:
             roof_col = FLATS_ROOFS[int(self.flats_rng.integers(len(FLATS_ROOFS)))]
         zmat = ROOF_RUST.get(roof_col, "zinc_galv")
         ztint = WHITE if roof_col in ROOF_RUST else rgb(roof_col)
+        sat = s.get("sat_roof")
+        means = self.rules.get("roof_finish_means") or {}
+        if sat:
+            # the roof's real colour from the satellite photo: take the family's roof finish nearest
+            # to it and tint that finish the rest of the way (photo colours run dark and hazy, so
+            # the tint is kept within reason)
+            sc = rgb(sat)[:3]
+            fin = {k: rgb(v)[:3] for k, v in means.items() if k in ("zinc_galv", "zinc_rust")}
+            if fin:
+                zmat = min(fin, key=lambda k: float(np.sum((fin[k] - sc) ** 2)))
+                t = np.clip(sc / np.maximum(fin[zmat], 0.03), 0.55, 1.6)
+                ztint = np.array([*(t / max(1.0, t.max() / 1.35)), 1.0])
+            self.roof_tint = np.array([*np.clip(sc * 1.25 + 0.04, 0.12, 0.95), 1.0])
         n_tanks0 = len(self.tank_spots)
         if roof in ("hipped_zinc", "gable_zinc") and poly.area / max(poly.minimum_rotated_rectangle.area, 1e-6) < 0.82:
             from .roofs import rect_parts
@@ -1311,8 +1329,12 @@ class BuildingMaker:
         if self.rules.get("roof_deck"):
             dr = np.random.default_rng(b["style"].get("seed", 1) + 424243)
             tints = self.rules.get("roof_deck_tints", ["#ffffff"])
-            cap_polygon(buf, "roofdeck", poly, flat(top + 0.02), rgb(tints[int(dr.integers(len(tints)))]),
-                        uvscale=4.0)
+            dt = rgb(tints[int(dr.integers(len(tints)))])
+            if b["style"].get("sat_roof") and (self.rules.get("roof_finish_means") or {}).get("roofdeck"):
+                m = rgb(self.rules["roof_finish_means"]["roofdeck"])[:3]
+                t = np.clip(rgb(b["style"]["sat_roof"])[:3] / np.maximum(m, 0.03), 0.55, 1.8)
+                dt = np.array([*(t / max(1.0, t.max() / 1.5)), 1.0])
+            cap_polygon(buf, "roofdeck", poly, flat(top + 0.02), dt, uvscale=4.0)
         else:
             cap_polygon(buf, "concrete", poly, flat(top + 0.02), self.roof_tint, uvscale=4.0)
         if simple:

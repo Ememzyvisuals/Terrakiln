@@ -1,0 +1,121 @@
+{
+ "extends": "global",
+ "name": "south_asia",
+ "title": "South Asian cities",
+ "description": "India, Pakistan, Bangladesh, Sri Lanka and Nepal: dense three to six storey concrete walk-ups, rain-stained paint in pastel and bright colours, flat roofs crowded with water tanks, balconies and window grilles, shops on the ground floor with awnings and signs.",
+ "family": "south_asia",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   120,
+   [
+    3,
+    4,
+    4
+   ]
+  ],
+  [
+   300,
+   [
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   1200,
+   [
+    5,
+    7,
+    9
+   ]
+  ],
+  [
+   100000,
+   [
+    8,
+    12,
+    16
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 1,
+  "hipped_min_rectangularity": 2.0,
+  "compound_min_rectangularity": 2.0
+ },
+ "floor_height": 3.0,
+ "ground_height": 3.5,
+ "wall_colors": [
+  "#efe7d6",
+  "#e6d7a8",
+  "#cfe0d4",
+  "#e9c9b6",
+  "#c9d6e3",
+  "#f1ede4",
+  "#e3cf8f",
+  "#d8b7c4"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass_bars",
+   "louvre_bars",
+   "glass_bars"
+  ],
+  "balconies": [
+   "every_floor",
+   "every_floor",
+   "top_floor"
+  ],
+  "roof_colors": [
+   "galvanised"
+  ],
+  "water_tank_chance": 1.0,
+  "grime": [
+   0.3,
+   0.65
+  ],
+  "awnings": [
+   "fabric",
+   "zinc",
+   "none"
+  ],
+  "sign_chance": 0.75
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "sidewalk_width": 1.8,
+  "roof_finish_means": {},
+  "facade_materials": {
+   "plaster": "plaster"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_a.glb",
+    "tree_b.glb",
+    "tree_c.glb",
+    "tree_young.glb"
+   ],
+   "share": 0.6
+  },
+  "palm": {
+   "files": [
+    "palm_a.glb",
+    "palm_b.glb",
+    "palm_c.glb"
+   ],
+   "park_spacing": 9,
+   "open_ground_chance": 0.05
+  }
+ }
+}

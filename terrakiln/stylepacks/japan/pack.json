@@ -1,0 +1,111 @@
+{
+ "extends": "global",
+ "name": "japan",
+ "title": "Japanese neighbourhoods",
+ "description": "Japan: two and three storey houses in light siding and render under grey tile and metal roofs, packed tight on narrow lanes with no pavement, low walls and gates, small apartment blocks, utility poles.",
+ "family": "japan",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   150,
+   [
+    2,
+    2,
+    3
+   ]
+  ],
+  [
+   400,
+   [
+    3,
+    4,
+    5
+   ]
+  ],
+  [
+   1500,
+   [
+    5,
+    8,
+    10
+   ]
+  ],
+  [
+   100000,
+   [
+    10,
+    15,
+    20
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 7,
+  "hipped_min_rectangularity": 0.8,
+  "compound_min_rectangularity": 0.55
+ },
+ "floor_height": 2.9,
+ "ground_height": 3.2,
+ "wall_colors": [
+  "#efede8",
+  "#e2ded4",
+  "#d6d3cc",
+  "#e8e1d2",
+  "#cfcac0",
+  "#f4f2ee"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "balconies": [
+   "top_floor",
+   "every_floor",
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised",
+   "rusty"
+  ],
+  "pitched_roofs": [
+   "gable_zinc",
+   "hipped_zinc"
+  ],
+  "grime": [
+   0.03,
+   0.15
+  ],
+  "awnings": [
+   "none"
+  ]
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "sidewalk_width": 1.2,
+  "roof_finish_means": {
+   "zinc_galv": "#3a3734",
+   "zinc_rust": "#6a2617"
+  },
+  "facade_materials": {
+   "plaster": "plaster"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 11,
+   "open_ground_chance": 0.04
+  }
+ }
+}

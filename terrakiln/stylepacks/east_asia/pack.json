@@ -1,0 +1,131 @@
+{
+ "extends": "global",
+ "name": "east_asia",
+ "title": "East Asian cities",
+ "description": "China, Korea, Taiwan and Hong Kong: tiled and rendered concrete blocks, residential towers in estates, flat roofs, air conditioners on every wall, lower old lanes with grey tile roofs.",
+ "family": "east_asia",
+ "satellite_roofs": true,
+ "floors_by_area": [
+  [
+   40,
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   120,
+   [
+    3,
+    4,
+    5
+   ]
+  ],
+  [
+   300,
+   [
+    4,
+    5,
+    6,
+    7
+   ]
+  ],
+  [
+   1200,
+   [
+    6,
+    8,
+    10
+   ]
+  ],
+  [
+   100000,
+   [
+    10,
+    14,
+    20
+   ]
+  ]
+ ],
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 1,
+  "hipped_min_rectangularity": 2.0,
+  "compound_min_rectangularity": 2.0
+ },
+ "floor_height": 3.0,
+ "ground_height": 3.6,
+ "wall_colors": [
+  "#ece9e2",
+  "#dcd7cc",
+  "#e6dfd0",
+  "#cfd2cf",
+  "#e2d6c8",
+  "#d8d0c4"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass",
+   "glass_bars"
+  ],
+  "balconies": [
+   "every_floor",
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised"
+  ],
+  "water_tank_chance": 0.2,
+  "grime": [
+   0.1,
+   0.35
+  ],
+  "awnings": [
+   "fabric",
+   "none"
+  ],
+  "sign_chance": 0.6
+ },
+ "market_floor_bonus": 0,
+ "street_rules": {
+  "roof_deck": true,
+  "roof_deck_tints": [
+   "#c8c6c0",
+   "#b9b7b0",
+   "#d2cfc8"
+  ],
+  "roof_finish_means": {},
+  "facade_materials": {
+   "concrete": "plaster"
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 11,
+   "open_ground_chance": 0.04
+  },
+  "street_tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "spacing": 11,
+   "kerb_offset": 1.1,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary"
+   ],
+   "chance": 0.45,
+   "radius": 1.0,
+   "jitter": 2.0,
+   "scale": [
+    0.85,
+    1.1
+   ]
+  }
+ }
+}
