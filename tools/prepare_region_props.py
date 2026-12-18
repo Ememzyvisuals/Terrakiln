@@ -481,18 +481,97 @@ def steel_gates(folder):
         save(ob, "lagos", name)
 
 
+TEMPERATE_TREES = {  # Objaverse uid: (file, height m, clear trunk m). A straight-trunked street linden for
+    # New York and old towns, limbed up so people walk under the crown as on a real kerb.
+    "5d2541d5e24f424ca87f610955eebc9d": ("tree_linden.glb", 9.5, 3.4),
+}
+
+
+def limb_up(ob, clear):
+    """Street trees are pruned: no leaves or side branches below head height."""
+    import bmesh
+    leafy = {i for i, m in enumerate(ob.data.materials) if m and "bark" not in m.name.lower()
+             and "trunk" not in m.name.lower() and "wood" not in m.name.lower()}
+    # the trunk's own axis: bark between knee and head height, by median so a stray low limb
+    # does not pull it aside; the tree is centred on it
+    bark = [v.co for p in ob.data.polygons if p.material_index not in leafy for v in
+            (ob.data.vertices[i] for i in p.vertices) if 0.3 < v.co.z < 2.2]
+    if bark:
+        cx = sorted(v.x for v in bark)[len(bark) // 2]
+        cy = sorted(v.y for v in bark)[len(bark) // 2]
+        xform(ob, Matrix.Translation(Vector((-cx, -cy, 0))))
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    dead = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        r = math.hypot(c.x, c.y)
+        low = min(v.co.z for v in f.verts)
+        if (f.material_index in leafy and low < clear) or (c.z < clear and r > 0.7):
+            dead.append(f)
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
+def tone_images(ob, bark, mult):
+    """Scale the photo of each bark (or leaf) material by an RGB factor, in the pixels themselves."""
+    import numpy as np
+    done = set()
+    for m in ob.data.materials:
+        if not m or not m.use_nodes:
+            continue
+        is_bark = any(k in m.name.lower() for k in ("bark", "trunk", "wood"))
+        if is_bark != bark:
+            continue
+        for n in m.node_tree.nodes:
+            img = getattr(n, "image", None)
+            if n.type != "TEX_IMAGE" or not img or img.name in done or img.colorspace_settings.name == "Non-Color":
+                continue
+            px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+            px[:, :3] *= np.asarray(mult, dtype=np.float32)
+            img.pixels[:] = np.clip(px, 0, 1).ravel()
+            img.pack()
+            done.add(img.name)
+
+
+def temperate_trees(folder):
+    for uid, (name, h, clear) in TEMPERATE_TREES.items():
+        f = find(folder, uid)
+        if not f:
+            print("missing", uid)
+            continue
+        reset()
+        ob = join(load(f))
+        up_is_z(ob)
+        # trunk foot to the origin: centre on the lowest tenth, not the crown
+        mn, mx = bounds(ob)
+        stand(ob, height=h)
+        mn, mx = bounds(ob)
+        foot = [v.co for v in ob.data.vertices if v.co.z < mn.z + 0.06 * (mx.z - mn.z)]
+        if foot:
+            c = sum((Vector((v.x, v.y, 0)) for v in foot), Vector()) / len(foot)
+            xform(ob, Matrix.Translation(Vector((-c.x, -c.y, 0))))
+        limb_up(ob, clear)
+        unlit_to_pbr(ob, rough=0.8)
+        tone_images(ob, True, (0.52, 0.48, 0.44))    # pale bark to a linden's grey-brown
+        tone_images(ob, False, (0.62, 0.74, 0.52))   # lime leaves to a summer street-tree green
+        save(ob, "global", name)
+
+
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
     ap.add_argument("--objaverse", required=True)
     ap.add_argument("--polyhaven", required=True)
-    ap.add_argument("--only", default="", help="comma list: objaverse,taxi,hydrant,fire_escape,gates")
+    ap.add_argument("--only", default="", help="comma list: objaverse,taxi,hydrant,fire_escape,gates,trees")
     a = ap.parse_args(argv)
     only = set(filter(None, a.only.split(",")))
     if only:
         for k, fn in (("objaverse", lambda: objaverse_props(a.objaverse)), ("taxi", lambda: nyc_taxi(a.objaverse)),
                       ("hydrant", lambda: hydrant(a.polyhaven)), ("fire_escape", lambda: fire_escape(a.polyhaven)),
-                      ("gates", lambda: steel_gates(a.objaverse))):
+                      ("gates", lambda: steel_gates(a.objaverse)), ("trees", lambda: temperate_trees(a.objaverse))):
             if k in only:
                 fn()
         sys.exit(0)
@@ -501,3 +580,4 @@ if __name__ == "__main__":
     hydrant(a.polyhaven)
     fire_escape(a.polyhaven)
     steel_gates(a.objaverse)
+    temperate_trees(a.objaverse)

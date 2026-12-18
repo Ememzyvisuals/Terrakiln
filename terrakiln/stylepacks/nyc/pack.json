@@ -178,9 +178,7 @@
   "props": {
     "street_tree": {
       "files": [
-        "tree_a.glb",
-        "tree_b.glb",
-        "tree_c.glb"
+        "tree_linden.glb"
       ],
       "spacing": 9,
       "kerb_offset": 1.1,
@@ -194,8 +192,8 @@
       "radius": 1.0,
       "jitter": 2.0,
       "scale": [
-        1.15,
-        1.45
+        0.85,
+        1.1
       ]
     },
     "car": {
@@ -274,6 +272,6 @@
     "wall2": 1.6,
     "wall3": 2.2,
     "wall4": 2.2,
-    "concrete": 0.45
+    "paving": 0.45
   }
 }

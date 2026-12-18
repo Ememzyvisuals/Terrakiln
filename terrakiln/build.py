@@ -348,6 +348,15 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
                                                 layout["origin_lonlat"], log=log)
         except Exception as ex:
             log(f"  horizon photo skipped ({type(ex).__name__})")
+        sea_rule = (layout.get("street_rules") or {}).get("sea")
+        if sea_rule and layout.get("sea_far"):
+            try:
+                from .geometry import far_sea_mesh
+                path = far_sea_mesh(layout, buffers / "context_sea.npz")
+                if path:
+                    manifest.setdefault("context", {})["sea_mesh"] = str(path)
+            except Exception as ex:
+                log(f"  open sea past the edge skipped ({type(ex).__name__}: {ex})")
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))

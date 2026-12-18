@@ -142,7 +142,16 @@
         "iron_gate.glb",
         0.3
       ]
-    ]
+    ],
+    "sea": {
+      "shallow": "#7fd8cc",
+      "deep": "#17708a",
+      "foam": "#eef5f0",
+      "sand": "#f0e3c6",
+      "beach_width": 55,
+      "depth_run": 90
+    },
+    "pool_water": true
   },
   "props": {
     "street_tree": {
@@ -233,7 +242,7 @@
   "satellite_palm_share": 0.6,
   "texture_scale": {
     "plaster": 2.0,
-    "concrete": 1.5
+    "paving": 1.5
   },
   "floor_caps": [
     [

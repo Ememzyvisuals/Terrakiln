@@ -17,13 +17,13 @@ UA = {"User-Agent": "TerrakilnBot/0.7 (open-source map-to-3D builder)"}
 PACKS = Path(__file__).resolve().parent.parent / "terrakiln" / "stylepacks"
 # pack -> material slot -> Poly Haven texture id
 REGION_TEXTURES = {
-    "nyc": {"plaster": "red_brick_03", "concrete": "concrete_pavement_03", "asphalt": "asphalt_02",
+    "nyc": {"plaster": "red_brick_03", "paving": "concrete_pavement_03", "asphalt": "asphalt_02",
             "roofdeck": "tarred_gravel", "wall2": "sandstone_blocks_08", "wall3": "brick_wall_10",
             "wall4": "brown_brick_02"},
-    "gulf": {"plaster": "white_stucco_02", "concrete": "hexagonal_concrete_paving", "asphalt": "clean_asphalt",
+    "gulf": {"plaster": "white_stucco_02", "paving": "hexagonal_concrete_paving", "asphalt": "clean_asphalt",
              "blockwall": "beige_wall_001", "roofdeck": "concrete_pavement"},
     "uk_oldtown": {"plaster": "large_sandstone_blocks", "zinc_galv": "roof_slates_02",
-                   "zinc_rust": "roof_slates_03", "concrete": "precast_stone_paving",
+                   "zinc_rust": "roof_slates_03", "paving": "precast_stone_paving",
                    "asphalt": "asphalt_02", "blockwall": "old_stone_wall_02", "roofdeck": "tarred_gravel",
                    "ground": "square_cobblestone"},
 }
@@ -34,7 +34,7 @@ MAPS = {"Diffuse": "color", "nor_gl": "normal", "Rough": "rough"}
 # and dark), and its brownstone is dressed sandstone stained chocolate brown
 # tiles: the scan is an n by n grid of pavers in two tones, which reads as a checkerboard on a
 # New York sidewalk; give every paver the same mean and spread, keeping the grain and the joints
-POST = {("nyc", "concrete"): {"sat": 0.12, "tiles": 7, "bright": 2.2},
+POST = {("nyc", "paving"): {"sat": 0.12, "tiles": 7, "bright": 2.2},
         ("nyc", "wall2"): {"sat": 0.5, "mult": "#8c6452", "bright": 0.75},
         ("nyc", "wall4"): {"sat": 0.55, "bright": 0.8},
         ("uk_oldtown", "zinc_galv"): {"sat": 0.5, "bright": 0.55},

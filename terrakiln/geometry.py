@@ -1759,6 +1759,21 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                 cap_polygon(buf, mat, piece, drape(off), col, uvscale=uvscale)
 
     water = shapely.union_all([_poly_from(d) for d in layout["water"]]) if layout["water"] else Polygon()
+    # open sea (a region pack's "sea" rule): a sand beach slopes into water that pales near the
+    # shore and deepens offshore, instead of a lagoon's concrete embankment
+    sea_cfg = rules.get("sea") or None
+    sea_u = shapely.union_all([_poly_from(d).buffer(0) for d in layout.get("sea") or []]) \
+        if sea_cfg and layout.get("sea") else Polygon()
+    shore = Polygon()
+    if not sea_u.is_empty:
+        fx0, fy0, fx1, fy1 = layout["frame"]
+        fbox = shapely.box(fx0, fy0, fx1, fy1)
+        land = fbox.difference(water.buffer(0.5)) if not water.is_empty else fbox
+        # the shore is where the sea meets land: not the frame's cut edge, not a canal mouth
+        shore = sea_u.boundary.intersection(land.buffer(1.5)).difference(fbox.exterior.buffer(1.0))
+    beach_w = float((sea_cfg or {}).get("beach_width", 40.0))
+    pool_u = shapely.union_all([_poly_from(d).buffer(0) for d in layout.get("pools") or []]) \
+        if rules.get("pool_water") and layout.get("pools") else Polygon()
     paved = shapely.union_all([_poly_from(d).buffer(0) for k in ("roads", "walkways", "sidewalks")
                                for d in layout[k]]) if any(layout[k] for k in ("roads", "walkways", "sidewalks")) else Polygon()
     ground = cbox.difference(water).difference(paved)
@@ -1780,6 +1795,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     bldg = shapely.union_all(bfp) if bfp else Polygon()
     cover = bldg.intersection(cbox).area / max(cbox.area, 1.0) if not bldg.is_empty else 0.0
     grass = _grass_area(layout, cbox, ground.difference(bldg.buffer(0.3)), roads_u, bldg_cover=cover)
+    if not shore.is_empty and not grass.is_empty:
+        grass = grass.difference(shore.buffer(beach_w * 0.8))
     # bare laterite and sand everywhere; grass lies over it as a cut-out layer, so worn holes and
     # ragged edges show the earth beneath, as on Lagos verges and compounds
     for g_, mat, us, off in ((ground, "ground", 10.0, -0.02), (grass, "grass", 8.0, -0.008)):
@@ -1816,15 +1833,61 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
         buf.c[mat] = list(np.split(cols.astype(np.float32), np.cumsum(sizes)[:-1]))
     # water sits a little below the lowest ground on its shore, and a concrete embankment closes
     # the gap between the cut ground and the water, so no dark slit shows around ponds and lagoons
+    sea_shores = []
     for d in layout["water"]:
         wp = _poly_from(d)
         if not wp.is_valid:
             wp = wp.buffer(0)
         if not wp.intersects(cbox):
             continue
-        shore = np.asarray(shapely.segmentize(wp.exterior, 3.0).coords)
-        zl = float(np.min(zf(shore[:, 0], shore[:, 1]))) - 0.6
+        rim = np.asarray(shapely.segmentize(wp.exterior, 3.0).coords)
+        zl = float(np.min(zf(rim[:, 0], rim[:, 1]))) - 0.6
         g = wp.intersection(cbox)
+        if not sea_u.is_empty and sea_u.intersection(wp).area > 0.5 * wp.area:
+            # the sea: level with the lowest tenth of its shore, a sand slope under the waterline
+            zl = float(np.percentile(zf(rim[:, 0], rim[:, 1]), 10)) - 0.45
+            line = shore.intersection(wp.buffer(1.5)) if not shore.is_empty else Polygon()
+            if line.is_empty:  # no land along this water inside the frame: open sea only
+                line = shapely.Point(1e7, 1e7)
+            sea_shores.append(line)
+            slope_w = 12.0
+
+            def slope_z(x, y, line=line, zl=zl):
+                dd = shapely.distance(shapely.points(x, y), line)
+                t = np.clip(dd / slope_w, 0, 1)
+                return (1 - t) * zf(x, y) + t * (zl - 1.2)
+            band = g.intersection(line.buffer(slope_w + 2.0)) if line.geom_type != "Point" else Polygon()
+            for q in getattr(band, "geoms", [band]):
+                if q.geom_type == "Polygon" and q.area > 0.05:
+                    for piece in cells(q, 3.0):
+                        cap_polygon(buf, "ground", piece, slope_z, WHITE, uvscale=10.0)
+            for q in getattr(g, "geoms", [g]):
+                if q.geom_type == "Polygon" and q.area > 0.05:
+                    for piece in cells(q, 6.0):
+                        cap_polygon(buf, "sea", piece, flat(zl), WHITE, uvscale=20.0)
+            continue
+        if not pool_u.is_empty and pool_u.intersection(wp).area > 0.5 * wp.area:
+            # a swimming pool: clear blue a hand's depth below the coping, light stone rim
+            zl = float(np.min(zf(rim[:, 0], rim[:, 1]))) - 0.25
+            for q in getattr(g, "geoms", [g]):
+                if q.geom_type == "Polygon" and q.area > 0.05:
+                    cap_polygon(buf, "pool", q, flat(zl), WHITE, uvscale=4.0)
+            for ring in [wp.exterior] + list(wp.interiors):
+                seg = LineString(ring.coords).intersection(cbox)
+                for ls in getattr(seg, "geoms", [seg]):
+                    if ls.geom_type != "LineString":
+                        continue
+                    c = np.asarray(ls.coords)
+                    for i in range(len(c) - 1):
+                        a, b = c[i], c[i + 1]
+                        L = float(np.hypot(*(b - a)))
+                        if L < 1e-3:
+                            continue
+                        za, zb = float(zf(a[0:1], a[1:2])[0]), float(zf(b[0:1], b[1:2])[0])
+                        for p0, p1, z0, z1 in ((a, b, za, zb), (b, a, zb, za)):
+                            buf.quad("concrete", (*p0, zl - 0.1), (*p1, zl - 0.1), (*p1, z1 + 0.06), (*p0, z0 + 0.06),
+                                     [[0, 0], [L / 3, 0], [L / 3, 0.3], [0, 0.3]], rgb("#e4e0d6"))
+            continue
         for q in getattr(g, "geoms", [g]):
             if q.geom_type == "Polygon" and q.area > 0.05:
                 cap_polygon(buf, "water", shapely.segmentize(q, 5.0), flat(zl), WHITE, uvscale=20.0)
@@ -1843,6 +1906,29 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     for p0, p1, z0, z1 in ((a, b, za, zb), (b, a, zb, za)):  # both faces: ring direction varies
                         buf.quad("concrete", (*p0, zl - 0.4), (*p1, zl - 0.4), (*p1, z1 + 0.05), (*p0, z0 + 0.05),
                                  [[0, 0], [L / 3, 0], [L / 3, 0.4], [0, 0.4]], rgb("#8d877b"))
+    if sea_shores:
+        line = shapely.union_all(sea_shores)
+        sh = rgb(sea_cfg.get("shallow", "#6fc2bd")); dp = rgb(sea_cfg.get("deep", "#1e5e74"))
+        fm = rgb(sea_cfg.get("foam", "#e6efe9")); sd = rgb(sea_cfg.get("sand", "#e6d6b4"))
+        if buf.v["sea"]:
+            v = np.concatenate(buf.v["sea"])
+            dd = shapely.distance(shapely.points(v[:, 0], v[:, 1]), line)
+            t = np.clip(dd / float(sea_cfg.get("depth_run", 60.0)), 0, 1) ** 0.7
+            cols = sh[None] * (1 - t)[:, None] + dp[None] * t[:, None]
+            f = np.clip(1 - dd / 2.5, 0, 1) * 0.7  # a pale wash where the waves break
+            cols = cols * (1 - f)[:, None] + fm[None] * f[:, None]
+            sizes = [len(a) for a in buf.v["sea"]]
+            buf.c["sea"] = list(np.split(cols.astype(np.float32), np.cumsum(sizes)[:-1]))
+        if buf.v["ground"]:
+            v = np.concatenate(buf.v["ground"])
+            old = np.concatenate(buf.c["ground"])
+            dd = shapely.distance(shapely.points(v[:, 0], v[:, 1]), line)
+            w = np.clip(1 - (dd - 0.6 * beach_w) / (0.4 * beach_w), 0, 1)
+            ripple = 0.96 + 0.04 * np.sin(v[:, 0] * 0.9 + v[:, 1] * 0.4)
+            cols = old * (1 - w)[:, None] + (sd[None] * ripple[:, None]) * w[:, None]
+            cols[:, 3] = 1.0
+            sizes = [len(a) for a in buf.v["ground"]]
+            buf.c["ground"] = list(np.split(cols.astype(np.float32), np.cumsum(sizes)[:-1]))
     surface("roads", "asphalt", 0.02, WHITE, 6.0)
     # sand blown and washed onto the road edges, thickest by the kerb
     if not roads_u.is_empty and rules.get("road_dust", True):
@@ -1853,7 +1939,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                 if eq.geom_type == "Polygon" and eq.area > 0.05:
                     for piece in cells(shapely.segmentize(eq, 5.0)):
                         cap_polygon(buf, "dust", piece, drape(off), WHITE, uvscale=7.0 if w_ > 1 else 5.0)
-    surface("walkways", "concrete", 0.06, rgb("#c9c2b4"), 3.0)
+    surface("walkways", "paving", 0.06, rgb("#c9c2b4"), 3.0)
     # open drains: the 0.6 m of sidewalk next to the road is a concrete channel with dark water,
     # bridged now and then by cover slabs, as along most Lagos streets
     drng = _rng_for(cbox, 29)
@@ -1866,7 +1952,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
             if wq.geom_type == "Polygon" and wq.area > 0.02:
                 for piece in cells(wq):
                     # worn, stained concrete, a little different slab to slab, with sand in places
-                    cap_polygon(buf, "concrete", piece, drape(0.16), side_tones[int(drng.integers(len(side_tones)))],
+                    cap_polygon(buf, "paving", piece, drape(0.16), side_tones[int(drng.integers(len(side_tones)))],
                                 uvscale=3.0)
                     if rules.get("sidewalk_dust", True):
                         cap_polygon(buf, "dust", piece, drape(0.168), WHITE, uvscale=6.0)
@@ -2551,3 +2637,55 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
             log(f"  chunk {entry['id']}: {entry['buildings']} buildings, "
                 f"{entry['tris_lod0']:,} tris (lod1 {entry['tris_lod1']:,}), {len(props)} props")
     return manifest
+
+
+def far_sea_mesh(layout, path):
+    """The open sea past the build's edge (render only): the same sea surface and colours as the
+    water inside, out to the horizon ring, at the level the build's own sea takes."""
+    cfg = (layout.get("street_rules") or {}).get("sea") or {}
+    far = shapely.union_all([_poly_from(d).buffer(0) for d in layout["sea_far"]])
+    near = shapely.union_all([_poly_from(d).buffer(0) for d in layout.get("sea") or []]) if layout.get("sea") else Polygon()
+    if far.is_empty:
+        return None
+    zf = TerrainField(layout)
+    fx0, fy0, fx1, fy1 = layout["frame"]
+    fbox = shapely.box(fx0, fy0, fx1, fy1)
+    # the build's sea level: as streets_for_chunk sets it for the biggest sea water
+    wps = [_poly_from(d).buffer(0) for d in layout["water"]]
+    wps = [w for w in wps if not near.is_empty and near.intersection(w).area > 0.5 * w.area]
+    if wps:
+        w = max(wps, key=lambda q: q.area)
+        rim = np.asarray(shapely.segmentize(w.exterior, 3.0).coords)
+        zl = float(np.percentile(zf(rim[:, 0], rim[:, 1]), 10)) - 0.45
+    else:
+        c = np.asarray(fbox.exterior.coords)
+        zl = float(np.min(zf(c[:, 0], c[:, 1]))) - 0.45
+    # where this far sea meets land (not the frame, not the outer box)
+    outer = shapely.box(*far.bounds).exterior.buffer(2.0)
+    shore = far.boundary.difference(fbox.exterior.buffer(2.0)).difference(outer)
+    buf = Buf()
+    step = 60.0
+    minx, miny, maxx, maxy = far.bounds
+    xs = np.arange(np.floor(minx / step) * step, maxx, step)
+    ys = np.arange(np.floor(miny / step) * step, maxy, step)
+    X, Y = np.meshgrid(xs, ys)
+    boxes = shapely.box(X.ravel(), Y.ravel(), X.ravel() + step, Y.ravel() + step)
+    for g in shapely.intersection(boxes, far):
+        for piece in getattr(g, "geoms", [g]):
+            if piece.geom_type == "Polygon" and piece.area > 1.0:
+                cap_polygon(buf, "sea", piece, flat(zl - 0.02), WHITE, uvscale=20.0)
+    if not buf.v["sea"]:
+        return None
+    v = np.concatenate(buf.v["sea"])
+    sh = rgb(cfg.get("shallow", "#6fc2bd")); dp = rgb(cfg.get("deep", "#1e5e74"))
+    if not shore.is_empty:
+        dd = shapely.distance(shapely.points(v[:, 0], v[:, 1]), shore)
+        t = np.clip(dd / float(cfg.get("depth_run", 60.0)), 0, 1) ** 0.7
+    else:
+        t = np.ones(len(v))
+    cols = (sh[None] * (1 - t)[:, None] + dp[None] * t[:, None]).astype(np.float32)
+    sizes = [len(a) for a in buf.v["sea"]]
+    buf.c["sea"] = list(np.split(cols, np.cumsum(sizes)[:-1]))
+    flat_arr = {f"{m}|{k}": val for m, d in buf.arrays().items() for k, val in d.items()}
+    np.savez_compressed(path, **flat_arr)
+    return path

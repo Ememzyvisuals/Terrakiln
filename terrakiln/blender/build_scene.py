@@ -25,6 +25,7 @@ from mathutils import Vector
 MATERIALS = {
     "plaster": ("plaster", 0.85, 0.0, None),
     "concrete": ("concrete", 0.9, 0.0, None),
+    "paving": ("paving", 0.9, 0.0, None),  # sidewalks and paths: a region's own flags or pavers
     "roofdeck": ("roofdeck", 0.92, 0.0, None),
     "wall2": ("wall2", 0.85, 0.0, None),
     "wall3": ("wall3", 0.85, 0.0, None),
@@ -42,6 +43,7 @@ MATERIALS = {
     "frame": (None, 0.35, 0.65, None),
     "water": (None, 0.04, 0.0, (0.030, 0.042, 0.030)),
     "pool": (None, 0.03, 0.0, (0.06, 0.42, 0.55)),
+    "sea": (None, 0.03, 0.0, (0.05, 0.25, 0.3)),
     "bars": (None, 0.6, 0.5, (0.035, 0.035, 0.04)),
     "blockwall": ("blockwall", 0.92, 0.0, None),
     "grass": ("grass", 0.95, 0.0, None),
@@ -51,7 +53,7 @@ MATERIALS = {
     "grime_streak": ("grime_streak", 0.95, 0.0, None),
     "grime_splash": ("grime_splash", 0.95, 0.0, None),
 }
-TEX_FALLBACK = {"roofdeck": "concrete", "wall2": "plaster", "wall3": "plaster", "wall4": "plaster"}
+TEX_FALLBACK = {"paving": "concrete", "roofdeck": "concrete", "wall2": "plaster", "wall3": "plaster", "wall4": "plaster"}
 # artwork with lettering keeps more pixels in the game export so it stays readable
 TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
@@ -206,6 +208,20 @@ def _make_material(name: str, base: str, pack: Path, tex_size: int | None):
         bsdf.inputs["Base Color"].default_value = (*flat, 1)
         m.surface_render_method = "DITHERED"
         m.use_backface_culling = False
+        return m
+    if name == "sea":
+        # open sea: the vertex colour carries shallow turquoise near the beach to deep blue offshore
+        g = nt.nodes.new("ShaderNodeGamma"); g.inputs["Gamma"].default_value = 2.2
+        nt.links.new(vcol.outputs["Color"], g.inputs["Color"])
+        nt.links.new(g.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["IOR"].default_value = 1.333
+        bsdf.inputs["Specular IOR Level"].default_value = 0.45  # a cloud's reflection, not a white hole
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.get("water_ripples") or make_water_normal()
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = 0.4
+        nt.links.new(t.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
         return m
     if name == "water":
         # murky lagoon water: a dark green-brown body, mirror-like at low angles, wind ripples
@@ -433,7 +449,7 @@ def game_materials(built, tex_px=512):
         if bsdf is None:
             continue
         for inp in ("Roughness", "Normal"):
-            if m.name == "water":
+            if m.name in ("water", "sea"):
                 continue  # the ripples are the water, keep them in the game too
             for l in list(bsdf.inputs[inp].links):
                 nt.links.remove(l)
@@ -774,7 +790,7 @@ def setup_night(seed=7, markers: dict | None = None):
     log(f"night: {n_l} lights, {len(ads)} glowing billboard faces")
 
 
-def add_context_ground(man):
+def add_context_ground(man, pack: Path | None = None):
     """Render-only ground around the district so previews do not show the edge of the world."""
     x0, y0, x1, y1 = man["frame"]
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -840,6 +856,14 @@ def add_context_ground(man):
     me.materials.append(m)
     ob = bpy.data.objects.new("context_ground", me)
     bpy.context.scene.collection.objects.link(ob)
+    if pack is not None and ctx.get("sea_mesh") and Path(ctx["sea_mesh"]).exists():
+        # the open sea runs on past the edge, over the photo's own sea, to the horizon
+        so = mesh_from_npz(Path(ctx["sea_mesh"]), "context_sea", pack)
+        if so:
+            bpy.context.scene.collection.objects.link(so)
+            zs = min(v.co.z for v in so.data.vertices)
+            if zs < -0.4:  # keep the photo under the water, not over it
+                ob.location.z = zs - 0.3 + 0.7
     return ob
 
 
@@ -993,7 +1017,7 @@ def main(argv=None):
     if not a.no_render:
         w, h = (int(x) for x in a.res.split("x"))
         cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr")
-        ctx = add_context_ground(man)
+        ctx = add_context_ground(man, Path(a.pack))
         if a.night:
             setup_night(markers=json.loads(Path(a.markers).read_text()) if a.markers and Path(a.markers).exists() else None)
         views = json.loads(Path(a.views).read_text()) if a.views else default_views(man)

@@ -248,12 +248,26 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         heights = None
 
     # ---- water
-    water_polys = []
+    water_polys, sea_polys, pool_polys, sea_far = [], [], [], []
+    far_box = box(*frame.buffer(2800).bounds)
     for r in load_layer(folder, "water"):
         g = proj.geom(r["geometry"])
         if g.geom_type in ("Polygon", "MultiPolygon"):
-            water_polys += _polys(g.intersection(frame))
+            got = _polys(g.intersection(frame))
+            water_polys += got
+            # open sea and swimming pools are drawn apart from lakes and lagoons (style pack rules)
+            if r.get("class") in ("ocean", "sea", "bay", "strait") or r.get("is_salt"):
+                sea_polys += got
+                # the sea past the build's edge too, so the water runs on to the horizon
+                far = g.intersection(far_box).difference(frame)
+                if not far.is_empty:
+                    sea_far.append(far.simplify(4.0))
+            elif r.get("class") == "swimming_pool":
+                pool_polys += got
     water = unary_union(water_polys) if water_polys else Polygon()
+    sea = unary_union(sea_polys) if sea_polys else Polygon()
+    pools = unary_union(pool_polys) if pool_polys else Polygon()
+    sea_far = unary_union(sea_far) if sea_far and (pack.cfg.get("street_rules") or {}).get("sea") else Polygon()
 
     # ---- land use (clip, drop huge bogus polygons)
     landuse = []
@@ -569,7 +583,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "terrain": {"flat": terrain.flat, "relief": round(getattr(terrain, "relief", 0.0), 2)},
         "buildings": buildings,
         "roads": pl(roads_union), "walkways": pl(walks_union), "sidewalks": pl(sidewalks),
-        "water": pl(water), "ground": pl(ground),
+        "water": pl(water), "sea": pl(sea), "sea_far": pl(sea_far), "pools": pl(pools), "ground": pl(ground),
         "landuse": [{"class": l["class"], "name": l["name"], **pl(l["poly"])[0]} for l in landuse if pl(l["poly"])],
         "road_lines": [{"class": r["class"], "width": r["width"], "name": r["name"],
                         "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
