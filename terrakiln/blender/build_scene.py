@@ -217,7 +217,9 @@ def curtain_material(name: str):
         lk.new(op("FLOOR", v), cell.inputs[1])
         wn = nd.new("ShaderNodeTexWhiteNoise"); wn.noise_dimensions = "3D"
         lk.new(cell.outputs[0], wn.inputs["Vector"])
-        frac = 1.0 if lb == "g" else 0.1 + 0.2 * int(lb)     # g: a ball lit all over (TV tower pearls)
+        # g: a ball lit all over (TV tower pearls). Offices: late at night a few floors still on,
+        # not a chequerboard
+        frac = 1.0 if lb == "g" else 0.04 + 0.07 * int(lb)
         lit = op("LESS_THAN", wn.outputs["Value"], frac)
         on = op("MULTIPLY", lit, op("SUBTRACT", 1.0, op("MAXIMUM", mull, span), clamp=True))
         col = nd.new("ShaderNodeMix"); col.data_type = "RGBA"
@@ -225,7 +227,12 @@ def curtain_material(name: str):
         col.inputs[7].default_value = (*LIT["warm"], 1) if lb != "g" else tuple(min(1.0, c * 2.2) for c in glass[:3]) + (1,)
         lk.new(op("LESS_THAN", wn.outputs["Color"], 0.3), col.inputs[0])
         lk.new(col.outputs[2], bsdf.inputs["Emission Color"])
-        lk.new(op("MULTIPLY", on, 2.4), bsdf.inputs["Emission Strength"])
+        # each office a little brighter or dimmer than the next; the glass glows faintly all over
+        # from the lobby and corridor lights behind it
+        lvl = op("ADD", 0.45, op("MULTIPLY", op("FRACT", op("MULTIPLY", wn.outputs["Value"], 37.0)), 0.9))
+        glow = op("MULTIPLY", op("SUBTRACT", 1.0, op("MAXIMUM", mull, span), clamp=True), 0.0 if lb == "g" else 0.015)
+        lk.new(op("ADD", op("MULTIPLY", op("MULTIPLY", on, lvl), 1.6 if lb != "g" else 2.4), glow),
+               bsdf.inputs["Emission Strength"])
     return m
 
 
@@ -445,6 +452,15 @@ def prop_mesh(file: str, pack: Path):
         if o.type == "MESH" and me is None:
             me = o.data
             me.name = Path(file).stem
+            # downloaded models sometimes ship a glow on plain surfaces (a tree's leaves): only lamps
+            # and signs give light, otherwise leaves shine green in the dark
+            if not any(k in Path(file).stem for k in ("lamp", "light", "sign", "billboard", "neon", "screen")):
+                for mt in me.materials:
+                    bs = mt.node_tree.nodes.get("Principled BSDF") if mt and mt.node_tree else None
+                    if bs is not None:
+                        for l in list(bs.inputs["Emission Color"].links):
+                            mt.node_tree.links.remove(l)
+                        bs.inputs["Emission Strength"].default_value = 0.0
         bpy.data.objects.remove(o, do_unlink=True)
     _protos[file] = me
     return me
