@@ -16,7 +16,7 @@ from .fetch import area_dir
 STYLE_KEYS = {"facade", "facade_kind", "floor_height", "ground_height", "ground_floor", "shop_bays", "shutter_color", "awning",
               "awning_color", "window_style", "windows_per_floor", "balconies", "roof", "roof_color",
               "wall_color", "trim_color", "base_color", "water_tanks", "sign_color", "front", "grime", "seed",
-              "pilasters", "roof_room", "dishes", "curtains", "flats_share", "carport"}
+              "pilasters", "roof_room", "dishes", "curtains", "flats_share", "carport", "keep_wall"}
 BUILDING_KEYS = {"floors", "name", "class"}
 
 
