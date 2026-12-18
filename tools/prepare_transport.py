@@ -26,7 +26,12 @@ MODELS = {
     "38cd0b9138c64c4fa5fb125c5f6796f6": ("yacht.glb", "boat", 21.0, 14000, 0.16),
     "6362d3e9b11e4396aaafa854c3aa6f06": ("container_ship.glb", "boat", 150.0, 40000, 0.18),
     "58b4495be6d14084ae6b8265ef082ed7": ("metro_car.glb", "train", 19.5, 24000, 0.0),
+    # city buses for road traffic, wheels on the road
+    "4ef3179268ee4de8bf12e9f4905bbde9": ("bus_city.glb", "bus", 12.0, 20000, 0.0),
+    "050e8acd0bbc4da0902a8a874ef10fca": ("bus_japan.glb", "bus", 10.5, 16000, 0.0),
 }
+# models whose front came in facing -X after along_x (checked on a contact sheet)
+TURN = set()
 
 
 def load_clean(path):
@@ -84,8 +89,10 @@ def place(ob, length, draft):
     xform(ob, Matrix.Translation(Vector((-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z - draft * h))))
 
 
-def main(folder):
+def main(folder, only=()):
     for uid, (name, kind, length, budget, draft) in MODELS.items():
+        if only and name not in only:
+            continue
         f = find(folder, uid)
         if not f:
             print("missing", uid)
@@ -98,6 +105,8 @@ def main(folder):
             mn, mx = bounds(ob)
             if (mx.y - mn.y) > 1.15 * (mx.z - mn.z):   # the car came in on its side, roof to -Y
                 xform(ob, Matrix.Rotation(math.radians(-90), 4, "X"))
+        if uid in TURN:
+            xform(ob, Matrix.Rotation(math.pi, 4, "Z"))
         decimate(ob, budget)
         place(ob, length, draft)
         save(ob, "global", name)
@@ -107,4 +116,6 @@ if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
     ap.add_argument("--objaverse", required=True)
-    main(ap.parse_args(argv).objaverse)
+    ap.add_argument("--only", nargs="*", default=())
+    a = ap.parse_args(argv)
+    main(a.objaverse, a.only)

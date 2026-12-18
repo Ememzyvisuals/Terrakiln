@@ -117,7 +117,10 @@
    ]
   },
   "shopfronts": "glazed",
-  "shop_kit": false
+  "shop_kit": false,
+  "traffic": {
+   "side": "left"
+  }
  },
  "props": {
   "tree": {

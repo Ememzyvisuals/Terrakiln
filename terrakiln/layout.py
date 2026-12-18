@@ -605,11 +605,27 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             return False
     _b = [x for x in _b if _have(x["file"])]
     _t = [x for x in _t if _have(x["file"])]
+    # cars and buses driving in their lanes, for films and a game's traffic to start from
+    from .traffic import road_traffic as _road_traffic
+    _P = pack.cfg.get("props") or {}
+    _tf = dict(_rules.get("traffic") or {})
+    _cars = _tf.get("cars") or ((_P.get("car") or {}).get("files") or [])
+    _fleet = {"cars": [f for f in _cars if _have(f)],
+              "buses": [f for f in _tf.get("buses", ["bus_city.glb"]) if _have(f)],
+              "bus_share": float(_tf.get("bus_share", 0.06)),
+              "others": [[f, s_] for f, s_ in _tf.get("others", []) if _have(f)]}
+    _taken = [(q["x"], q["y"], 2.0 if k_ not in ("bus", "danfo") else 3.5)
+              for k_, items in props.items() if k_ not in ("tree", "street_tree", "boat", "train")
+              for q in items]
+    _v = _road_traffic(car_lines, elevated, roads_union, terrain, frame, _rules, _fleet,
+                       np.random.default_rng(777), taken=_taken)
+    if _v:
+        props["traffic"] = _v
     if _b:
         props["boat"] = _b
     if _t:
         props["train"] = _t
-    log(f"  boats: {len(_b)}, train cars: {len(_t)}")
+    log(f"  boats: {len(_b)}, train cars: {len(_t)}, vehicles in traffic: {len(_v)}")
     # the green ground goes in after the props, so the rules for parks do not fill it with palms
     for k, q in enumerate(sat_green):
         landuse.append({"class": "grass", "subtype": "satellite", "name": f"satellite green {k}", "poly": q})

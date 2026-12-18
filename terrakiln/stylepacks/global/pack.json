@@ -90,6 +90,13 @@
     "dark",
     "green"
    ]
+  },
+  "traffic": {
+   "buses": [
+    "bus_city.glb"
+   ],
+   "bus_share": 0.06,
+   "others": []
   }
  },
  "props": {

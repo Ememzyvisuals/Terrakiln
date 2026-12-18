@@ -131,7 +131,10 @@
    ]
   },
   "shop_open_chance": 0.85,
-  "shop_kit": false
+  "shop_kit": false,
+  "traffic": {
+   "side": "left"
+  }
  },
  "props": {
   "tree": {

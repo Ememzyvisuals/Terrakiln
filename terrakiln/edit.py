@@ -16,7 +16,7 @@ from .fetch import area_dir
 STYLE_KEYS = {"facade", "facade_kind", "floor_height", "ground_height", "ground_floor", "shop_bays", "shutter_color", "awning",
               "awning_color", "window_style", "windows_per_floor", "balconies", "roof", "roof_color",
               "wall_color", "trim_color", "base_color", "water_tanks", "sign_color", "front", "grime", "seed",
-              "pilasters", "roof_room", "dishes", "curtains"}
+              "pilasters", "roof_room", "dishes", "curtains", "flats_share", "carport"}
 BUILDING_KEYS = {"floors", "name", "class"}
 
 
@@ -62,6 +62,8 @@ def edit_building(slug: str, building: str | int, changes: dict) -> dict:
     for k, v in changes.items():
         if k in BUILDING_KEYS:
             b[k] = int(v) if k == "floors" else v
+        elif v is None:
+            b["style"].pop(k, None)    # None takes a setting off (a pinned facade photo, say)
         else:
             b["style"][k] = v
     _save(p, lay, f"building {b['id'][:8]}: {changes}")

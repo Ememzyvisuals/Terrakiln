@@ -111,3 +111,172 @@ def trains(elevated, terrain, frame, rules, rng) -> list:
                             "heading": round(h, 3), "scale": 1.0})
             break
     return out
+
+
+# ------------------------------------------------------------------ road traffic
+# vehicles per 100 m of one lane, and lanes each way, by road class (a busy weekday afternoon)
+LANE_DENSITY = {"motorway": 2.6, "trunk": 2.6, "primary": 2.4, "secondary": 1.9, "tertiary": 1.1,
+                "residential": 0.35, "unclassified": 0.4, "living_street": 0.1, "service": 0.1}
+LANES_EACH_WAY = {"motorway": 3, "trunk": 2, "primary": 2, "secondary": 1, "tertiary": 1}
+# length in metres of each vehicle model, for the gaps between them
+VEHICLE_LEN = {"bus_city.glb": 12.0, "bus_japan.glb": 10.5, "bus_crafter.glb": 6.8, "danfo.glb": 5.4,
+               "danfo_crafter.glb": 6.8, "keke.glb": 2.7, "cargo_keke.glb": 3.0, "taxi_nyc.glb": 5.1}
+BUS_ROADS = ("trunk", "primary", "secondary")
+
+
+def deck_top(e, terrain):
+    """Points along an elevated line and the height of its deck top, smoothed exactly as
+    geometry.elevated_for_chunk builds the deck."""
+    c = np.asarray(e["coords"], dtype=np.float64)
+    z = np.asarray(e["z"], dtype=np.float64)
+    k = 8
+    if len(z) > 3:
+        zp = np.pad(z, (k, k), mode="edge")
+        z = np.convolve(zp, np.ones(k) / k, mode="same")[k:-k]
+    zg = terrain.z(c[:, 0], c[:, 1])
+    return c, zg + np.maximum(z, 0)
+
+
+def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, taken=()) -> list:
+    """Cars and buses driving in their lanes, on the ground streets and up on the elevated roads.
+
+    fleet: {"cars": [files], "buses": [files], "bus_share": float, "others": [[file, share], ...]}.
+    taken: (x, y, radius) of things already standing on the road, kept clear.
+    Each vehicle faces the way its lane runs (right-hand traffic unless rules say "side": "left"),
+    gaps drawn so a lane holds about LANE_DENSITY vehicles per 100 m, none touching another."""
+    spec = rules.get("traffic") or {}
+    if spec.get("off") or not fleet.get("cars"):
+        return []
+    keep_left = spec.get("side", "right") == "left"
+    dens = {**LANE_DENSITY, **(spec.get("density") or {})}
+    scale = float(spec.get("busy", 1.0))
+    others = fleet.get("others") or []
+    inner = frame.buffer(-4)
+    road_ok = roads.buffer(0.3)
+    grid = {}
+    for (px, py, pr) in taken:        # parked cars, stalls and the like already on the street
+        grid.setdefault((int(px // 8), int(py // 8)), []).append((px, py, pr))
+
+    def free(x, y, r):
+        gx, gy = int(x // 8), int(y // 8)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for (px, py, pr) in grid.get((gx + i, gy + j), ()):
+                    if (px - x) ** 2 + (py - y) ** 2 < (pr + r) ** 2:
+                        return False
+        return True
+
+    def pick(cls):
+        if cls in BUS_ROADS and fleet.get("buses") and rng.random() < fleet.get("bus_share", 0.06):
+            return fleet["buses"][int(rng.integers(len(fleet["buses"])))]
+        r = rng.random()
+        for f, share in others:
+            if r < share:
+                return f
+            r -= share
+        return fleet["cars"][int(rng.integers(len(fleet["cars"])))]
+
+    out = []
+
+    def lane(line, zs_at, cls, width, sign, oneway=False):
+        per = dens.get(cls, 0.2) * scale
+        if per <= 0:
+            return
+        mean_gap = 100.0 / per
+        if oneway:
+            # one carriageway of a divided road: all its lanes run one way, spread across it
+            n_lanes = max(1, int(round(width / 3.3)))
+            lw = width / n_lanes
+            offs = [-(width / 2) + (k + 0.5) * lw for k in range(n_lanes)]
+        else:
+            n_lanes = LANES_EACH_WAY.get(cls, 1)
+            lw = width / 2 / n_lanes
+            offs = [(k + 0.5) * lw for k in range(n_lanes)]
+        for off in offs:
+            d = float(rng.uniform(1, mean_gap))
+            while d < line.length - 3:
+                f = pick(cls)
+                L = VEHICLE_LEN.get(f, 4.8)
+                dm = d + L / 2 if sign > 0 else line.length - d - L / 2
+                if not 2 < dm < line.length - 2:
+                    break
+                a, b = line.interpolate(dm - 1.5), line.interpolate(dm + 1.5)
+                h = math.atan2(b.y - a.y, b.x - a.x)
+                nx, ny = -math.sin(h), math.cos(h)       # left of the line's direction
+                side = -1 if not keep_left else 1        # forward traffic keeps to this side
+                s = side * sign
+                p = line.interpolate(dm)
+                x, y = p.x + nx * off * s, p.y + ny * off * s
+                head = h if sign > 0 else h + math.pi
+                r = L / 2 + 0.3
+                pt = Point(x, y)
+                ok = inner.contains(pt) and free(x, y, r)
+                if ok and zs_at is None:
+                    ok = road_ok.contains(Point(x + math.cos(head) * L / 2.2, y + math.sin(head) * L / 2.2)) and \
+                        road_ok.contains(Point(x - math.cos(head) * L / 2.2, y - math.sin(head) * L / 2.2))
+                if ok:
+                    z = float(terrain.z(np.array([x]), np.array([y]))[0]) if zs_at is None else zs_at(dm)
+                    out.append({"file": f, "x": round(x, 2), "y": round(y, 2), "z": round(z + 0.02, 2),
+                                "heading": round(head, 3), "scale": 1.0})
+                    grid.setdefault((int(x // 8), int(y // 8)), []).append((x, y, r))
+                d += L + max(2.0, float(rng.exponential(max(mean_gap - L, 2.0))))
+
+    # divided roads come as two one-way lines side by side. Each carriageway's traffic keeps to
+    # the side away from its twin's (right-hand traffic: the twin lies to the drivers' left)
+    big = [rl for rl in car_lines if rl["class"] in ("motorway", "trunk", "primary", "secondary", "tertiary")]
+    tree = shapely.STRtree([rl["line"] for rl in big]) if big else None
+
+    def direction(line, cls):
+        """+1 or -1 if this line is one carriageway of a divided road, else 0."""
+        if tree is None or line.length < 20:
+            return 0
+        votes = 0
+        for t in (0.25, 0.5, 0.75):
+            d = line.length * t
+            p = line.interpolate(d)
+            a, b = line.interpolate(max(0, d - 3)), line.interpolate(min(line.length, d + 3))
+            tx, ty = b.x - a.x, b.y - a.y
+            tl = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / tl, ty / tl
+            for j in tree.query(p.buffer(40)):
+                o = big[int(j)]["line"]
+                if o.equals(line) or big[int(j)]["class"] != cls:
+                    continue
+                q = o.interpolate(o.project(p))
+                dist = p.distance(q)
+                if not 5 < dist < 40:
+                    continue
+                k = o.project(q)
+                a2, b2 = o.interpolate(max(0, k - 3)), o.interpolate(min(o.length, k + 3))
+                ox, oy = b2.x - a2.x, b2.y - a2.y
+                ol = math.hypot(ox, oy) or 1.0
+                if abs((tx * ox + ty * oy) / ol) < 0.92:
+                    continue
+                left = tx * (q.y - p.y) - ty * (q.x - p.x) > 0
+                votes += 1 if left else -1
+                break
+        if abs(votes) < 2:
+            return 0
+        way = 1 if votes > 0 else -1          # twin on the left: drive along the line
+        return -way if keep_left else way
+
+    for e in elevated:
+        if e.get("kind") != "road" or e.get("class") not in dens:
+            continue
+        c, top = deck_top(e, terrain)
+        if len(c) < 2:
+            continue
+        line = LineString(c)
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        for sign in (1, -1):
+            lane(line, lambda dm, s=s, top=top: float(np.interp(dm, s, top)), e["class"], e["width"], sign)
+    for rl in car_lines:
+        if rl["class"] not in dens:
+            continue
+        way = direction(rl["line"], rl["class"])
+        if way:
+            lane(rl["line"], None, rl["class"], rl["width"], way, oneway=True)
+            continue
+        for sign in (1, -1):
+            lane(rl["line"], None, rl["class"], rl["width"], sign)
+    return out

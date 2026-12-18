@@ -540,7 +540,8 @@ class BuildingMaker:
         frng2 = np.random.default_rng(s.get("seed", 1) + 271828)
         self.flats = is_flats(b)
         frng2.random()  # is_flats drew this one; keep the carport draw where it was
-        self.carport = self.flats and frng2.random() < 0.55
+        cp = frng2.random() < 0.55
+        self.carport = self.flats and bool(s.get("carport", cp))   # a hand edit can say yes or no
         self.flats_rng = frng2
         self.eave_oh = 0.95 if self.flats else 0.45
         self.krng = np.random.default_rng(s.get("seed", 1) + 7919)  # kit draws keep the layout's own rng untouched

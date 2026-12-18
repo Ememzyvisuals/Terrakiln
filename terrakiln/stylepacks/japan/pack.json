@@ -132,7 +132,14 @@
    ]
   },
   "shopfronts": "glazed",
-  "shop_kit": false
+  "shop_kit": false,
+  "traffic": {
+   "side": "left",
+   "buses": [
+    "bus_japan.glb"
+   ],
+   "bus_share": 0.06
+  }
  },
  "props": {
   "tree": {

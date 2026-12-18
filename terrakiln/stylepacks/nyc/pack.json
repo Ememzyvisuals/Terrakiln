@@ -210,6 +210,14 @@
     "blue",
     "green"
    ]
+  },
+  "traffic": {
+   "others": [
+    [
+     "taxi_nyc.glb",
+     0.3
+    ]
+   ]
   }
  },
  "props": {

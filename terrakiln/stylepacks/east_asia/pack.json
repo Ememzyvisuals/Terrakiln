@@ -135,7 +135,13 @@
    ]
   },
   "shopfronts": "glazed",
-  "shop_kit": false
+  "shop_kit": false,
+  "traffic": {
+   "buses": [
+    "bus_city.glb"
+   ],
+   "bus_share": 0.07
+  }
  },
  "props": {
   "tree": {
