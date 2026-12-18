@@ -23,6 +23,11 @@ shape fields (all optional except kit):
     stadium: stand_height (m), stand_depth (m), seat_colors (list of hex), roof (main | both | none),
              track (bool), track_color (hex), floodlights (0 to 4), scoreboard (bool)
              The stadium kit replaces the generated body: stands, pitch, track, roof and masts.
+    pagoda:  a tower that rises in tiers, each shorter and set back from the one below, as a pagoda
+             does (Jin Mao in Shanghai): tiers (int), shaft_top and crown_top (m above the ground),
+             taper (0 to 0.6, how much narrower the top tier is), ratio (each tier's height over the
+             one below), glass (curtain tint: silver | blue | dark...). The tiers stand on the map's
+             tallest part, or the footprint; a crown of smaller tiers and a spire rise to the height.
     gate:    span (m of road the portal crosses), height (m to the top of the beam), lean (m the
              outer pylons lean out at the top), island (bool, a middle pylon between the two
              carriageways), clock (bool, a lit clock on top), booths (0 to 2 security booths),
@@ -37,8 +42,8 @@ import math
 import numpy as np
 from shapely.geometry import Point, Polygon
 
-KITS = ("mosque", "church", "tower", "rotunda", "terminal", "civic", "stadium", "gate")
-BODYLESS = ("stadium", "gate")       # kits that draw the whole building, with no generated walls
+KITS = ("mosque", "church", "tower", "rotunda", "terminal", "civic", "stadium", "gate", "pagoda")
+BODYLESS = ("stadium", "gate", "pagoda")       # kits that draw the whole building, with no generated walls
 
 SHAPE_FIELDS = {
     "kit": "mosque | church | tower | rotunda | terminal | civic | stadium",
@@ -858,6 +863,70 @@ def add_features(buf, b, detail=0):
         stadium(buf, ctr, u, v, Lu, Lv, base, sh, wall, trim, detail)
     elif kit == "gate":
         gate(buf, b, ctr, u, v, base, sh, wall, accent, trim, detail)
+    elif kit == "pagoda":
+        pagoda(buf, b, base, sh, trim, detail)
+
+
+# ------------------------------------------------------------------ pagoda
+def _prism(buf, mat, poly, z0, z1, col, curtain=None, base=0.0, fh=4.0):
+    """Upright walls round a polygon from z0 to z1 with a flat top; curtain glass when named."""
+    from .geometry import cap_polygon, curtain_strip
+    ext = np.asarray(poly.exterior.coords)[:-1]
+    if poly.exterior.is_ccw is False:
+        ext = ext[::-1]
+    u0 = 0.0
+    for i in range(len(ext)):
+        a, c = ext[i], ext[(i + 1) % len(ext)]
+        L = float(np.hypot(*(c - a)))
+        if L < 1e-3:
+            continue
+        d = (c - a) / L
+        nrm = np.array([d[1], -d[0]])
+        if curtain:
+            curtain_strip(buf, curtain, a, c, z0, z1, base, fh, nrm, u0)
+        else:
+            buf.quad(mat, (*a, z0), (*c, z0), (*c, z1), (*a, z1), [[0, 0], [L / 3, 0], [L / 3, (z1 - z0) / 3], [0, (z1 - z0) / 3]], col)
+        u0 += L
+    cap_polygon(buf, mat, poly, lambda x, y: np.full(np.shape(x), z1), col, uvscale=4.0)
+
+
+def pagoda(buf, b, base, sh, trim, detail=0):
+    """Tiers that shrink in height and step in as they rise, each topped by a flared metal
+    cornice, then a crown of small tiers and a spire (Jin Mao's pagoda form)."""
+    from shapely import affinity
+    H = float(sh.get("height") or b.get("height") or 300.0)
+    parts = [p for p in (b.get("parts") or []) if float(p.get("height") or 0) > 0.6 * H and len(p["footprint"]) > 3]
+    shaft = Polygon(max(parts, key=lambda p: Polygon(p["footprint"]).area)["footprint"]) if parts else Polygon(b["footprint"])
+    shaft = shaft.buffer(0)
+    c = shaft.centroid
+    n = int(sh.get("tiers", 13))
+    top_s = base + float(sh.get("shaft_top", 0.79 * H))
+    top_c = base + float(sh.get("crown_top", 0.91 * H))
+    r = float(sh.get("ratio", 0.9))
+    taper = float(sh.get("taper", 0.42))
+    glass = f"curtain_{sh.get('glass', 'silver')}_2"
+    metal = _rgb(sh.get("accent", "#aeb4ba"))
+    h0 = (top_s - base) * (1 - r) / (1 - r ** n)
+    z = base
+    for k in range(n):
+        h = h0 * r ** k
+        s = 1.0 - taper * k / max(1, n - 1)
+        pk = affinity.scale(shaft, s, s, origin=c)
+        _prism(buf, "frame", pk, z, z + h - 1.2, metal, curtain=glass, base=base)
+        # the flared cornice that ends each tier, wider than the tier itself
+        _prism(buf, "frame", pk.buffer(1.4 * s + 0.4, join_style=2), z + h - 1.2, z + h, metal)
+        z += h
+    # crown: smaller tiers of metal frame and glass, then the spire
+    nc = 4
+    for k in range(nc):
+        s = (1.0 - taper) * (0.62 - 0.12 * k)
+        z0 = top_s + (top_c - top_s) * k / nc
+        z1 = top_s + (top_c - top_s) * (k + 1) / nc
+        pk = affinity.scale(shaft, s, s, origin=c)
+        _prism(buf, "frame", pk, z0, z1 - 1.0, metal, curtain=glass, base=base)
+        _prism(buf, "frame", pk.buffer(1.0 + s, join_style=2), z1 - 1.0, z1, metal)
+    lathe(buf, "frame", c.x, c.y, [(3.0, top_c), (1.6, top_c + (H + base - top_c) * 0.4), (0.4, base + H - 2),
+                                   (0.0, base + H)], metal, segs=8)
 
 
 # ------------------------------------------------------------------ gate

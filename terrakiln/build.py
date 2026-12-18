@@ -326,10 +326,10 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
     if layout.get("photo_facades", True):
         from .facades import prepare as prepare_facades
         facades = prepare_facades(photos_dir, log, regions=photo_regions)
-    goods = []
-    if layout.get("photo_goods", True):
-        from .facades import prepare_goods
-        goods = prepare_goods(photos_dir, log, regions=photo_regions)
+    goods = None
+    if layout.get("shop_stock", True):   # real 3D shelves of stock and hung garments, by region
+        from .geometry import shop_stock
+        goods = shop_stock(photo_regions)
     views = views or pick_views(layout)
     # a landmark's signs go on the face its front view looks at
     by_id = {b["id"]: b for b in layout["buildings"]}

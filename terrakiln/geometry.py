@@ -339,6 +339,34 @@ SHUTTER_MODELS = {"shutter_door_blue.glb": "#2f5d9e", "shutter_door_maroon.glb":
                   "shutter_door_green.glb": "#2f6b45", "shutter_door_grey.glb": "#8a8f94"}
 
 
+# Real 3D shop stock (tools/prepare_shop_stock.py): file -> (width, height, depth) in metres.
+# Shelf units stand against the back of an open shop; garments hang down the pillars outside.
+SHOP_WALL = rgb("#c9c2b4")   # the painted inside of a shop
+STOCK = {
+    "stock_cloth_a.glb": (1.8, 2.3, 0.58), "stock_cloth_b.glb": (1.8, 2.3, 0.58),
+    "stock_cloth_c.glb": (1.5, 2.1, 0.53), "stock_provisions.glb": (1.9, 2.1, 1.14),
+    "stock_shelf_jars.glb": (2.03, 1.9, 0.53), "stock_shelf_boxes.glb": (1.58, 2.0, 0.37),
+    "stock_shelf_sweets.glb": (1.56, 1.75, 1.04),
+    "hang_garments_a.glb": (0.62, 1.52, 0.17), "hang_garments_b.glb": (0.63, 1.52, 0.17),
+    "hang_garments_c.glb": (0.6, 0.78, 0.15),
+}
+STOCK_SETS = {   # by a pack's photo_regions: what its shops sell
+    "lagos": {"back": ["stock_cloth_a.glb", "stock_cloth_b.glb", "stock_cloth_c.glb", "stock_provisions.glb",
+                       "stock_shelf_jars.glb"],
+              "hang": ["hang_garments_a.glb", "hang_garments_b.glb", "hang_garments_c.glb"]},
+    "shelves": {"back": ["stock_shelf_jars.glb", "stock_shelf_boxes.glb", "stock_shelf_sweets.glb",
+                         "stock_provisions.glb", "stock_cloth_c.glb"], "hang": []},
+}
+
+
+def shop_stock(regions) -> dict:
+    out = {"back": [], "hang": []}
+    for r in regions or []:
+        for k in out:
+            out[k] += [f for f in STOCK_SETS.get(r, {}).get(k, []) if f not in out[k]]
+    return out
+
+
 def shutter_model(hexstr: str) -> str:
     """The shutter door model whose paint is closest to the recipe's shutter colour."""
     c = np.array(rgb(hexstr)[:3])
@@ -355,7 +383,7 @@ class BuildingMaker:
         self.kit_spots = []  # wall and street pieces from the style pack (LOD0 only)
         self.hero = False
         self.facades = []  # photo facade variants (facades.prepare)
-        self.goods = []  # photo cards of shop stock (facades.prepare_goods)
+        self.goods = {"back": [], "hang": []}  # 3D shop stock models (STOCK)
         self.campus = None  # campus grounds, where blocks take campus facades
         self.facade_on = False
         self.rules = layout.get("street_rules") or {}
@@ -584,7 +612,9 @@ class BuildingMaker:
         # a real photo of a Lagos block on the walls, when the facade library has one
         fac = None
         self.facade_on = False
-        kind = self._facade_kind(b, s, floors) if (self.facades and photo_tex is None) else None
+        # only a building whose facade photo was pinned by hand keeps one: a photo laid flat on a
+        # wall fakes the depth of balconies, sills and frames, so every other wall is built for real
+        kind = self._facade_kind(b, s, floors) if (self.facades and photo_tex is None and s.get("facade")) else None
         if kind:
             prng = np.random.default_rng(s.get("seed", 1) + 999331)
             pinned = [f for f in self.facades if s.get("facade") and f.get("name") == s["facade"]]
@@ -1069,14 +1099,7 @@ class BuildingMaker:
                 if not self.detail:
                     # close up: real blades, tilted to shed rain, with the dark room showing between
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.16, "paint", INTERIOR, trim)
-
-                    def P(x, z, d):
-                        return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
-                    zb = h0 + 0.03
-                    while zb + 0.085 < h1 - 0.02:
-                        buf.quad("paint", P(x0, zb, 0.03), P(x1, zb, 0.03), P(x1, zb + 0.085, 0.11), P(x0, zb + 0.085, 0.11),
-                                 [[0, 0], [1, 0], [1, 1], [0, 1]], timber)
-                        zb += 0.115
+                    self._louvre_blades(buf, a, u, nrm, x0, x1, h0, h1, timber)
                 else:
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.14, "louvre", timber, trim, back_uv=uvb)
                 if not self.detail:
@@ -1275,7 +1298,14 @@ class BuildingMaker:
             wm = mat
             if self.lrng.random() < self.lit_frac:
                 wm = f"{mat}_lit_{'warm' if self.lrng.random() < self.lit_warm else 'cool'}"
-            self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint[mat], trim, back_uv=back_uv)
+            if mat == "louvre" and not self.detail:
+                # real glass blades, tilted open, with the room (lit or dark) showing between them
+                back = wm.replace("louvre_lit", "glass_lit") if "_lit_" in wm else "paint"
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, back,
+                              WHITE if "_lit_" in wm else INTERIOR, trim)
+                self._louvre_blades(buf, a, u, nrm, x0, x1, h0, h1, self.win_tint["louvre"], mat="glass")
+            else:
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint[mat], trim, back_uv=back_uv)
             if not self.detail:
                 self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=(mat == "louvre"))
                 self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
@@ -1348,11 +1378,20 @@ class BuildingMaker:
             box_oriented(buf, "plaster", (p[0], p[1], zz), (sx, o, sz), heading, col, uvscale=3.0)
 
     def _bars_card(self, buf, a, u, nrm, x0, x1, h0, h1):
-        """Burglar-proof bars as one alpha-masked card in front of the glass (cheap for crowds of windows)."""
-        d = -0.05
-        p0, p1 = a + u * x0 - nrm * d, a + u * x1 - nrm * d
-        nv = max(3, round((x1 - x0) / 0.22))
-        buf.quad("bars", (*p0, h0), (*p1, h0), (*p1, h1), (*p0, h1), [[0, 0], [nv / 6, 0], [nv / 6, 1], [0, 1]], WHITE)
+        """Burglar-proof bars: real iron close up; far off (LOD1) they are too thin to see and left out."""
+        if self.detail:
+            return
+        self._bars(buf, a, u, nrm, x0, x1, h0, h1)
+
+    def _louvre_blades(self, buf, a, u, nrm, x0, x1, h0, h1, col, mat="paint"):
+        """Louvre blades as real strips, each tilted out at the bottom to shed rain."""
+        def P(x, z, d):
+            return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
+        zb = h0 + 0.03
+        while zb + 0.085 < h1 - 0.02:
+            buf.quad(mat, P(x0, zb, 0.03), P(x1, zb, 0.03), P(x1, zb + 0.085, 0.11), P(x0, zb + 0.085, 0.11),
+                     [[0, 0], [1, 0], [1, 1], [0, 1]], col)
+            zb += 0.115
 
     def _bars(self, buf, a, u, nrm, x0, x1, h0, h1):
         """Burglar-proof bars: a welded iron grid set just in front of the glass."""
@@ -1395,14 +1434,10 @@ class BuildingMaker:
         for x0, x1, h0, h1 in holes:
             if glazed:
                 # a painted timber shopfront: low panel under a big display window, thin glazing bars
-                backs = [g for g in self.goods if g["kind"] == "back"]
-                if backs:   # stock on shelves seen through the display window
-                    g = backs[int(self.krng.integers(len(backs)))]
-                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, g["mat"], WHITE, front_col,
-                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)),
-                                  side_mat=g["mat"] if g["mat"].startswith("goods_shelf_") else None)
-                else:
-                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, front_col)
+                # stock on real shelves seen through the display window
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 1.2, "plaster" if self.goods["back"] else "interior",
+                              SHOP_WALL if self.goods["back"] else INTERIOR, front_col)
+                self._stock(a, u, nrm, x0, x1, h0, h1, 1.2, buf)
                 p0, p1 = a + u * x0, a + u * x1
                 strip_between(buf, "paint", p0, p1, h0, h0 + 0.55, nrm, -0.04, front_col, uvscale=1.0)
                 strip_between(buf, "shopglass", p0, p1, h0 + 0.55, h1 - 0.04, nrm, -0.07, WHITE)
@@ -1413,27 +1448,24 @@ class BuildingMaker:
                                   nrm, -0.03, front_col, uvscale=1.0)
                 strip_between(buf, "paint", p0, p1, h1 - 0.3, h1 - 0.22, nrm, -0.03, front_col, uvscale=1.0)
                 continue
-            if rng.random() < self.rules.get("shop_open_chance", 0.75 if self.goods else 0.45):
+            if rng.random() < self.rules.get("shop_open_chance", 0.75 if self.goods["back"] else 0.45):
                 # open shop, shutter rolled up in a box at the top; with stock photos the back of the
                 # shop is packed with goods and cloth hangs outside on the pillars, as in a Lagos market
-                backs = [g for g in self.goods if g["kind"] == "back"]
-                if backs:
-                    g = backs[int(self.krng.integers(len(backs)))]
-                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 1.2, g["mat"], WHITE, band,
-                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)),
-                                  side_mat=g["mat"] if g["mat"].startswith("goods_shelf_") else None)
-                else:
-                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, band)
-                hangs = [g for g in self.goods if g["kind"] == "hang"]
+                depth = 1.5 if self.goods["back"] else 0.9
+                # a painted room under the shop's tube light, its stock on shelves at the back
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, depth, "plaster" if self.goods["back"] else "interior",
+                              SHOP_WALL if self.goods["back"] else INTERIOR, band)
+                self._stock(a, u, nrm, x0, x1, h0, h1, depth, buf)
+                hangs = self.goods["hang"]
                 if hangs:
+                    # garments on hangers down the pillars either side of the opening
                     for side in (0, 1):
                         if self.krng.random() < 0.7:
-                            g = hangs[int(self.krng.integers(len(hangs)))]
-                            hh = float(self.krng.uniform(1.4, min(2.1, h1 - h0 - 0.25)))
-                            ww = min(0.9, hh * g["aspect"])
-                            xa = x0 - 0.15 if side == 0 else x1 + 0.15 - ww
-                            self._decal(buf, g["mat"], a, u, nrm, max(0.0, xa), min(L, xa + ww),
-                                        h1 - 0.1 - hh, h1 - 0.1, out=0.22 + 0.05 * side)
+                            f = hangs[int(self.krng.integers(len(hangs)))]
+                            gw, gh, _gd = STOCK[f]
+                            xm = x0 - 0.05 - gw / 2 if side == 0 else x1 + 0.05 + gw / 2
+                            if gw / 2 < xm < L - gw / 2:
+                                self._kit("goods", f, a, u, nrm, xm, max(h0, h1 - 0.15 - gh), out=0.14)
                 p0 = a + u * x0
                 p1 = a + u * x1
                 strip_between(buf, "shutter", p0, p1, h1 - 0.35, h1, nrm, -0.12, shutter, uvscale=1.2)
@@ -1464,6 +1496,31 @@ class BuildingMaker:
                                     sz + 0.04, top - 0.04, out=0.125, v=(1 - (k + 1) / 12, 1 - k / 12))
         if s.get("awning", "none") != "none" and L > 2.0:
             self._awning(buf, a, c, u, nrm, fz + h - 0.12, s)
+
+    def _stock(self, a, u, nrm, x0, x1, h0, h1, depth, buf=None):
+        """Stocked shelf units standing against the back of a shop opening, as many as fit across,
+        under a strip light on the shop's ceiling."""
+        backs = self.goods["back"]
+        if not backs:
+            return
+        if buf is not None:
+            def P(x, z, d):
+                return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
+            z = h1 - 0.02
+            buf.quad("shop_tube", P(x0 + 0.3, z, depth * 0.35 + 0.12), P(x1 - 0.3, z, depth * 0.35 + 0.12),
+                     P(x1 - 0.3, z, depth * 0.35), P(x0 + 0.3, z, depth * 0.35),
+                     [[0, 0], [1, 0], [1, 1], [0, 1]], WHITE)
+        f = backs[int(self.krng.integers(len(backs)))]
+        w, h, d = STOCK[f]
+        room_w, room_h = x1 - x0 - 0.12, h1 - h0 - 0.12
+        k = min(1.0, room_h / h, room_w / w, (depth - 0.1) / d)
+        if k < 0.55:
+            return
+        n = max(1, int(room_w // (w * k)))
+        gap = (room_w - n * w * k) / n
+        for i in range(n):
+            xm = x0 + 0.06 + gap / 2 + (i + 0.5) * (w * k + gap)
+            self._kit("goods", f, a, u, nrm, xm, h0 + 0.01, out=-(depth - 0.05 - d * k / 2), scale=float(round(k, 3)))
 
     def _garage(self, buf, a, c, u, nrm, zb, fz, h, base, s, wall, band, trim, grime, u0, L):
         gw = min(L - 1.0, 3.2)
@@ -1866,15 +1923,6 @@ GREEN_LANDUSE = ("park", "grass", "garden", "recreation_ground", "village_green"
 def _rng_for(cbox, salt):
     x0, y0, _, _ = cbox.bounds
     return np.random.default_rng(abs(int(x0 * 7 + y0 * 13)) + salt)
-
-
-def _card_uv(aspect, want):
-    """UVs that crop a photo card of width/height `aspect` to fill a hole of width/height `want`."""
-    if want > aspect:
-        k = aspect / want
-        return [[0, 0.5 - k / 2], [1, 0.5 - k / 2], [1, 0.5 + k / 2], [0, 0.5 + k / 2]]
-    k = want / aspect
-    return [[0.5 - k / 2, 0], [0.5 + k / 2, 0], [0.5 + k / 2, 1], [0.5 - k / 2, 1]]
 
 
 def _blob(rng, x, y, r):
@@ -2869,7 +2917,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
     camp = campus_of(layout)
     for mk in makers:
         mk.facades = facades or []
-        mk.goods = goods or []
+        mk.goods = goods or {"back": [], "hang": []}
         mk.campus = camp
     by_chunk = defaultdict(list)
     for i, b in enumerate(layout["buildings"]):

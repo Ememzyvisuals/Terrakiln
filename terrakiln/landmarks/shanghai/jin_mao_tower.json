@@ -1,0 +1,23 @@
+{
+ "name": "Jin Mao Tower",
+ "city": "Shanghai",
+ "match": {
+  "building_ids": [
+   "cb5b6f14-ce36-487a-972f-20b3dbe3991e"
+  ]
+ },
+ "mode": "shape",
+ "shape": {
+  "kit": "pagoda",
+  "height": 420.5,
+  "tiers": 13,
+  "shaft_top": 335,
+  "crown_top": 372,
+  "ratio": 0.88,
+  "taper": 0.45,
+  "glass": "silver",
+  "accent": "#b3b9bf"
+ },
+ "status": "ready",
+ "notes": "420.5 m: a pagoda in steel and glass. Thirteen tiers, each an eighth shorter than the one below and set back, every tier ending in a flared aluminium cornice; a crown of small tiers and a spire on top. No free downloadable model was found, so the shape kit builds it from these numbers on the real footprint."
+}

@@ -219,8 +219,26 @@ def curtain_material(name: str):
         lk.new(cell.outputs[0], wn.inputs["Vector"])
         # g: a ball lit all over (TV tower pearls). Offices: late at night a few floors still on,
         # not a chequerboard
-        frac = 1.0 if lb == "g" else 0.04 + 0.07 * int(lb)
-        lit = op("LESS_THAN", wn.outputs["Value"], frac)
+        # whole floors stay dark (people gone home), and on the floors still working most offices
+        # are on: lit bands with dark floors between, as a real skyline at night
+        if lb == "g":
+            lit = op("LESS_THAN", wn.outputs["Value"], 1.0)
+        else:
+            # each building its own pattern: whole floors (40 bays wide) on or off, and now and then
+            # a block of six floors where a firm still works late; on a working floor most offices lit
+            rnd = nd.new("ShaderNodeObjectInfo").outputs["Random"]
+            seed = op("ADD", op("MULTIPLY", rnd, 97.0), 3.1)
+
+            def noise(x, y):
+                c = nd.new("ShaderNodeCombineXYZ")
+                lk.new(x, c.inputs[0]); lk.new(y, c.inputs[1]); lk.new(seed, c.inputs[2])
+                n = nd.new("ShaderNodeTexWhiteNoise"); n.noise_dimensions = "3D"
+                lk.new(c.outputs[0], n.inputs["Vector"])
+                return n.outputs["Value"]
+            band = op("FLOOR", op("DIVIDE", u, 40.0))
+            floor_on = op("LESS_THAN", noise(band, op("FLOOR", v)), 0.10 + 0.04 * int(lb))
+            block_on = op("LESS_THAN", noise(band, op("ADD", op("FLOOR", op("DIVIDE", v, 6.0)), 500.0)), 0.07)
+            lit = op("MULTIPLY", op("MAXIMUM", floor_on, block_on), op("LESS_THAN", wn.outputs["Value"], 0.72))
         on = op("MULTIPLY", lit, op("SUBTRACT", 1.0, op("MAXIMUM", mull, span), clamp=True))
         col = nd.new("ShaderNodeMix"); col.data_type = "RGBA"
         col.inputs[6].default_value = (*LIT["cool"], 1) if lb != "g" else tuple(min(1.0, c * 2.2) for c in glass[:3]) + (1,)
@@ -239,6 +257,15 @@ def curtain_material(name: str):
 def make_material(name: str, pack: Path, tex_size: int | None):
     if name.startswith("curtain_"):
         return curtain_material(name)
+    if name == "shop_tube":
+        # the fluorescent tube on a shop's ceiling: on by day and night
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        bs = m.node_tree.nodes["Principled BSDF"]
+        bs.inputs["Base Color"].default_value = (1, 1, 1, 1)
+        bs.inputs["Emission Color"].default_value = (0.95, 0.98, 1.0, 1)
+        bs.inputs["Emission Strength"].default_value = 12.0
+        return m
     base, lit = (name.split("_lit_") + [None])[:2] if "_lit_" in name else (name, None)
     m = _make_material(name, base, pack, tex_size)
     tex = MATERIALS.get(base, (None,))[0]
@@ -257,13 +284,6 @@ def make_material(name: str, pack: Path, tex_size: int | None):
         if tx:
             m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = 3.0 if name.startswith("clock_") else 0.8
-    if name.startswith("goods_shelf_"):
-        # shelves of stock under the shop's own strip lights, bright from the street by day too
-        bsdf = m.node_tree.nodes["Principled BSDF"]
-        tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
-        if tx:
-            m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
-            bsdf.inputs["Emission Strength"].default_value = 0.9 if NIGHT else 0.45
     if NIGHT and base == "signs":
         bsdf = m.node_tree.nodes["Principled BSDF"]
         tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
@@ -452,6 +472,11 @@ def prop_mesh(file: str, pack: Path):
         if o.type == "MESH" and me is None:
             me = o.data
             me.name = Path(file).stem
+            # a landmark model's tower glass named curtain_<tint>_<n> takes the scene's own curtain
+            # wall (mullions by day, a share of offices lit at night), like the generated towers
+            for i, mt in enumerate(me.materials):
+                if mt and mt.name.startswith("curtain_"):
+                    me.materials[i] = get_material(mt.name.split(".")[0], pack)
             # downloaded models sometimes ship a glow on plain surfaces (a tree's leaves): only lamps
             # and signs give light, otherwise leaves shine green in the dark
             if not any(k in Path(file).stem for k in ("lamp", "light", "sign", "billboard", "neon", "screen")):

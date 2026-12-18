@@ -1,0 +1,15 @@
+{
+ "name": "Shanghai Tower",
+ "city": "Shanghai",
+ "match": {
+  "building_ids": [
+   "a7a88991-3395-4d27-a7b9-c88f587d0ba9"
+  ]
+ },
+ "mode": "model",
+ "model": "shanghai_tower.glb",
+ "fit": "none",
+ "status": "ready",
+ "source": "Objaverse model, cleaned in tools/prepare_landmark_models.py",
+ "notes": "Twisted glass tower, 632 m: a rounded triangle in plan that turns about 120 degrees as it rises and narrows, a notch running up one corner, a double skin with the outer glass clear."
+}

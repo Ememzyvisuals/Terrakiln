@@ -30,6 +30,7 @@ an area's own `landmarks/` folder (those win). Fields:
                  bottom centre, real size in metres
     fit          for mode "model": "none" keeps the model's own size, "footprint" scales it so its
                  long side matches the footprint's long side
+    turn         for mode "model": degrees to turn the model past the footprint's long side
     recipe       for mode "recipe": the same fields as a facade recipe
     status       "ready" or "needs model" (skipped until the model file exists)
     notes        what makes the building recognisable, for whoever builds the model
@@ -150,7 +151,7 @@ def apply(templates: list[dict], buildings: list[dict], props: dict, terrain_z, 
         xs, ys = mrr.exterior.coords.xy
         edges = [(xs[k + 1] - xs[k], ys[k + 1] - ys[k]) for k in range(4)]
         long_e = max(edges, key=lambda e: math.hypot(*e))
-        heading = math.atan2(long_e[1], long_e[0])
+        heading = math.atan2(long_e[1], long_e[0]) + math.radians(float(t.get("turn", 0)))
         scale = 1.0
         if t.get("fit") == "footprint" and t.get("model_long_side"):
             scale = math.hypot(*long_e) / float(t["model_long_side"])

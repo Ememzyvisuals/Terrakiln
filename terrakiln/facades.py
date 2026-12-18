@@ -182,31 +182,3 @@ def prepare(out: Path, log=print, regions: list | None = None) -> list[dict]:
     return variants
 
 
-def goods_dir() -> Path:
-    return Path(os.environ.get("TERRAKILN_GOODS") or Path.home() / ".terrakiln" / "goods")
-
-
-def prepare_goods(out: Path, log=print, regions: list | None = None) -> list[dict]:
-    """Photos of real shop stock (bolts of fabric on shelves, cloth hung on rails), kept in
-    ~/.terrakiln/goods/<name>.jpg with goods.json giving each card's kind ("back": the back of an
-    open shop, "hang": cloth hung outside) and its width over height. Open shops show them."""
-    import json
-    d = goods_dir()
-    meta_p = d / "goods.json"
-    if not meta_p.exists():
-        return []
-    meta = json.loads(meta_p.read_text())
-    out.mkdir(parents=True, exist_ok=True)
-    cards = []
-    for name, m in sorted(meta.items()):
-        if regions is not None and m.get("region", "lagos") not in regions:
-            continue
-        src = d / f"{name}.jpg"
-        if not src.exists():
-            continue
-        mat = f"goods_{name}"
-        Image.open(src).convert("RGB").save(out / f"{mat}.jpg", quality=90)
-        cards.append({"mat": mat, "kind": m.get("kind", "back"), "aspect": float(m.get("aspect", 1.0))})
-    if cards:
-        log(f"  shop goods: {len(cards)} photo cards")
-    return cards

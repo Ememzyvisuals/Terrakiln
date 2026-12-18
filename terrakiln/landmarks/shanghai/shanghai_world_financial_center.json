@@ -1,0 +1,15 @@
+{
+ "name": "Shanghai World Financial Center",
+ "city": "Shanghai",
+ "match": {
+  "building_ids": [
+   "119c8e0e-bd88-4f46-bf99-8559cc7b23ac"
+  ]
+ },
+ "mode": "model",
+ "model": "shanghai_world_financial_center.glb",
+ "fit": "none",
+ "status": "ready",
+ "source": "Objaverse model, cleaned in tools/prepare_landmark_models.py",
+ "notes": "492 m: a square prism cut by two sweeping arcs that meet at a sloping top edge, with a trapezoid opening through the top (the 'bottle opener')."
+}
