@@ -205,8 +205,12 @@ class StylePack:
                     return False
             return True
 
+        frame_in = frame.buffer(-0.5)
+
         def add(kind, file, x, y, heading, scale=1.0, r=1.0, dz=0.0, take=True):
             if file is None:  # this pack has no such prop
+                return
+            if not frame_in.contains(Point(x, y)):  # roads run past the edge; props stay inside the build
                 return
             out.setdefault(kind, []).append({"file": file, "x": round(float(x), 2), "y": round(float(y), 2),
                                              "z": round(float(terrain.z(np.array([x]), np.array([y]))[0]) + dz, 2),
