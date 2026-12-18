@@ -408,6 +408,13 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             hsrc = "estimated"
             floors = pack.estimate_floors(area_m2, shops, rng)
             height = None
+        if hsrc in ("ghsl", "estimated"):
+            # a region's cap on guessed floors: Jumeirah villa plots stay at two storeys even where
+            # the 90 m height cell averages in a tower down the road
+            for max_area, max_floors in pack.cfg.get("floor_caps", []):
+                if area_m2 < max_area:
+                    floors = min(floors, int(max_floors))
+                    break
 
         # which edges face a road (fronts)
         ext = np.asarray(poly.exterior.coords)[:-1]
@@ -457,10 +464,11 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
 
     # ---- sidewalks
     side = []
+    sw = float((pack.cfg.get("street_rules") or {}).get("sidewalk_width", SIDEWALK))
     for rl in car_lines:
         if rl["class"] in ("motorway", "service"):
             continue
-        side.append(rl["line"].buffer(rl["width"] / 2 + SIDEWALK, cap_style="flat", join_style="round", quad_segs=3))
+        side.append(rl["line"].buffer(rl["width"] / 2 + sw, cap_style="flat", join_style="round", quad_segs=3))
     sidewalks = unary_union(side).difference(roads_union).difference(bld_union.buffer(0.05))
     sidewalks = sidewalks.difference(water).intersection(frame)
 
@@ -501,6 +509,13 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             lst.append({"file": str(files[int(trng.integers(len(files)))]), "x": round(x, 2), "y": round(y, 2),
                         "z": round(float(z), 3), "heading": round(float(trng.uniform(0, 6.283)), 3),
                         "scale": round(sc, 2), "source": "satellite"})
+        # the kerb trees the pack planted stay; satellite crowns right on top of them go
+        kerb = [t for t in props.get("tree", []) if t.get("kerb")]
+        if kerb:
+            from shapely.strtree import STRtree
+            kt = STRtree([Point(t["x"], t["y"]) for t in kerb])
+            trees = [t for t in trees if not len(kt.query(Point(t["x"], t["y"]).buffer(3.5)))]
+        trees = kerb + trees
         props["tree"] = [dict(t, id=f"tree_{i}") for i, t in enumerate(trees)]
         n0 = len(props.get("palm", []))
         props.setdefault("palm", []).extend(dict(t, id=f"palm_{n0 + i}") for i, t in enumerate(palms))

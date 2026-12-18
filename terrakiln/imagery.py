@@ -160,3 +160,68 @@ def tree_points(raw: Path, proj, frame, blocked, per_m2=1 / 65.0, cap=6000, log=
                 break
     log(f"  trees from the satellite photo: {len(pts)} (crowns cover {area.area / max(frame.area, 1):.0%})")
     return pts
+
+
+def context_image(raw: Path, bbox: tuple, epsg: int, origin_lonlat, radius_m: float = 3000.0,
+                  z: int = 15, max_px: int = 4096, log=print) -> dict | None:
+    """A wide, coarse satellite photo around the area, for the ground past the edge of the build.
+
+    Renders and fly-throughs look out over kilometres; without this the district stands on a
+    plain dark floor. The photo is cut to a square in the build's own metres (centred on the
+    area, radius_m past its widest side) and saved as raw/context_sat.jpg with that square in
+    raw/context_sat.json. Like World Explorer's horizon, it is only seen from far off, so a
+    15th-zoom photo (about 5 m a pixel) is enough."""
+    import json
+    out, meta = raw / "context_sat.jpg", raw / "context_sat.json"
+    if out.exists() and meta.exists():
+        return {"image": str(out), **json.loads(meta.read_text())}
+    import requests
+    from PIL import Image
+    from pyproj import Transformer
+    w, s, e, n = bbox
+    lon0, lat0 = origin_lonlat
+    fwd = Transformer.from_crs(4326, epsg, always_xy=True)
+    inv = Transformer.from_crs(epsg, 4326, always_xy=True)
+    x0, y0 = fwd.transform(lon0, lat0)
+    xs, ys = fwd.transform([w, e, e, w], [s, s, n, n])
+    half = max(max(abs(v - x0) for v in xs), max(abs(v - y0) for v in ys)) + radius_m
+    lons, lats = inv.transform([x0 - half, x0 + half, x0 + half, x0 - half], [y0 - half, y0 - half, y0 + half, y0 + half])
+    fx0, fy0 = _tile_xy(min(lons), max(lats), z)
+    fx1, fy1 = _tile_xy(max(lons), min(lats), z)
+    tx0, ty0, tx1, ty1 = int(fx0), int(fy0), int(fx1), int(fy1)
+    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 196:
+        log("  horizon photo: too many tiles, skipped")
+        return None
+    mosaic = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 3), np.uint8)
+    sess = requests.Session()
+    sess.headers["User-Agent"] = UA
+    try:
+        for ty in range(ty0, ty1 + 1):
+            for tx in range(tx0, tx1 + 1):
+                r = sess.get(TILE.format(z=z, y=ty, x=tx), timeout=30)
+                r.raise_for_status()
+                im = Image.open(io.BytesIO(r.content)).convert("RGB")
+                mosaic[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = np.asarray(im)
+                time.sleep(0.03)
+    except Exception as ex:
+        log(f"  horizon photo not available ({type(ex).__name__})")
+        return None
+    # resample the Mercator mosaic onto a square grid in the build's metres
+    N = min(max_px, mosaic.shape[1], mosaic.shape[0])
+    g = (np.arange(N) + 0.5) / N
+    gx = x0 - half + g * 2 * half
+    gy = y0 + half - g * 2 * half          # image rows run north to south
+    GX, GY = np.meshgrid(gx, gy)
+    lon, lat = inv.transform(GX.ravel(), GY.ravel())
+    s_ = np.sin(np.radians(np.asarray(lat)))
+    nt = 2 ** z
+    px = ((np.asarray(lon) + 180) / 360 * nt - tx0) * 256
+    py = ((0.5 - np.log((1 + s_) / (1 - s_)) / (4 * math.pi)) * nt - ty0) * 256
+    px = np.clip(px.astype(int), 0, mosaic.shape[1] - 1)
+    py = np.clip(py.astype(int), 0, mosaic.shape[0] - 1)
+    img = mosaic[py, px].reshape(N, N, 3)
+    Image.fromarray(img).save(out, quality=85)
+    rect = [-half, -half, half, half]
+    meta.write_text(json.dumps({"rect": rect}))
+    log(f"  horizon photo saved: {N}x{N} px over {2 * half / 1000:.1f} km")
+    return {"image": str(out), "rect": rect}

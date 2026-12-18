@@ -340,6 +340,14 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
             if L > 1:
                 by_id[v["building"]]["_sign_normal"] = [dx / L, dy / L]
     manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades, goods=goods)
+    if render or flythrough:  # a wide satellite photo for the ground past the build's edge
+        from .fetch import Area
+        from .imagery import context_image
+        try:
+            manifest["context"] = context_image(folder / "raw", Area.load(folder).bbox, layout["epsg"],
+                                                layout["origin_lonlat"], log=log)
+        except Exception as ex:
+            log(f"  horizon photo skipped ({type(ex).__name__})")
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))

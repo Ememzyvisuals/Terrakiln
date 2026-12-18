@@ -244,6 +244,29 @@ class StylePack:
             return len(shop_tree.query(pt.buffer(30)))
 
         # vehicles on the carriageway, parked near the kerb, facing the traffic direction
+        # street trees first (New York planting pits, Gulf palm rows), so parked cars and pavement
+        # life fit around them and not the other way round
+        spec = P.get("street_tree")
+        tree_pits = []
+        if spec:
+            for rl in car_lines:
+                if rl["class"] not in spec["classes"]:
+                    continue
+                for side in (-1, 1):
+                    for p, h, nx, ny in along(rl["line"], spec["spacing"], 0, jitter=spec.get("jitter", 3)):
+                        off = (rl["width"] / 2 + spec.get("kerb_offset", 0.45)) * side
+                        x, y = p.x + nx * off, p.y + ny * off
+                        rr = spec.get("radius", 0.4)
+                        if roads.contains(Point(x, y)) or not free(Point(x, y), rr):
+                            continue
+                        if rng.random() > spec.get("chance", 1.0) or not sidewalks.buffer(0.3).contains(Point(x, y)):
+                            continue
+                        add("tree" if spec.get("as", "tree") == "tree" else spec["as"], pick(spec), x, y,
+                            rng.uniform(0, 6.28), scale=float(rng.uniform(*spec.get("scale", (0.85, 1.15)))), r=rr,
+                            take=False)
+                        out["tree" if spec.get("as", "tree") == "tree" else spec["as"]][-1]["kerb"] = True
+                        tree_pits.append(Point(x, y).buffer(0.7))
+
         veh = [(k, v) for k, v in P.items() if isinstance(v, dict) and "per_100m" in v]
         for rl in car_lines:
             line, w, cls = rl["line"], rl["width"], rl["class"]
@@ -518,8 +541,10 @@ class StylePack:
                         add("litter", pick(lt), x, y, rng.uniform(0, 6.28), r=0.1, take=False)
 
         # electricity poles and street lights at the kerb
-        # street trees (New York planting pits, Gulf palm rows) go in the same kerb line, in pits
-        for kind in ("pole", "streetlight", "street_tree"):
+        if tree_pits:  # lamps and hydrants keep clear of the tree pits
+            from shapely.ops import unary_union as _uu
+            blocked = blocked.union(_uu(tree_pits))
+        for kind in ("pole", "streetlight", "hydrant"):
             spec = P.get(kind)
             if not spec:
                 continue

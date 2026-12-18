@@ -80,8 +80,10 @@ class Buf:
         self.g = defaultdict(list)  # which building each vertex belongs to (index + 1, 0 = street)
         self.n = defaultdict(int)
         self.tag = 0
+        self.remap = {}  # one building's own wall texture (a region pack's brownstone, say)
 
     def add(self, mat, verts, uvs, cols, tris):
+        mat = self.remap.get(mat, mat)
         verts = np.asarray(verts, dtype=np.float32)
         k = self.n[mat]
         self.v[mat].append(verts)
@@ -245,6 +247,7 @@ class BuildingMaker:
         self.goods = []  # photo cards of shop stock (facades.prepare_goods)
         self.campus = None  # campus grounds, where blocks take campus facades
         self.facade_on = False
+        self.rules = layout.get("street_rules") or {}
 
     def party_wall(self, a, b, n, self_idx):
         mid = Point((a[0] + b[0]) / 2 + n[0] * 0.9, (a[1] + b[1]) / 2 + n[1] * 0.9)
@@ -260,7 +263,18 @@ class BuildingMaker:
         from .landmark_shapes import BODYLESS
         shp = lm.get("shape") or {}
         if not (lm.get("mode") == "shape" and (shp.get("kit") in BODYLESS or shp.get("round_podium"))):
-            self._make(b, idx, buf, photo_tex)
+            wt = self.rules.get("wall_textures")
+            if wt and not lm:
+                # a region with more than one walling: pick by weight, own rng
+                wr = np.random.default_rng(int(b["style"].get("seed", 1)) + 3344557)
+                names, wts = zip(*wt)
+                pick = names[int(wr.choice(len(names), p=np.asarray(wts) / sum(wts)))]
+                if pick != "plaster":
+                    buf.remap = {"plaster": pick}
+            try:
+                self._make(b, idx, buf, photo_tex)
+            finally:
+                buf.remap = {}
         if (b.get("landmark") or {}).get("mode") == "shape":
             from .landmark_shapes import add_features
             add_features(buf, b, self.detail)
@@ -284,6 +298,8 @@ class BuildingMaker:
         self.frame_col = rgb(FRAME_TINTS[int(self.frng.integers(len(FRAME_TINTS)))])
         # office glass and landmark towers have blinds, not coloured curtains
         self.curtains = bool(s.get("curtains", s.get("window_style") != "glass"))
+        if self.rules.get("curtains") is False and not self.hero:
+            self.curtains = False  # Gulf flats show pale blinds, not Lagos' coloured curtains
         # night: which windows have light behind them. Whole buildings sit dark when the power is
         # out and there is no generator; the rest show a share of rooms lit, mostly by white LED and
         # fluorescent tubes, some by warm bulbs. Its own rng so the daytime look does not move.
@@ -478,6 +494,55 @@ class BuildingMaker:
                 cap_polygon(buf, "concrete", poly, flat(top), WHITE)
         if not b.get("landmark"):
             self._variety(buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, self.tank_spots[n_tanks0:])
+        if not simple and not self.hero and main_front is not None and not b.get("landmark"):
+            self._region_front(buf, b, ext, main_front, base, gh, fh, floors, s)
+
+    # ----------------------------------------------------- regional fronts
+    def _region_front(self, buf, b, ext, i, base, gh, fh, floors, s):
+        """What a region adds to the street front of a house, switched on by the pack's
+        street_rules: New York's iron fire escapes on walk-ups and the brownstone stoop.
+        Its own rng, so the Lagos blocks draw the same numbers as before."""
+        fe, st = self.rules.get("fire_escapes"), self.rules.get("stoops")
+        if not fe and not st:
+            return
+        rr = np.random.default_rng(s.get("seed", 1) + 8675309)
+        n_e = len(ext)
+        a, c = ext[i], ext[(i + 1) % n_e]
+        d = c - a
+        L = float(np.hypot(*d))
+        if L < 4.0:
+            return
+        u = d / L
+        nrm = np.array([u[1], -u[0]])
+        heading = math.atan2(nrm[1], nrm[0])
+        shops = s.get("ground_floor") == "shops"
+        area = Polygon(ext).area
+        if fe and floors >= int(fe.get("min_floors", 4)) and L >= 6.5 and rr.random() < fe.get("chance", 0.5):
+            x = float(rr.uniform(2.6, L - 2.6))
+            for f in range(1, floors):
+                fz = base + gh + (f - 1) * fh
+                self._kit("fire_escape", fe.get("file", "fire_escape_unit.glb"), a, u, nrm, x, fz - 0.1,
+                          out=0.02, scale=[1.0, 1.0, round(fh / 3.2, 3)])
+        if (st and not shops and floors <= int(st.get("max_floors", 4)) and area <= st.get("max_area", 260)
+                and L <= 14 and rr.random() < st.get("chance", 0.6)):
+            n, rise, run, land, w = 6, 0.22, 0.28, 0.9, 1.7
+            x = 1.4 if rr.random() < 0.5 else L - 1.4
+            tones = st.get("tones", ["#7a5e4f", "#8a6d5c", "#6e5446", "#9a8a78"])
+            col = rgb(tones[int(rr.integers(len(tones)))])
+            for k in range(n):
+                dep = land + (n - 1 - k) * run
+                p = a + u * x + nrm * (dep / 2)
+                box_oriented(buf, "concrete", (p[0], p[1], base - 0.3 + (0.3 if k else 0) + k * rise),
+                             (dep, w, rise + (0.0 if k else 0.3)), heading, col, uvscale=1.5)
+                for side in (-1, 1):  # heavy stone cheek walls each side
+                    q = a + u * (x + side * (w / 2 + 0.11)) + nrm * (dep / 2)
+                    box_oriented(buf, "concrete", (q[0], q[1], base - 0.3 + (0.3 if k else 0) + k * rise),
+                                 (dep, 0.22, rise + 0.75 + (0.0 if k else 0.3)), heading, _shade(col, 0.9),
+                                 uvscale=1.5)
+            top_z = base + n * rise
+            door = a + u * x + nrm * 0.04
+            box_oriented(buf, "plaster", (door[0], door[1], top_z), (0.08, 1.25, 2.5), heading,
+                         rgb(["#3b2a22", "#24272a", "#4a1f1c", "#2f3a2c"][int(rr.integers(4))]))
 
     # ----------------------------------------------------------- variety
     def _variety(self, buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, tanks):
@@ -729,7 +794,8 @@ class BuildingMaker:
                     xa = x1 + 0.5 if side > 0 else x0 - 0.5
                     if 0.45 < xa < L - 0.45:
                         fl = "ac_unit_rusted.glb" if r.random() < 0.35 else "ac_unit.glb"
-                        self._kit("ac_unit", fl, a, u, nrm, xa, h0 + (0.25 if f else 0.6))
+                        if self.rules.get("ac_units", True):
+                            self._kit("ac_unit", fl, a, u, nrm, xa, h0 + (0.25 if f else 0.6))
             elif kind == "V":
                 uvb = [[0, 0], [1, 0], [1, (h1 - h0) / 0.12 / 8], [0, (h1 - h0) / 0.12 / 8]]
                 if not self.detail:
@@ -954,7 +1020,8 @@ class BuildingMaker:
                 xa = x1 + 0.45 if side > 0 else x0 - 0.45
                 if 0.5 < xa < L - 0.5:
                     f = "ac_unit_rusted.glb" if self.krng.random() < 0.4 else "ac_unit.glb"
-                    self._kit("ac_unit", f, a, u, nrm, xa, h0 + 0.15)
+                    if self.rules.get("ac_units", True):  # no wall AC boxes in Edinburgh
+                        self._kit("ac_unit", f, a, u, nrm, xa, h0 + 0.15)
 
     def _frame(self, buf, a, u, nrm, x0, x1, h0, h1, louvre=False):
         """Aluminium window frame: outer frame, sliding panes or louvre blades split by mullions,
@@ -1047,7 +1114,24 @@ class BuildingMaker:
                  for k in range(nb)]
         self._wall_with_holes(buf, a, c, u, nrm, zb, fz + h, base, holes, wall, band, grime, u0, L)
         shutter = rgb(s["shutter_color"])
+        glazed = self.rules.get("shopfronts") == "glazed"
+        if glazed:
+            tones = self.rules.get("shopfront_colors", ["#1f3b2d", "#1c2533", "#141414", "#4a1c22"])
+            front_col = rgb(tones[int(self.krng.integers(len(tones)))])
         for x0, x1, h0, h1 in holes:
+            if glazed:
+                # a painted timber shopfront: low panel under a big display window, thin glazing bars
+                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, front_col)
+                p0, p1 = a + u * x0, a + u * x1
+                strip_between(buf, "paint", p0, p1, h0, h0 + 0.55, nrm, -0.04, front_col, uvscale=1.0)
+                strip_between(buf, "glass", p0, p1, h0 + 0.55, h1 - 0.04, nrm, -0.07, self.win_tint["glass"])
+                nbars = max(1, int((x1 - x0) / 1.1))
+                for k in range(1, nbars):
+                    xm = x0 + (x1 - x0) * k / nbars
+                    strip_between(buf, "paint", a + u * (xm - 0.04), a + u * (xm + 0.04), h0 + 0.55, h1 - 0.04,
+                                  nrm, -0.03, front_col, uvscale=1.0)
+                strip_between(buf, "paint", p0, p1, h1 - 0.3, h1 - 0.22, nrm, -0.03, front_col, uvscale=1.0)
+                continue
             if rng.random() < (0.75 if self.goods else 0.45):
                 # open shop, shutter rolled up in a box at the top; with stock photos the back of the
                 # shop is packed with goods and cloth hangs outside on the pillars, as in a Lagos market
@@ -1224,7 +1308,13 @@ class BuildingMaker:
     # ----------------------------------------------------------- roofs
     def _flat_roof(self, buf, poly, ext, top, wall, trim, b, simple):
         par = 0.0 if simple else 0.95
-        cap_polygon(buf, "concrete", poly, flat(top + 0.02), self.roof_tint, uvscale=4.0)
+        if self.rules.get("roof_deck"):
+            dr = np.random.default_rng(b["style"].get("seed", 1) + 424243)
+            tints = self.rules.get("roof_deck_tints", ["#ffffff"])
+            cap_polygon(buf, "roofdeck", poly, flat(top + 0.02), rgb(tints[int(dr.integers(len(tints)))]),
+                        uvscale=4.0)
+        else:
+            cap_polygon(buf, "concrete", poly, flat(top + 0.02), self.roof_tint, uvscale=4.0)
         if simple:
             return
         inner = poly.buffer(-0.22, join_style="mitre")
@@ -1272,6 +1362,37 @@ class BuildingMaker:
                                             "scale": float(rng.uniform(0.9, 1.15))})
                     spot_area = spot_area.difference(p.buffer(1.4))
                     break
+        # air handling boxes and a stair bulkhead on big flat roofs (schools, stores, offices)
+        ru = self.rules.get("roof_units")
+        if ru and inner.area > ru.get("min_area", 500):
+            ur = np.random.default_rng(b["style"].get("seed", 1) + 1299709)
+            room = inner.buffer(-1.5)
+            n = int(min(ru.get("max", 7), inner.area / 350))
+            for _ in range(n):
+                for _try in range(10):
+                    if room.is_empty:
+                        break
+                    mnx, mny, mxx, mxy = room.bounds
+                    q = Point(ur.uniform(mnx, mxx), ur.uniform(mny, mxy))
+                    if room.contains(q):
+                        sx, sy = float(ur.uniform(1.6, 4.0)), float(ur.uniform(1.2, 2.6))
+                        sz = float(ur.uniform(1.0, 2.4))
+                        grey = rgb(["#9ea3a6", "#b7b9b8", "#8c9093", "#c4c2bc"][int(ur.integers(4))])
+                        box_oriented(buf, "concrete", (q.x, q.y, top + 0.02), (sx, sy, sz),
+                                     float(ur.choice([0.0, 1.5708])), grey, uvscale=2.0)
+                        room = room.difference(q.buffer(max(sx, sy) + 1.0))
+                        break
+        # New York's wooden water tower on a walk-up roof (own rng)
+        wt = self.rules.get("water_towers")
+        if wt and int(b["floors"]) >= int(wt.get("min_floors", 4)):
+            wr = np.random.default_rng(b["style"].get("seed", 1) + 5381)
+            room = inner.buffer(-2.4)
+            if wr.random() < wt.get("chance", 0.3) and not room.is_empty:
+                p = room.representative_point()
+                self.tank_spots.append({"file": wt.get("file", "water_tower_nyc.glb"), "x": round(p.x, 2),
+                                        "y": round(p.y, 2), "z": round(top + 0.02, 2),
+                                        "heading": float(wr.uniform(0, 6.28)),
+                                        "scale": float(wr.uniform(0.85, 1.1))})
 
     def _pitched(self, buf, poly, top, roof, zmat, ztint, wall, b, ceiling=True):
         mrr = poly.minimum_rotated_rectangle
@@ -1674,12 +1795,14 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
     near_paved = paved.buffer(7.0) if not paved.is_empty else Polygon()
     _scatter_plants(grass.intersection(near_paved) if not near_paved.is_empty else grass,
                     ground.difference(bldg.buffer(0.6)).difference(grass).intersection(near_paved)
-                    if not near_paved.is_empty else Polygon(), cbox, zf, extra)
+                    if not near_paved.is_empty else Polygon(), cbox, zf, extra,
+                    weed_density=float(rules.get("weed_density", 0.05)))
     if cover < 0.22:
         _scatter_trees(layout, grass, bldg, paved, cbox, zf, extra)
     # slow variation over tens of metres: redder earth, paler dust, greyer worn patches; grass
     # greener in damp spots and sun-dried elsewhere
-    for mat, tones in (("ground", ("#dedad3", "#d6cfc6", "#cfccc7")), ("grass", ("#f2f4e6", "#d9d3b0", "#c9d6a8"))):
+    g_tones = tuple(rules.get("ground_tones") or ("#dedad3", "#d6cfc6", "#cfccc7"))
+    for mat, tones in (("ground", g_tones), ("grass", ("#f2f4e6", "#d9d3b0", "#c9d6a8"))):
         if not buf.v[mat]:
             continue
         verts = np.concatenate(buf.v[mat])
@@ -1956,10 +2079,57 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
 
     _road_markings(layout, cbox, zf, buf)
 
+    if rules.get("villa_pools"):
+        _villa_yards(layout, cbox, zf, buf, paved, rules["villa_pools"])
     return extra
 
 MARKED = ("primary", "secondary", "tertiary", "trunk")
 ZEBRA = ("primary", "secondary", "trunk")
+
+
+def _villa_yards(layout, cbox, zf, buf, paved, spec):
+    """Gulf villa plots: a pool with its paved surround and a patch of lawn in the back yard,
+    on the side of the house away from the street. Its own rng per building, so other
+    regions and the rest of the chunk draw what they drew before."""
+    blds = [(b, Polygon(b["footprint"])) for b in layout["buildings"]]
+    bu = shapely.union_all([p.buffer(0.9) for _, p in blds]) if blds else Polygon()
+    keep_out = bu.union(paved.buffer(1.8))
+    for b, poly in blds:
+        c = poly.centroid
+        if not cbox.contains(c) or b.get("landmark") or b["style"].get("ground_floor") == "shops":
+            continue
+        if int(b["floors"]) > spec.get("max_floors", 2) or not (spec.get("min_area", 110) <= poly.area <= spec.get("max_area", 900)):
+            continue
+        r = np.random.default_rng(int(b["style"].get("seed", 1)) + 982451653)
+        if r.random() > spec.get("chance", 0.55):
+            continue
+        # away from the street: the far side from the nearest paving
+        near = shapely.ops.nearest_points(c, paved)[1] if not paved.is_empty else None
+        if near is None or near.distance(c) < 1e-3:
+            continue
+        v = np.array([c.x - near.x, c.y - near.y]); v /= np.hypot(*v)
+        heading = math.atan2(v[1], v[0])
+        pl, pw = float(r.uniform(5.5, 9.0)), float(r.uniform(3.0, 4.2))
+        mrr = poly.minimum_rotated_rectangle
+        reach = max(mrr.bounds[2] - mrr.bounds[0], mrr.bounds[3] - mrr.bounds[1]) / 2
+        for dist in np.arange(reach * 0.6, reach + 9, 1.0):
+            pc = np.array([c.x, c.y]) + v * dist
+            side = np.array([-v[1], v[0]])
+            # long side across the yard
+            corners = [pc + v * (pw / 2 + 0.6) * sa + side * (pl / 2 + 0.6) * sb
+                       for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            rect = Polygon(corners)
+            if cbox.contains(rect) and not keep_out.intersects(rect):
+                z = float(zf(np.array([pc[0]]), np.array([pc[1]]))[0]) if callable(zf) else 0.0
+                lawn = rect.buffer(2.5, join_style="mitre").difference(keep_out).intersection(cbox)
+                for q in getattr(lawn, "geoms", [lawn]):
+                    if q.geom_type == "Polygon" and q.area > 1:
+                        cap_polygon(buf, "grass", q, lambda x, y, z=z: z + 0.05 + 0 * x, rgb("#9fb36a"), uvscale=3.0)
+                box_oriented(buf, "concrete", (pc[0], pc[1], z), (pw + 1.2, pl + 1.2, 0.16), heading,
+                             rgb("#efe9df"), uvscale=1.0)
+                box_oriented(buf, "pool", (pc[0], pc[1], z + 0.05), (pw, pl, 0.12), heading,
+                             rgb("#ffffff"))
+                break
 
 
 def _junctions(layout):
@@ -2003,6 +2173,8 @@ def _road_markings(layout, cbox, zf, buf):
     with a stop line before it. After osm2streets' intersection and lane markings (Apache-2.0):
     markings belong to the road, never painted across the junction itself."""
     white = rgb("#cdc8b9")  # old paint, half worn away
+    yellow = rgb("#c9a43a")
+    rules = layout.get("street_rules") or {}
     juncs = _junctions(layout)
     jpts = [Point(x, y) for x, y, _ in juncs]
     # entrance grounds lay plain asphalt of their own: no OSM centre dashes across them
@@ -2025,12 +2197,23 @@ def _road_markings(layout, cbox, zf, buf):
                     break
         lo = max([jr + 6.5 for e, jr in clear if e == 0.0] + [1.5])
         hi = L - max([jr + 6.5 for e, jr in clear if e == L] + [3.0])
+        # the pack says how the middle of the road is painted: Lagos' worn white dashes, New
+        # York's double yellow on avenues and nothing down its one-way side streets
+        cl = rules.get("centre_line") or {}
+        mode = cl.get(r["class"], cl.get("default", "dash")) if isinstance(cl, dict) else cl
         d = lo
-        while d < hi - 3:
+        while mode != "none" and d < hi - 3:
             p, q = line.interpolate(d), line.interpolate(d + 3)
             if cbox.contains(p) and not (pc is not None and (pc.contains(p) or pc.contains(q))):
-                _paint_quad(buf, zf, np.array([p.x, p.y]), np.array([q.x, q.y]), 0.07, white)
-            d += 7.0
+                pa, pb = np.array([p.x, p.y]), np.array([q.x, q.y])
+                if mode == "double_yellow":
+                    v = pb - pa
+                    nv = np.array([-v[1], v[0]]) / (np.hypot(*v) + 1e-9)
+                    for o in (-0.13, 0.13):
+                        _paint_quad(buf, zf, pa + nv * o, pb + nv * o, 0.06, yellow)
+                else:
+                    _paint_quad(buf, zf, pa, pb, 0.07, white)
+            d += 3.0 if mode == "double_yellow" else 7.0
         if r["class"] not in ZEBRA or L < 20:
             continue
         w = r["width"]
@@ -2080,6 +2263,24 @@ def rgb_tuple(c):
     return np.array([float(x) for x in c] + [1.0])
 
 
+# most Lagos compounds close with a solid steel sheet gate, painted or gone to rust; some with a
+# see-through grille. The pick hangs on the gate's position, not the wall's random stream, so
+# walls and gates stay where they were.
+_GATE_FILES = [["steel_gate_paint.glb", 0.5], ["steel_gate_rust.glb", 0.25], ["iron_gate.glb", 0.25]]
+
+
+def _gate_file(q, rules=None):
+    opts = (rules or {}).get("gate_files") or _GATE_FILES
+    h = (math.sin(float(q[0]) * 12.9898 + float(q[1]) * 78.233) * 43758.5453) % 1.0
+    tot = sum(w for _, w in opts)
+    acc = 0.0
+    for f, w in opts:
+        acc += w / tot
+        if h < acc:
+            return f
+    return opts[-1][0]
+
+
 def _fence_run(buf, run, zf, tint, rng, extra, rules=None):
     total = sum(float(np.hypot(*(b - a))) for a, b, _ in run)
     if total < 3:
@@ -2110,7 +2311,7 @@ def _fence_run(buf, run, zf, tint, rng, extra, rules=None):
                     p = a + v * k
                     gz = float(zf(p[0:1], p[1:2])[0]) + 0.16
                     q = p + nr * 0.1
-                    extra.append({"kind": "iron_gate", "file": "iron_gate.glb", "x": round(float(q[0]), 3),
+                    extra.append({"kind": "iron_gate", "file": _gate_file(q, rules), "x": round(float(q[0]), 3),
                                   "y": round(float(q[1]), 3), "z": round(gz, 3),
                                   "heading": round(math.atan2(-nr[1], -nr[0]), 4),
                                   "scale": [1.0, gw / 2.92, min(st["h"], 2.4) / 2.9]})

@@ -25,6 +25,10 @@ from mathutils import Vector
 MATERIALS = {
     "plaster": ("plaster", 0.85, 0.0, None),
     "concrete": ("concrete", 0.9, 0.0, None),
+    "roofdeck": ("roofdeck", 0.92, 0.0, None),
+    "wall2": ("wall2", 0.85, 0.0, None),
+    "wall3": ("wall3", 0.85, 0.0, None),
+    "wall4": ("wall4", 0.85, 0.0, None),
     "ground": ("ground", 0.95, 0.0, None),
     "asphalt": ("asphalt", 0.9, 0.0, None),
     "shutter": ("shutter", 0.55, 0.6, None),
@@ -37,6 +41,7 @@ MATERIALS = {
     "paint": (None, 0.7, 0.0, None),
     "frame": (None, 0.35, 0.65, None),
     "water": (None, 0.04, 0.0, (0.030, 0.042, 0.030)),
+    "pool": (None, 0.03, 0.0, (0.06, 0.42, 0.55)),
     "bars": (None, 0.6, 0.5, (0.035, 0.035, 0.04)),
     "blockwall": ("blockwall", 0.92, 0.0, None),
     "grass": ("grass", 0.95, 0.0, None),
@@ -46,6 +51,7 @@ MATERIALS = {
     "grime_streak": ("grime_streak", 0.95, 0.0, None),
     "grime_splash": ("grime_splash", 0.95, 0.0, None),
 }
+TEX_FALLBACK = {"roofdeck": "concrete", "wall2": "plaster", "wall3": "plaster", "wall4": "plaster"}
 # artwork with lettering keeps more pixels in the game export so it stays readable
 TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
@@ -233,6 +239,8 @@ def _make_material(name: str, base: str, pack: Path, tex_size: int | None):
         m.surface_render_method = "DITHERED"
         m.use_backface_culling = False
         return m
+    if tex and not (pack / "textures" / f"{tex}_color.jpg").exists() and tex in TEX_FALLBACK:
+        tex = TEX_FALLBACK[tex]  # a pack without its own roof deck or second walling
     if tex:
         col = pack / "textures" / f"{tex}_color.jpg"
         t = _tex(nt, col)
@@ -776,8 +784,59 @@ def add_context_ground(man):
                    [], [(0, 1, 2, 3)])
     m = bpy.data.materials.new("context_ground")
     m.use_nodes = True
-    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.07, 0.062, 0.05, 1)
-    m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.95
+    bs = m.node_tree.nodes["Principled BSDF"]
+    bs.inputs["Base Color"].default_value = (0.07, 0.062, 0.05, 1)
+    bs.inputs["Roughness"].default_value = 0.95
+    ctx = man.get("context") or {}
+    if ctx.get("image") and Path(ctx["image"]).exists():
+        # the horizon ring: a wide satellite photo of the real surroundings, so the build sits in
+        # its own city, coast or desert out to the haze and not on a plain floor
+        rx0, ry0, rx1, ry1 = ctx["rect"]
+        me = bpy.data.meshes.new("context_ground")
+        me.from_pydata([(rx0, ry0, -0.7), (rx1, ry0, -0.7), (rx1, ry1, -0.7), (rx0, ry1, -0.7)], [], [(0, 1, 2, 3)])
+        uv = me.uv_layers.new(name="UVMap")
+        for li, (u, v) in zip(range(4), ((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[li].uv = (u, v)
+        nt = m.node_tree
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(ctx["image"])
+        tex.extension = "EXTEND"
+        # the photo carries its own sunlight and shadows: keep it a little under full strength so
+        # it does not glow brighter than the lit ground of the build
+        mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
+        mul.inputs["Factor"].default_value = 1.0
+        mul.inputs["B"].default_value = (0.62, 0.62, 0.62, 1)
+        # seen from a low angle a city photo is all white roofs and black shadows: take some of
+        # that contrast out, as the air would at a few kilometres
+        soft = nt.nodes.new("ShaderNodeMix"); soft.data_type = "RGBA"
+        soft.inputs["Factor"].default_value = 0.4
+        soft.inputs["B"].default_value = (0.2, 0.2, 0.18, 1)
+        nt.links.new(tex.outputs["Color"], soft.inputs["A"])
+        nt.links.new(soft.outputs["Result"], mul.inputs["A"])
+        # towards its rim the photo fades into the haze colour, so its square edge never shows
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tc.outputs["UV"], sep.inputs[0])
+        rim = []
+        for ax in ("X", "Y"):
+            a = nt.nodes.new("ShaderNodeMath"); a.operation = "SUBTRACT"; a.inputs[1].default_value = 0.5
+            nt.links.new(sep.outputs[ax], a.inputs[0])
+            b = nt.nodes.new("ShaderNodeMath"); b.operation = "ABSOLUTE"
+            nt.links.new(a.outputs[0], b.inputs[0])
+            rim.append(b)
+        mx_ = nt.nodes.new("ShaderNodeMath"); mx_.operation = "MAXIMUM"
+        nt.links.new(rim[0].outputs[0], mx_.inputs[0]); nt.links.new(rim[1].outputs[0], mx_.inputs[1])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.36, 0.5
+        nt.links.new(mx_.outputs[0], mr.inputs["Value"])
+        fade = nt.nodes.new("ShaderNodeMix"); fade.data_type = "RGBA"
+        fade.inputs["B"].default_value = (0.52, 0.51, 0.48, 1)
+        nt.links.new(mr.outputs["Result"], fade.inputs["Factor"])
+        nt.links.new(mul.outputs["Result"], fade.inputs["A"])
+        nt.links.new(fade.outputs["Result"], bs.inputs["Base Color"])
+        # no sheen of sky off a flat photo at a low angle: that reads as snow
+        bs.inputs["Specular IOR Level"].default_value = 0.0
+        bs.inputs["Roughness"].default_value = 1.0
     me.materials.append(m)
     ob = bpy.data.objects.new("context_ground", me)
     bpy.context.scene.collection.objects.link(ob)

@@ -1,139 +1,156 @@
 {
- "extends": "global",
- "name": "uk_oldtown",
- "title": "British old town (Edinburgh first)",
- "description": "Scottish and northern English old towns: coursed sandstone tenements four to six storeys high, grey slate pitched roofs with chimneys, tall sash windows, stone-flag pavements, worn asphalt and setts, low stone walls, no compound walls, drains or wires. Materials follow the Edinburgh Through the Lens project's list (Poly Haven scans).",
- "floor_height": 3.3,
- "ground_height": 3.6,
- "floors_by_area": [
-  [
-   60,
-   [
-    2,
-    3
-   ]
+  "extends": "global",
+  "name": "uk_oldtown",
+  "title": "British old town (Edinburgh first)",
+  "description": "Scottish and northern English old towns: coursed sandstone tenements four to six storeys high, grey slate pitched roofs with chimneys, tall sash windows, stone-flag pavements, worn asphalt and setts, low stone walls, no compound walls, drains or wires. Materials follow the Edinburgh Through the Lens project's list (Poly Haven scans).",
+  "floor_height": 3.3,
+  "ground_height": 3.6,
+  "floors_by_area": [
+    [
+      60,
+      [
+        2,
+        3
+      ]
+    ],
+    [
+      150,
+      [
+        3,
+        4
+      ]
+    ],
+    [
+      400,
+      [
+        4,
+        5,
+        5
+      ]
+    ],
+    [
+      1500,
+      [
+        4,
+        5,
+        6
+      ]
+    ],
+    [
+      100000,
+      [
+        5,
+        6,
+        7
+      ]
+    ]
   ],
-  [
-   150,
-   [
-    3,
-    4
-   ]
+  "market_floor_bonus": 0,
+  "wall_colors": [
+    "#ffffff",
+    "#e9e2d6",
+    "#d6cbbb",
+    "#c7bba9",
+    "#bdb3a4"
   ],
-  [
-   400,
-   [
-    4,
-    5,
-    5
-   ]
+  "base_colors": [
+    "#5e5a55",
+    "#4c4945"
   ],
-  [
-   1500,
-   [
-    4,
-    5,
-    6
-   ]
+  "trim_colors": [
+    "#e8e2d6",
+    "#2e2f33",
+    "#5d1f22",
+    "#2c3f32"
   ],
-  [
-   100000,
-   [
-    5,
-    6,
-    7
-   ]
-  ]
- ],
- "market_floor_bonus": 0,
- "wall_colors": [
-  "#ffffff",
-  "#e9e2d6",
-  "#d6cbbb",
-  "#c7bba9",
-  "#bdb3a4"
- ],
- "base_colors": [
-  "#5e5a55",
-  "#4c4945"
- ],
- "trim_colors": [
-  "#e8e2d6",
-  "#2e2f33",
-  "#5d1f22",
-  "#2c3f32"
- ],
- "shop_ground_chance_on_front": 0.35,
- "roof_rules": {
-  "kiosk_area": 12,
-  "flat_from_floors": 7,
-  "hipped_min_rectangularity": 0.7
- },
- "style_options": {
-  "pitched_roofs": [
-   "gable_zinc",
-   "gable_zinc",
-   "hipped_zinc"
-  ],
-  "window_styles": [
-   "glass"
-  ],
-  "awnings": [
-   "none",
-   "none",
-   "fabric"
-  ],
-  "roof_colors": [
-   "galvanised",
-   "galvanised",
-   "rusty"
-  ],
-  "water_tank_chance": 0.0,
-  "grime": [
-   0.25,
-   0.6
-  ],
-  "sign_chance": 0.0,
-  "balconies": [
-   "none"
-  ],
-  "flats": false,
-  "wall_ads": false
- },
- "street_rules": {
-  "sidewalk_tones": [
-   "#9e9a92",
-   "#a8a39a",
-   "#8f8b84"
-  ],
-  "kerb_paint": false
- },
- "props": {
-  "car": {
-   "per_100m": {
-    "residential": 2.0,
-    "unclassified": 1.5,
-    "tertiary": 1.5,
-    "secondary": 1.0,
-    "primary": 0.8
-   }
+  "shop_ground_chance_on_front": 0.35,
+  "roof_rules": {
+    "kiosk_area": 12,
+    "flat_from_floors": 7,
+    "hipped_min_rectangularity": 0.7
   },
-  "streetlight": {
-   "classes": [
-    "primary",
-    "secondary",
-    "tertiary",
-    "residential"
-   ],
-   "spacing": 28
+  "style_options": {
+    "pitched_roofs": [
+      "gable_zinc",
+      "gable_zinc",
+      "hipped_zinc"
+    ],
+    "window_styles": [
+      "glass"
+    ],
+    "awnings": [
+      "none",
+      "none",
+      "fabric"
+    ],
+    "roof_colors": [
+      "galvanised",
+      "galvanised",
+      "rusty"
+    ],
+    "water_tank_chance": 0.0,
+    "grime": [
+      0.25,
+      0.6
+    ],
+    "sign_chance": 0.0,
+    "balconies": [
+      "none"
+    ],
+    "flats": false,
+    "wall_ads": false
+  },
+  "street_rules": {
+    "sidewalk_tones": [
+      "#9e9a92",
+      "#a8a39a",
+      "#8f8b84"
+    ],
+    "kerb_paint": false,
+    "sidewalk_width": 2.6,
+    "ac_units": false,
+    "shopfronts": "glazed",
+    "roof_deck": true,
+    "roof_deck_tints": [
+      "#ffffff",
+      "#e8e8e8"
+    ],
+    "ground_tones": [
+      "#d9d7d2",
+      "#cfcdc8",
+      "#c4c2bd"
+    ],
+    "weed_density": 0.008,
+    "road_dust": false,
+    "sidewalk_dust": false
+  },
+  "props": {
+    "car": {
+      "per_100m": {
+        "residential": 2.0,
+        "unclassified": 1.5,
+        "tertiary": 1.5,
+        "secondary": 1.0,
+        "primary": 0.8
+      }
+    },
+    "streetlight": {
+      "classes": [
+        "primary",
+        "secondary",
+        "tertiary",
+        "residential"
+      ],
+      "spacing": 28,
+      "file": "streetlight_uk.glb"
+    }
+  },
+  "building_models": [],
+  "people_rules": {
+    "density": 0.9,
+    "road_edge": 0.0
+  },
+  "texture_scale": {
+    "plaster": 1.4
   }
- },
- "building_models": [],
- "people_rules": {
-  "density": 0.9,
-  "road_edge": 0.0
- },
- "texture_scale": {
-  "plaster": 1.4
- }
 }
