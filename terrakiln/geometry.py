@@ -422,6 +422,10 @@ class BuildingMaker:
                       for i, f in enumerate(b["fronts"]) if f]
         # one decision for the whole tower: glass curtain wall or not, and which glass
         cw = self.rules.get("curtain_wall") or {}
+        # a part the map gives floors but no height: about 3.5 m a floor in an office tower
+        for p in parts:
+            if not p["height"] and p.get("floors"):
+                p["height"] = round(p["min_height"] + 3.6 + (int(p["floors"]) - 1) * 3.5, 1)
         tall = max([parent_h] + [float(p["height"] or 0) for p in parts])
         crng = np.random.default_rng(int(s.get("seed", 1)) + 6007)
         cur_on = bool(cw) and tall >= cw.get("min_height", 60) and (crng.random() < cw.get("chance", 0.8)
@@ -481,6 +485,7 @@ class BuildingMaker:
             elif mh >= 0.5 or s["roof"] not in ("flat_parapet", "flat"):
                 st["roof"] = "flat_parapet"
             fl = p["floors"] or max(1, int(round(top_h / 3.6)))
+            fl = max(1, min(int(fl), int(top_h / 2.6)))   # a mast tagged 150 floors is still 62 m
             pb = dict(b, parts=None, footprint=ext, base_z=base + mh, height=top_h, floors=fl, fronts=fr,
                       style=st, is_part=True, ground_z=base, curtain_on=this_cur, curtain_tint=cur_tint)
             self._make(pb, idx, buf, None)
@@ -527,6 +532,7 @@ class BuildingMaker:
         fh = float(s["floor_height"])
         floors = max(1, int(b["floors"]))
         if b.get("height") and not b.get("recipe"):
+            floors = max(1, min(floors, int(float(b["height"]) / 2.6)))   # the height wins over a bad floor count
             fh = max(2.6, (float(b["height"]) - gh) / max(floors - 1, 1)) if floors > 1 else fh
             if floors == 1:
                 gh = max(2.6, float(b["height"]))
