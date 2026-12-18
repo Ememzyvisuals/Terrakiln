@@ -69,7 +69,10 @@
   ],
   "flats": false
  },
- "photo_regions": [],
+ "photo_regions": [
+  "lagos",
+  "shelves"
+ ],
  "market_floor_bonus": 0,
  "building_models": [],
  "street_rules": {
@@ -111,6 +114,16 @@
     0.1,
     0.055,
     0.028
+   ]
+  },
+  "curtain_wall": {
+   "min_height": 70,
+   "chance": 0.65,
+   "tints": [
+    "blue",
+    "silver",
+    "dark",
+    "green"
    ]
   }
  },

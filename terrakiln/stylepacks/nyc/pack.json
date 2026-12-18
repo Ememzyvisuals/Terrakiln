@@ -1,297 +1,314 @@
 {
-  "extends": "global",
-  "name": "nyc",
-  "title": "New York City",
-  "description": "New York row-house and walk-up blocks (Brooklyn, Queens, Manhattan side streets): red brick and brownstone fronts in unbroken rows, flat roofs, tall sash windows, ground-floor shops with fabric awnings on the avenues, concrete flag sidewalks with street trees in pits, steady parked cars, no compound walls, open drains or overhead wires.",
-  "floor_height": 3.2,
-  "ground_height": 3.8,
-  "floors_by_area": [
-    [
-      60,
-      [
-        2,
-        3
-      ]
-    ],
-    [
-      150,
-      [
-        3,
-        3,
-        4
-      ]
-    ],
-    [
-      400,
-      [
-        4,
-        4,
-        5,
-        6
-      ]
-    ],
-    [
-      1500,
-      [
-        5,
-        6,
-        6,
-        8
-      ]
-    ],
-    [
-      100000,
-      [
-        6,
-        8,
-        12,
-        16
-      ]
+ "extends": "global",
+ "name": "nyc",
+ "title": "New York City",
+ "description": "New York row-house and walk-up blocks (Brooklyn, Queens, Manhattan side streets): red brick and brownstone fronts in unbroken rows, flat roofs, tall sash windows, ground-floor shops with fabric awnings on the avenues, concrete flag sidewalks with street trees in pits, steady parked cars, no compound walls, open drains or overhead wires.",
+ "floor_height": 3.2,
+ "ground_height": 3.8,
+ "floors_by_area": [
+  [
+   60,
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   150,
+   [
+    3,
+    3,
+    4
+   ]
+  ],
+  [
+   400,
+   [
+    4,
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   1500,
+   [
+    5,
+    6,
+    6,
+    8
+   ]
+  ],
+  [
+   100000,
+   [
+    6,
+    8,
+    12,
+    16
+   ]
+  ]
+ ],
+ "market_floor_bonus": 0,
+ "wall_colors": [
+  "#ffffff",
+  "#f1e3d8",
+  "#e6cfc0",
+  "#c89a84",
+  "#a77c69",
+  "#d9c3b3",
+  "#f3ece6",
+  "#8f6c5c",
+  "#76584a",
+  "#b58b6f",
+  "#ddb8a0"
+ ],
+ "base_colors": [
+  "#6b5d55",
+  "#5a4c45",
+  "#7b6f66"
+ ],
+ "trim_colors": [
+  "#efe9df",
+  "#3f3a36",
+  "#b9ad9c",
+  "#d8d0c4"
+ ],
+ "shutter_colors": [
+  "#5d6066",
+  "#4b4f55",
+  "#74787d"
+ ],
+ "awning_colors": [
+  "#1f3f6e",
+  "#7a1f24",
+  "#2f5d3a",
+  "#3b3b3b"
+ ],
+ "shop_ground_chance_on_front": 0.3,
+ "roof_rules": {
+  "kiosk_area": 12,
+  "flat_from_floors": 1,
+  "hipped_min_rectangularity": 2.0,
+  "compound_min_rectangularity": 2.0
+ },
+ "style_options": {
+  "window_styles": [
+   "glass"
+  ],
+  "awnings": [
+   "fabric",
+   "fabric",
+   "none"
+  ],
+  "roof_colors": [
+   "galvanised"
+  ],
+  "water_tank_chance": 0.0,
+  "grime": [
+   0.08,
+   0.3
+  ],
+  "sign_chance": 0.0,
+  "balconies": [
+   "none"
+  ],
+  "flats": false,
+  "wall_ads": false
+ },
+ "street_rules": {
+  "sidewalk_tones": [
+   "#cfccc6",
+   "#d6d3cd",
+   "#c5c2bc",
+   "#dad6cf"
+  ],
+  "kerb_paint": false,
+  "sidewalk_width": 4.0,
+  "roof_deck": true,
+  "roof_deck_tints": [
+   "#ffffff",
+   "#e6e6e6",
+   "#f2efe9",
+   "#d6d6d6"
+  ],
+  "water_towers": {
+   "file": "water_tower_nyc.glb",
+   "min_floors": 4,
+   "chance": 0.12
+  },
+  "fire_escapes": {
+   "file": "fire_escape_unit.glb",
+   "min_floors": 4,
+   "chance": 0.6
+  },
+  "stoops": {
+   "chance": 0.75,
+   "max_floors": 4,
+   "max_area": 260
+  },
+  "centre_line": {
+   "residential": "none",
+   "service": "none",
+   "default": "double_yellow"
+  },
+  "roof_units": {
+   "min_area": 500,
+   "max": 7
+  },
+  "wall_textures": [
+   [
+    "plaster",
+    0.38
+   ],
+   [
+    "wall2",
+    0.38
+   ],
+   [
+    "wall3",
+    0.12
+   ],
+   [
+    "wall4",
+    0.12
+   ]
+  ],
+  "night": {
+   "lit_fracs": [
+    0.45,
+    0.6,
+    0.75,
+    0.9
+   ],
+   "lit_warm": [
+    0.5,
+    0.9
+   ],
+   "streetlight_off": 0.02,
+   "streetlight_sodium": 0.25,
+   "gate_bulbs": 0.2,
+   "city_glow": [
+    0.09,
+    0.075,
+    0.07
+   ],
+   "tower_crowns": {
+    "min_height": 80,
+    "colors": [
+     "cool",
+     "gold"
     ]
-  ],
-  "market_floor_bonus": 0,
-  "wall_colors": [
-    "#ffffff",
-    "#f1e3d8",
-    "#e6cfc0",
-    "#c89a84",
-    "#a77c69",
-    "#d9c3b3",
-    "#f3ece6",
-    "#8f6c5c",
-    "#76584a",
-    "#b58b6f",
-    "#ddb8a0"
-  ],
-  "base_colors": [
-    "#6b5d55",
-    "#5a4c45",
-    "#7b6f66"
-  ],
-  "trim_colors": [
-    "#efe9df",
-    "#3f3a36",
-    "#b9ad9c",
-    "#d8d0c4"
-  ],
-  "shutter_colors": [
-    "#5d6066",
-    "#4b4f55",
-    "#74787d"
-  ],
-  "awning_colors": [
-    "#1f3f6e",
-    "#7a1f24",
-    "#2f5d3a",
-    "#3b3b3b"
-  ],
-  "shop_ground_chance_on_front": 0.3,
-  "roof_rules": {
-    "kiosk_area": 12,
-    "flat_from_floors": 1,
-    "hipped_min_rectangularity": 2.0,
-    "compound_min_rectangularity": 2.0
+   }
   },
-  "style_options": {
-    "window_styles": [
-      "glass"
-    ],
-    "awnings": [
-      "fabric",
-      "fabric",
-      "none"
-    ],
-    "roof_colors": [
-      "galvanised"
-    ],
-    "water_tank_chance": 0.0,
-    "grime": [
-      0.08,
-      0.3
-    ],
-    "sign_chance": 0.0,
-    "balconies": [
-      "none"
-    ],
-    "flats": false,
-    "wall_ads": false
-  },
-  "street_rules": {
-    "sidewalk_tones": [
-      "#cfccc6",
-      "#d6d3cd",
-      "#c5c2bc",
-      "#dad6cf"
-    ],
-    "kerb_paint": false,
-    "sidewalk_width": 4.0,
-    "roof_deck": true,
-    "roof_deck_tints": [
-      "#ffffff",
-      "#e6e6e6",
-      "#f2efe9",
-      "#d6d6d6"
-    ],
-    "water_towers": {
-      "file": "water_tower_nyc.glb",
-      "min_floors": 4,
-      "chance": 0.12
-    },
-    "fire_escapes": {
-      "file": "fire_escape_unit.glb",
-      "min_floors": 4,
-      "chance": 0.6
-    },
-    "stoops": {
-      "chance": 0.75,
-      "max_floors": 4,
-      "max_area": 260
-    },
-    "centre_line": {
-      "residential": "none",
-      "service": "none",
-      "default": "double_yellow"
-    },
-    "roof_units": {
-      "min_area": 500,
-      "max": 7
-    },
-    "wall_textures": [
-      [
-        "plaster",
-        0.38
-      ],
-      [
-        "wall2",
-        0.38
-      ],
-      [
-        "wall3",
-        0.12
-      ],
-      [
-        "wall4",
-        0.12
-      ]
-    ],
-    "night": {
-      "lit_fracs": [
-        0.45,
-        0.6,
-        0.75,
-        0.9
-      ],
-      "lit_warm": [
-        0.5,
-        0.9
-      ],
-      "streetlight_off": 0.02,
-      "streetlight_sodium": 0.25,
-      "gate_bulbs": 0.2,
-      "city_glow": [
-        0.09,
-        0.075,
-        0.07
-      ]
-    }
-  },
-  "props": {
-    "street_tree": {
-      "files": [
-        "tree_linden.glb"
-      ],
-      "spacing": 9,
-      "kerb_offset": 1.1,
-      "classes": [
-        "residential",
-        "tertiary",
-        "secondary",
-        "unclassified"
-      ],
-      "chance": 0.75,
-      "radius": 1.0,
-      "jitter": 2.0,
-      "scale": [
-        0.85,
-        1.1
-      ]
-    },
-    "car": {
-      "per_100m": {
-        "residential": 3.5,
-        "unclassified": 2.5,
-        "tertiary": 3.0,
-        "secondary": 2.5,
-        "primary": 2.0
-      },
-      "kerb_gap": 1.1
-    },
-    "streetlight": {
-      "classes": [
-        "primary",
-        "secondary",
-        "tertiary",
-        "residential",
-        "unclassified"
-      ],
-      "spacing": 30,
-      "file": "streetlight_nyc.glb"
-    },
-    "trade": {
-      "life": {
-        "spacing": 14.0,
-        "chance": {
-          "residential": 0.0,
-          "main": 0.0,
-          "market": 0.0
-        }
-      }
-    },
-    "hydrant": {
-      "file": "fire_hydrant.glb",
-      "spacing": 48,
-      "jitter": 8,
-      "kerb_offset": 0.55,
-      "radius": 0.3,
-      "classes": [
-        "residential",
-        "tertiary",
-        "secondary",
-        "primary",
-        "unclassified"
-      ]
-    },
-    "taxi": {
-      "file": "taxi_nyc.glb",
-      "per_100m": {
-        "residential": 0.35,
-        "unclassified": 0.3,
-        "tertiary": 0.8,
-        "secondary": 1.1,
-        "primary": 1.4
-      },
-      "kerb_gap": 1.1
-    }
-  },
-  "texture_alias": {
-    "ground": "grass"
-  },
-  "building_models": [
-    "warehouse_flat",
-    "warehouse_hall",
-    "office_grid",
-    "tower_slim",
-    "tower_stepped"
-  ],
-  "people_rules": {
-    "density": 1.0,
-    "road_edge": 0.0
-  },
-  "texture_scale": {
-    "plaster": 2.2,
-    "wall2": 1.6,
-    "wall3": 2.2,
-    "wall4": 2.2,
-    "paving": 0.45
+  "curtain_wall": {
+   "min_height": 60,
+   "chance": 0.6,
+   "tints": [
+    "dark",
+    "silver",
+    "blue",
+    "green"
+   ]
   }
+ },
+ "props": {
+  "street_tree": {
+   "files": [
+    "tree_linden.glb"
+   ],
+   "spacing": 9,
+   "kerb_offset": 1.1,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary",
+    "unclassified"
+   ],
+   "chance": 0.75,
+   "radius": 1.0,
+   "jitter": 2.0,
+   "scale": [
+    0.85,
+    1.1
+   ]
+  },
+  "car": {
+   "per_100m": {
+    "residential": 3.5,
+    "unclassified": 2.5,
+    "tertiary": 3.0,
+    "secondary": 2.5,
+    "primary": 2.0
+   },
+   "kerb_gap": 1.1
+  },
+  "streetlight": {
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary",
+    "residential",
+    "unclassified"
+   ],
+   "spacing": 30,
+   "file": "streetlight_nyc.glb"
+  },
+  "trade": {
+   "life": {
+    "spacing": 14.0,
+    "chance": {
+     "residential": 0.0,
+     "main": 0.0,
+     "market": 0.0
+    }
+   }
+  },
+  "hydrant": {
+   "file": "fire_hydrant.glb",
+   "spacing": 48,
+   "jitter": 8,
+   "kerb_offset": 0.55,
+   "radius": 0.3,
+   "classes": [
+    "residential",
+    "tertiary",
+    "secondary",
+    "primary",
+    "unclassified"
+   ]
+  },
+  "taxi": {
+   "file": "taxi_nyc.glb",
+   "per_100m": {
+    "residential": 0.35,
+    "unclassified": 0.3,
+    "tertiary": 0.8,
+    "secondary": 1.1,
+    "primary": 1.4
+   },
+   "kerb_gap": 1.1
+  }
+ },
+ "texture_alias": {
+  "ground": "grass"
+ },
+ "building_models": [
+  "warehouse_flat",
+  "warehouse_hall",
+  "office_grid",
+  "tower_slim",
+  "tower_stepped"
+ ],
+ "people_rules": {
+  "density": 1.0,
+  "road_edge": 0.0
+ },
+ "texture_scale": {
+  "plaster": 2.2,
+  "wall2": 1.6,
+  "wall3": 2.2,
+  "wall4": 2.2,
+  "paving": 0.45
+ }
 }

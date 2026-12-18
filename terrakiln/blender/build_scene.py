@@ -38,6 +38,7 @@ MATERIALS = {
     "zinc_rust": ("zinc_rust", 0.75, 0.3, None),
     "iron": (None, 0.6, 0.5, (0.04, 0.04, 0.045)),
     "glass": (None, 0.08, 0.0, None),
+    "shopglass": (None, 0.04, 0.0, (0.62, 0.68, 0.70)),
     "interior": (None, 0.95, 0.0, None),
     "paint": (None, 0.7, 0.0, None),
     "frame": (None, 0.35, 0.65, None),
@@ -58,7 +59,8 @@ TEX_FALLBACK = {"paving": "concrete", "roofdeck": "concrete", "wall2": "plaster"
 TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
 NIGHT = False  # set from --night: lit windows, street lights, glowing signs
-LIT = {"warm": (1.0, 0.48, 0.18), "cool": (0.80, 0.92, 1.0)}
+LIT = {"warm": (1.0, 0.48, 0.18), "cool": (0.80, 0.92, 1.0),
+       "blue": (0.25, 0.55, 1.0), "gold": (1.0, 0.68, 0.25), "violet": (0.62, 0.35, 1.0)}
 # props dropped from the far-away LOD
 LOD1_SKIP = {"grass_clump", "clutter", "water_tank", "parasol", "stall",
              "shutter_door", "iron_gate", "ac_unit", "generator", "chair",
@@ -153,7 +155,83 @@ def _scale_uvs(m, tex: str, k: float):
         nt.links.new(mp.outputs["Vector"], n.inputs["Vector"])
 
 
+CURTAIN_TINTS = {"blue": (0.10, 0.20, 0.32), "silver": (0.42, 0.47, 0.52), "green": (0.13, 0.27, 0.27),
+                 "dark": (0.05, 0.07, 0.10), "bronze": (0.26, 0.20, 0.14), "gold": (0.45, 0.35, 0.18),
+                 "rose": (0.50, 0.12, 0.26)}
+
+
+def curtain_material(name: str):
+    """Glass curtain wall: u counts 1.5 m bays and v counts floors (geometry.curtain_strip). Reflective
+    glass, aluminium mullions, an opaque spandrel at each slab; at night a share of the offices lit."""
+    _, tint, lb = name.split("_")
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nd, lk = nt.nodes, nt.links
+    bsdf = nd["Principled BSDF"]
+    uv = nd.new("ShaderNodeUVMap")
+    sep = nd.new("ShaderNodeSeparateXYZ")
+    lk.new(uv.outputs["UV"], sep.inputs[0])
+
+    def op(kind, a, b=None, clamp=False):
+        n = nd.new("ShaderNodeMath"); n.operation = kind; n.use_clamp = clamp
+        for i, x in enumerate((a, b)):
+            if x is None:
+                continue
+            if isinstance(x, (int, float)):
+                n.inputs[i].default_value = x
+            else:
+                lk.new(x, n.inputs[i])
+        return n.outputs[0]
+    u, v = sep.outputs["X"], sep.outputs["Y"]
+    fu, fv = op("FRACT", u), op("FRACT", v)
+    mull = op("MAXIMUM", op("LESS_THAN", fu, 0.05), op("LESS_THAN", fv, 0.035))
+    span = op("LESS_THAN", fv, 0.24)            # spandrel panel hiding the slab
+    glass = (*CURTAIN_TINTS.get(tint, CURTAIN_TINTS["blue"]), 1)
+    if tint == "block":
+        # a far-off block of flats or offices: pale wall, a dark window in every other bay
+        fu2 = op("FRACT", op("DIVIDE", u, 2.0))
+        win = op("MULTIPLY", op("MULTIPLY", op("GREATER_THAN", fu2, 0.3), op("LESS_THAN", fu2, 0.8)),
+                 op("MULTIPLY", op("GREATER_THAN", fv, 0.3), op("LESS_THAN", fv, 0.8)))
+        mull = op("SUBTRACT", 1.0, win)        # "mullion" = the wall around the windows
+        span = op("MULTIPLY", mull, 0.0)
+        glass = (0.06, 0.07, 0.08, 1)
+    mix = nd.new("ShaderNodeMix"); mix.data_type = "RGBA"
+    mix.inputs[6].default_value = glass
+    mix.inputs[7].default_value = tuple(c * 0.55 for c in glass[:3]) + (1,)
+    lk.new(span, mix.inputs[0])
+    mix2 = nd.new("ShaderNodeMix"); mix2.data_type = "RGBA"
+    lk.new(mix.outputs[2], mix2.inputs[6])
+    mix2.inputs[7].default_value = (0.58, 0.55, 0.50, 1) if tint == "block" else (0.55, 0.57, 0.60, 1)
+    lk.new(mull, mix2.inputs[0])
+    lk.new(mix2.outputs[2], bsdf.inputs["Base Color"])
+    lk.new(op("ADD", op("MULTIPLY", mull, 0.25), 0.06), bsdf.inputs["Roughness"])
+    bsdf.inputs["Metallic"].default_value = 0.0 if tint == "block" else 0.75
+    bsdf.inputs["Specular IOR Level"].default_value = 0.5 if tint == "block" else 0.9
+    if tint == "block":
+        lk.new(op("ADD", op("MULTIPLY", mull, 0.7), 0.15), bsdf.inputs["Roughness"])
+    if NIGHT:
+        # offices lit in blocks of two bays, floor by floor: some warm, mostly cool white LED
+        cell = nd.new("ShaderNodeCombineXYZ")
+        lk.new(op("FLOOR", op("DIVIDE", u, 2.0)), cell.inputs[0])
+        lk.new(op("FLOOR", v), cell.inputs[1])
+        wn = nd.new("ShaderNodeTexWhiteNoise"); wn.noise_dimensions = "3D"
+        lk.new(cell.outputs[0], wn.inputs["Vector"])
+        frac = 1.0 if lb == "g" else 0.1 + 0.2 * int(lb)     # g: a ball lit all over (TV tower pearls)
+        lit = op("LESS_THAN", wn.outputs["Value"], frac)
+        on = op("MULTIPLY", lit, op("SUBTRACT", 1.0, op("MAXIMUM", mull, span), clamp=True))
+        col = nd.new("ShaderNodeMix"); col.data_type = "RGBA"
+        col.inputs[6].default_value = (*LIT["cool"], 1) if lb != "g" else tuple(min(1.0, c * 2.2) for c in glass[:3]) + (1,)
+        col.inputs[7].default_value = (*LIT["warm"], 1) if lb != "g" else tuple(min(1.0, c * 2.2) for c in glass[:3]) + (1,)
+        lk.new(op("LESS_THAN", wn.outputs["Color"], 0.3), col.inputs[0])
+        lk.new(col.outputs[2], bsdf.inputs["Emission Color"])
+        lk.new(op("MULTIPLY", on, 2.4), bsdf.inputs["Emission Strength"])
+    return m
+
+
 def make_material(name: str, pack: Path, tex_size: int | None):
+    if name.startswith("curtain_"):
+        return curtain_material(name)
     base, lit = (name.split("_lit_") + [None])[:2] if "_lit_" in name else (name, None)
     m = _make_material(name, base, pack, tex_size)
     tex = MATERIALS.get(base, (None,))[0]
@@ -164,13 +242,21 @@ def make_material(name: str, pack: Path, tex_size: int | None):
         if NIGHT:
             bsdf = m.node_tree.nodes["Principled BSDF"]
             bsdf.inputs["Emission Color"].default_value = (*LIT[lit], 1)
-            bsdf.inputs["Emission Strength"].default_value = (1.5 if lit == "warm" else 2.2) * (1.0 if base == "glass" else 0.7)
+            bsdf.inputs["Emission Strength"].default_value = ((1.5 if lit == "warm" else 2.2) * (1.0 if base == "glass" else 0.7)
+                                                              if lit in ("warm", "cool") else 6.0)
     if NIGHT and (name.startswith("clock_") or name.startswith("sign_")):
         bsdf = m.node_tree.nodes["Principled BSDF"]
         tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
         if tx:
             m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = 3.0 if name.startswith("clock_") else 0.8
+    if name.startswith("goods_shelf_"):
+        # shelves of stock under the shop's own strip lights, bright from the street by day too
+        bsdf = m.node_tree.nodes["Principled BSDF"]
+        tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
+        if tx:
+            m.node_tree.links.new(tx[0].outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = 0.9 if NIGHT else 0.45
     if NIGHT and base == "signs":
         bsdf = m.node_tree.nodes["Principled BSDF"]
         tx = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
@@ -282,6 +368,15 @@ def _make_material(name: str, base: str, pack: Path, tex_size: int | None):
         nt.links.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
     if base == "glass":
         bsdf.inputs["Specular IOR Level"].default_value = 0.7
+    if base == "shopglass":
+        # a shop's display window: clear enough to see the stock behind it, with a sky reflection
+        bsdf.inputs["Specular IOR Level"].default_value = 0.6
+        bsdf.inputs["Alpha"].default_value = 0.2
+        for attr, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
+            try:
+                setattr(m, attr, val)
+            except Exception:
+                pass
     return m
 
 
@@ -355,6 +450,58 @@ def prop_mesh(file: str, pack: Path):
     return me
 
 
+# Props that come in tens of thousands (grass tufts on lawns, wall AC boxes on towers). For previews
+# and films each chunk draws them as one point cloud with geometry-node instances, so a big city
+# centre fits in memory: a separate object for each of 150,000 tufts does not.
+CLOUD_KINDS = {"grass_clump", "ac_unit"}
+_proto_obs = {}
+
+
+def prop_cloud(name, file, ps, pack, col):
+    po = _proto_obs.get(file)
+    if po is None:
+        po = bpy.data.objects.new(Path(file).stem + "_proto", prop_mesh(file, pack))
+        po.location = (0, 0, -5000)          # the source model sits far under the ground
+        col.objects.link(po)
+        _proto_obs[file] = po
+    me = bpy.data.meshes.new(name)
+    n = len(ps)
+    me.vertices.add(n)
+    me.vertices.foreach_set("co", [c for p in ps for c in (p["x"], p["y"], p.get("z", 0.0))])
+    rot = me.attributes.new("tk_rot", "FLOAT_VECTOR", "POINT")
+    rot.data.foreach_set("vector", [c for p in ps for c in (0.0, 0.0, p.get("heading", 0.0))])
+    scl = me.attributes.new("tk_scl", "FLOAT_VECTOR", "POINT")
+    vals = []
+    for p in ps:
+        s = p.get("scale", 1.0)
+        vals += list(s) if isinstance(s, (list, tuple)) else [s, s, s]
+    scl.data.foreach_set("vector", vals)
+    ng = bpy.data.node_groups.new(name + "_gn", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nd = ng.nodes
+    gi, go = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
+    oi = nd.new("GeometryNodeObjectInfo")
+    oi.transform_space = "ORIGINAL"
+    oi.inputs["Object"].default_value = po
+    oi.inputs["As Instance"].default_value = True
+    iop = nd.new("GeometryNodeInstanceOnPoints")
+    ra, sa = nd.new("GeometryNodeInputNamedAttribute"), nd.new("GeometryNodeInputNamedAttribute")
+    for a, nm in ((ra, "tk_rot"), (sa, "tk_scl")):
+        a.data_type = "FLOAT_VECTOR"
+        a.inputs["Name"].default_value = nm
+    lk = ng.links
+    lk.new(gi.outputs[0], iop.inputs["Points"])
+    lk.new(oi.outputs["Geometry"], iop.inputs["Instance"])
+    lk.new(ra.outputs["Attribute"], iop.inputs["Rotation"])
+    lk.new(sa.outputs["Attribute"], iop.inputs["Scale"])
+    lk.new(iop.outputs["Instances"], go.inputs[0])
+    ob = bpy.data.objects.new(name, me)
+    ob.modifiers.new("scatter", "NODES").node_group = ng
+    col.objects.link(ob)
+    return ob
+
+
 def paint_materials(me):
     """Let each instance repaint a building model's walls: the object's colour (rgb) tints the
     texture's brightness and its alpha says how much paint covers the original texture."""
@@ -389,7 +536,7 @@ def paint_materials(me):
 
 
 # ---------------------------------------------------------------- scene
-def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
+def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1), instancing=False):
     man = json.loads((chunks_dir / "manifest.json").read_text())
     sc = bpy.context.scene
     built = {0: [], 1: []}
@@ -404,12 +551,16 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
             parts = [root]
             if ob:
                 col.objects.link(ob); ob.parent = root; parts.append(ob)
+            clouds = {}
             for i, p in enumerate(ch.get("props", [])):
                 kind = p.get("kind", "")
                 if lod == 1 and (kind in LOD1_SKIP or kind not in LOD1_KEEP):
                     continue
                 me = prop_mesh(p["file"], pack)
                 if me is None:
+                    continue
+                if instancing and kind in CLOUD_KINDS and not p.get("paint"):
+                    clouds.setdefault(p["file"], []).append(p)   # drawn as one instanced cloud below
                     continue
                 if p.get("paint") and not me.get("tk_painted"):
                     paint_materials(me)
@@ -423,6 +574,9 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1)):
                 po["tk_prop"] = 1
                 po["tk_kind"] = kind
                 col.objects.link(po); po.parent = root; parts.append(po)
+            for file, ps in clouds.items():
+                co = prop_cloud(f"{ch['id']}_{ps[0].get('kind', '')}_cloud_{Path(file).stem}", file, ps, pack, col)
+                co.parent = root; parts.append(co)
             built[lod].append((ch, root, parts))
         if lod == 1:
             col.hide_render = True
@@ -879,6 +1033,10 @@ def add_context_ground(man, pack: Path | None = None):
             zs = min(v.co.z for v in so.data.vertices)
             if zs < -0.4:  # keep the photo under the water, not over it
                 ob.location.z = zs - 0.3 + 0.7
+    if pack is not None and ctx.get("city_mesh") and Path(ctx["city_mesh"]).exists():
+        co = mesh_from_npz(Path(ctx["city_mesh"]), "context_city", pack)
+        if co:
+            bpy.context.scene.collection.objects.link(co)
     return ob
 
 
@@ -1026,7 +1184,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     reset()
-    man, built = build(chunks, pack, out, lods=(0,) if a.no_export else (0, 1))
+    man, built = build(chunks, pack, out, lods=(0,) if a.no_export else (0, 1), instancing=a.no_export)
     log(f"scene built in {time.time() - t0:.1f} s, {len(bpy.data.objects)} objects")
     result = {"chunks": [], "previews": []}
     if not a.no_render:

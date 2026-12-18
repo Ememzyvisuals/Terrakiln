@@ -1,153 +1,163 @@
 {
-  "extends": "lagos",
-  "name": "global",
-  "title": "Anywhere (plain fallback)",
-  "description": "A neutral town for any place that has no pack of its own yet: painted plaster and glass, flat and pitched roofs, ordinary cars, street lights, no Nigerian vehicles, stalls or wires. Better plain than wrong.",
-  "photo_regions": [],
-  "wall_colors": [
-    "#e8e4dc",
-    "#d9d2c4",
-    "#cfc8bb",
-    "#e0d6c2",
-    "#c9cdd0",
-    "#ebe7df"
+ "extends": "lagos",
+ "name": "global",
+ "title": "Anywhere (plain fallback)",
+ "description": "A neutral town for any place that has no pack of its own yet: painted plaster and glass, flat and pitched roofs, ordinary cars, street lights, no Nigerian vehicles, stalls or wires. Better plain than wrong.",
+ "photo_regions": [],
+ "wall_colors": [
+  "#e8e4dc",
+  "#d9d2c4",
+  "#cfc8bb",
+  "#e0d6c2",
+  "#c9cdd0",
+  "#ebe7df"
+ ],
+ "shop_ground_chance_on_front": 0.4,
+ "style_options": {
+  "window_styles": [
+   "glass"
   ],
-  "shop_ground_chance_on_front": 0.4,
-  "style_options": {
-    "window_styles": [
-      "glass"
-    ],
-    "awnings": [
-      "fabric",
-      "none",
-      "none"
-    ],
-    "roof_colors": [
-      "galvanised"
-    ],
-    "water_tank_chance": 0.0,
-    "grime": [
-      0.05,
-      0.25
-    ],
-    "sign_chance": 0.0,
-    "balconies": [
-      "none",
-      "none",
-      "top_floor"
-    ],
-    "flats": false,
-    "wall_ads": false
-  },
-  "street_rules": {
-    "open_drains": false,
-    "potholes": false,
-    "road_dust": false,
-    "sidewalk_dust": false,
-    "compound_walls": false,
-    "sidewalk_tones": [
-      "#c7c5bf",
-      "#bdbab3",
-      "#cfccc5"
-    ],
-    "sea": {
-      "shallow": "#6fb8b4",
-      "deep": "#1d566b",
-      "foam": "#e3ece8",
-      "sand": "#e2d4b6",
-      "beach_width": 40,
-      "depth_run": 70
-    },
-    "pool_water": true,
-    "night": {
-      "lit_fracs": [
-        0.25,
-        0.4,
-        0.55,
-        0.7,
-        0.85
-      ],
-      "lit_warm": [
-        0.5,
-        0.9
-      ],
-      "streetlight_off": 0.02,
-      "streetlight_sodium": 0.35,
-      "gate_bulbs": 0.2,
-      "city_glow": [
-        0.085,
-        0.07,
-        0.06
-      ],
-      "wall_lights": 22
-    }
-  },
-  "props": {
-    "danfo": null,
-    "keke": null,
-    "okada": null,
-    "stall": null,
-    "kiosk": null,
-    "plantain": null,
-    "billboard": null,
-    "goods": null,
-    "parasol": null,
-    "pole": null,
-    "litter": null,
-    "bus": null,
-    "taxi": null,
-    "palm": null,
-    "trade": {
-      "clusters": {},
-      "shopfront": {
-        "chance": 0.0,
-        "bay": 4.0,
-        "out": 0.9
-      },
-      "life": {
-        "spacing": 14.0,
-        "chance": {
-          "residential": 0.15,
-          "main": 0.0,
-          "market": 0.0
-        }
-      }
-    },
-    "tree": {
-      "files": [
-        "tree_a.glb",
-        "tree_b.glb",
-        "tree_c.glb",
-        "tree_young.glb"
-      ],
-      "share": 1.0,
-      "park_spacing": 10,
-      "open_ground_chance": 0.05
-    },
-    "streetlight": {
-      "file": "streetlight.glb",
-      "spacing": 32,
-      "classes": [
-        "primary",
-        "secondary",
-        "tertiary",
-        "residential",
-        "unclassified",
-        "living_street"
-      ]
-    }
-  },
-  "building_models": [
-    "warehouse_flat",
-    "warehouse_hall",
-    "office_grid",
-    "office_curve",
-    "tower_slim",
-    "tower_stepped",
-    "tower_res"
+  "awnings": [
+   "fabric",
+   "none",
+   "none"
   ],
-  "people_rules": {
-    "density": 0.6,
-    "road_edge": 0.0
+  "roof_colors": [
+   "galvanised"
+  ],
+  "water_tank_chance": 0.0,
+  "grime": [
+   0.05,
+   0.25
+  ],
+  "sign_chance": 0.0,
+  "balconies": [
+   "none",
+   "none",
+   "top_floor"
+  ],
+  "flats": false,
+  "wall_ads": false
+ },
+ "street_rules": {
+  "open_drains": false,
+  "potholes": false,
+  "road_dust": false,
+  "sidewalk_dust": false,
+  "compound_walls": false,
+  "sidewalk_tones": [
+   "#c7c5bf",
+   "#bdbab3",
+   "#cfccc5"
+  ],
+  "sea": {
+   "shallow": "#6fb8b4",
+   "deep": "#1d566b",
+   "foam": "#e3ece8",
+   "sand": "#e2d4b6",
+   "beach_width": 40,
+   "depth_run": 70
+  },
+  "pool_water": true,
+  "night": {
+   "lit_fracs": [
+    0.25,
+    0.4,
+    0.55,
+    0.7,
+    0.85
+   ],
+   "lit_warm": [
+    0.5,
+    0.9
+   ],
+   "streetlight_off": 0.02,
+   "streetlight_sodium": 0.35,
+   "gate_bulbs": 0.2,
+   "city_glow": [
+    0.085,
+    0.07,
+    0.06
+   ],
+   "wall_lights": 22
+  },
+  "curtain_wall": {
+   "min_height": 70,
+   "chance": 0.65,
+   "tints": [
+    "blue",
+    "silver",
+    "dark",
+    "green"
+   ]
   }
+ },
+ "props": {
+  "danfo": null,
+  "keke": null,
+  "okada": null,
+  "stall": null,
+  "kiosk": null,
+  "plantain": null,
+  "billboard": null,
+  "goods": null,
+  "parasol": null,
+  "pole": null,
+  "litter": null,
+  "bus": null,
+  "taxi": null,
+  "palm": null,
+  "trade": {
+   "clusters": {},
+   "shopfront": {
+    "chance": 0.0,
+    "bay": 4.0,
+    "out": 0.9
+   },
+   "life": {
+    "spacing": 14.0,
+    "chance": {
+     "residential": 0.15,
+     "main": 0.0,
+     "market": 0.0
+    }
+   }
+  },
+  "tree": {
+   "files": [
+    "tree_a.glb",
+    "tree_b.glb",
+    "tree_c.glb",
+    "tree_young.glb"
+   ],
+   "share": 1.0,
+   "park_spacing": 10,
+   "open_ground_chance": 0.05
+  },
+  "streetlight": {
+   "file": "streetlight.glb",
+   "spacing": 32,
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary",
+    "residential",
+    "unclassified",
+    "living_street"
+   ]
+  }
+ },
+ "building_models": [
+  "warehouse_flat",
+  "warehouse_hall",
+  "office_grid",
+  "office_curve",
+  "tower_slim",
+  "tower_stepped",
+  "tower_res"
+ ],
+ "people_rules": {
+  "density": 0.6,
+  "road_edge": 0.0
+ }
 }

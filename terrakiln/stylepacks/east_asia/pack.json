@@ -87,6 +87,9 @@
   "sign_chance": 0.6
  },
  "market_floor_bonus": 0,
+ "photo_regions": [
+  "shelves"
+ ],
  "awning_colors": [
   "#2f4a3a",
   "#6b2328",
@@ -105,7 +108,33 @@
   "roof_finish_means": {},
   "facade_materials": {
    "concrete": "plaster"
-  }
+  },
+  "night": {
+   "tower_crowns": {
+    "min_height": 80,
+    "colors": [
+     "cool",
+     "blue",
+     "gold",
+     "violet"
+    ]
+   }
+  },
+  "sphere_tint": "rose",
+  "curtain_wall": {
+   "min_height": 45,
+   "chance": 0.9,
+   "tints": [
+    "blue",
+    "silver",
+    "green",
+    "dark",
+    "blue",
+    "silver"
+   ]
+  },
+  "shopfronts": "glazed",
+  "shop_kit": false
  },
  "props": {
   "tree": {

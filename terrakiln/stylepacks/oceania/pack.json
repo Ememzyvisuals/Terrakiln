@@ -76,6 +76,9 @@
   ]
  },
  "market_floor_bonus": 0,
+ "photo_regions": [
+  "shelves"
+ ],
  "awning_colors": [
   "#2f4a3a",
   "#6b2328",
@@ -102,7 +105,19 @@
   "facade_materials": {
    "brick": "plaster",
    "wood": "wall2"
-  }
+  },
+  "curtain_wall": {
+   "min_height": 70,
+   "chance": 0.65,
+   "tints": [
+    "blue",
+    "silver",
+    "dark",
+    "green"
+   ]
+  },
+  "shopfronts": "glazed",
+  "shop_kit": false
  },
  "props": {
   "tree": {

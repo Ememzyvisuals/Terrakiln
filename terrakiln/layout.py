@@ -186,6 +186,31 @@ def _mapped_style(r) -> dict:
     return out
 
 
+def _parts(rows, proj, outline) -> list:
+    """A building's mapped 3D parts, projected: footprint, min_height and height in metres above
+    the ground (None where the map leaves them out) and roof kind. Parts that fall outside the
+    building's own outline by much are dropped (a part filed under the wrong building)."""
+    out = []
+    near = outline.buffer(25)
+    for r in rows:
+        g = proj.geom(r["geometry"])
+        for p in _polys(g):
+            if p.area < 2.0 or not near.contains(p.representative_point()):
+                continue
+            p = shapely.geometry.polygon.orient(p.simplify(0.15), 1.0)
+            if p.is_empty or p.geom_type != "Polygon":
+                continue
+            rs = str(r.get("roof_shape") or "").lower()
+            roof = "dome" if rs in ("dome", "round", "onion") else ROOF_SHAPES.get(rs)
+            mh = r.get("min_height")
+            h = r.get("height")
+            out.append({"footprint": np.round(np.asarray(p.exterior.coords)[:-1], 3).tolist(),
+                        "min_height": float(mh) if mh else 0.0,
+                        "height": float(h) if h else None, "roof": roof,
+                        "floors": int(r["num_floors"]) if r.get("num_floors") else None})
+    return out
+
+
 def _rectangularity(poly: Polygon):
     mrr = poly.minimum_rotated_rectangle
     return poly.area / max(mrr.area, 1e-6), mrr
@@ -351,6 +376,12 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     lu_list = [x for x in lu_list if x[1]]
     lu_tree = shapely.STRtree([x[0] for x in lu_list]) if lu_list else None
     raw_b = load_layer(folder, "buildings")
+    # 3D parts mappers drew for a building (a tower's setbacks, a TV tower's spheres, a dome on a
+    # hall): Overture building_part rows, each with its own footprint, height and min_height
+    parts_of = {}
+    for r in load_layer(folder, "building_parts"):
+        if r.get("building_id"):
+            parts_of.setdefault(r["building_id"], []).append(r)
     # the map misses many real buildings: add the built ground Google's 2.5D data shows
     from .infill import missing_buildings
     _ll = lambda g: shapely.transform(g, lambda a: np.column_stack(
@@ -478,6 +509,10 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                 b["height"] = None
         cz = terrain.z(ext[:, 0], ext[:, 1])
         b["base_z"] = round(float(np.min(cz)), 3)
+        if bid in parts_of:
+            pl = _parts(parts_of[bid], proj, poly)
+            if pl:
+                b["parts"] = pl
         buildings.append(b)
         occupied.append(poly)
     bld_union = unary_union(occupied) if occupied else Polygon()
@@ -510,6 +545,24 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                              buildings=bld_union, landuse=landuse, water=water, frame=frame,
                              places=places, terrain=terrain, building_list=buildings)
     log(f"  props placed: {sum(len(v) for v in props.values())}")
+    # boats on the water and metro trains on the viaducts
+    from .traffic import boats as _boats, trains as _trains
+    _rules = pack.cfg.get("street_rules") or {}
+    _trng = np.random.default_rng(4242)
+    _b = _boats(_polys(water), sea, terrain, _rules, _trng)
+    _t = _trains(elevated, terrain, frame, _rules, _trng)
+    def _have(f):
+        try:
+            return pack.prop_path(f).exists()
+        except Exception:
+            return False
+    _b = [x for x in _b if _have(x["file"])]
+    _t = [x for x in _t if _have(x["file"])]
+    if _b:
+        props["boat"] = _b
+    if _t:
+        props["train"] = _t
+    log(f"  boats: {len(_b)}, train cars: {len(_t)}")
     # the green ground goes in after the props, so the rules for parks do not fill it with palms
     for k, q in enumerate(sat_green):
         landuse.append({"class": "grass", "subtype": "satellite", "name": f"satellite green {k}", "poly": q})

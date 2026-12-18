@@ -247,6 +247,8 @@ def write(name: str, f: dict):
         if k in f:
             pack[k] = f[k]
     pack["market_floor_bonus"] = 0
+    # open and glazed shops show packed shelves of stock; Sahel markets also use the Lagos cloth photos
+    pack["photo_regions"] = ["lagos", "shelves"] if name in NIGHT_LAGOS else ["shelves"]
     # shopfronts: Lagos' zinc canopies over every shop belong to West Africa; elsewhere it is a
     # fabric awning over some shops and a plain fascia over the rest
     so = pack.setdefault("style_options", {})
@@ -293,6 +295,26 @@ def write(name: str, f: dict):
         rules["night"] = {"lit_fracs": [0.0, 0.15, 0.25, 0.35, 0.5, 0.65], "lit_warm": [0.35, 0.8],
                           "streetlight_off": 0.22, "streetlight_sodium": 0.6, "gate_bulbs": 0.65,
                           "city_glow": [0.1, 0.055, 0.028]}
+    # skylines that light their towers' crowns at night (Shanghai, Shenzhen, Seoul, Tokyo)
+    if name in ("east_asia", "japan"):
+        rules.setdefault("night", {})["tower_crowns"] = {
+            "min_height": 80, "colors": ["cool", "blue", "gold", "violet"] if name == "east_asia" else ["cool", "gold"]}
+    # modern towers are glass curtain walls; East Asian business districts almost all of them
+    if name in ("east_asia", "japan"):
+        rules["sphere_tint"] = "rose"     # TV tower pearls (Shanghai's Oriental Pearl)
+        rules["curtain_wall"] = {"min_height": 45, "chance": 0.9,
+                                 "tints": ["blue", "silver", "green", "dark", "blue", "silver"]}
+    else:
+        rules.setdefault("curtain_wall", {"min_height": 70, "chance": 0.65,
+                                          "tints": ["blue", "silver", "dark", "green"]})
+    # shops by day: rich towns have glazed shopfronts; elsewhere rolling shutters, mostly up in
+    # the daytime, with no generator or plastic chairs out front outside West Africa
+    if name in NIGHT_MID:
+        rules.setdefault("shop_open_chance", 0.85)
+        rules.setdefault("shop_kit", False)
+    elif name not in NIGHT_LAGOS:
+        rules.setdefault("shopfronts", "glazed")
+        rules.setdefault("shop_kit", False)
     pack["street_rules"] = rules
     pack["props"] = dict(f.get("props", {}))
     if name in NIGHT_MID:   # lamps on the main and side streets, further apart than in rich cities

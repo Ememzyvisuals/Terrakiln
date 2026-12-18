@@ -155,6 +155,117 @@ def strip_between(buf, mat, a, b, z0, z1, n, out, col, uvscale=3.0, u0=0.0):
               [(u0 + L) / uvscale, z1 / uvscale], [u0 / uvscale, z1 / uvscale]], col)
 
 
+def _spheres(parts):
+    """Find balls the map drew as stacks of round discs sharing one centre. Returns
+    (x, y, z_centre, R) per ball; the indices of the parts each ball replaces go in last_members."""
+    _spheres.last_members = []
+    rnd = []
+    for k, p in enumerate(parts):
+        poly = Polygon(p["footprint"])
+        if poly.area < 5 or p["height"] is None:
+            continue
+        if 4 * math.pi * poly.area / max(poly.length, 1e-6) ** 2 < 0.85:
+            continue
+        c = poly.centroid
+        rnd.append((k, c.x, c.y, math.sqrt(poly.area / math.pi), float(p["min_height"]), float(p["height"])))
+    out, taken = [], set()
+    for k, x, y, r, z0, z1 in sorted(rnd, key=lambda t: -t[3]):
+        if k in taken:
+            continue
+        zc = (z0 + z1) / 2
+        mem = [m for m in rnd if m[0] not in taken and math.hypot(m[1] - x, m[2] - y) < max(1.5, 0.15 * r)
+               and m[3] <= r * 1.02 and m[4] >= zc - 1.1 * r and m[5] <= zc + 1.1 * r]
+        if z0 < 15 or not mem:      # balls float on a shaft; anything on the ground is a building
+            continue
+        lo, hi = min(m[4] for m in mem), max(m[5] for m in mem)
+        ext = hi - lo
+        if len(mem) == 1 and any(m[0] != k and math.hypot(m[1] - x, m[2] - y) < r and m[3] >= 0.7 * r
+                                 and m[4] <= z1 + 0.5 and m[5] >= z0 - 0.5 for m in rnd):
+            continue     # a round storey of a tower, stacked on the next one: not a ball
+        if (len(mem) >= 2 and 1.5 * r <= ext <= 2.6 * r) or (len(mem) == 1 and 0.6 * r <= ext <= 2.2 * r):
+            R = max(r, ext / 2) if len(mem) >= 2 else min(r, ext / 2 + 2.0)
+            out.append((x, y, (lo + hi) / 2, R))
+            ids = {m[0] for m in mem}
+            taken |= ids
+            _spheres.last_members.append(ids)
+    return out
+
+
+def _legs(parts, used):
+    """Chains of equal small round slices stepping up and sideways (a TV tower's slanted legs).
+    Returns (bottom centre, top centre, radius) per chain and adds their parts to `used`."""
+    sl = []
+    for k, p in enumerate(parts):
+        if k in used or p["height"] is None:
+            continue
+        poly = Polygon(p["footprint"])
+        if poly.area < 3 or poly.area > 120 or 4 * math.pi * poly.area / max(poly.length, 1e-6) ** 2 < 0.9:
+            continue
+        h = float(p["height"]) - float(p["min_height"])
+        r = math.sqrt(poly.area / math.pi)
+        if h > 6 * r:
+            continue
+        c = poly.centroid
+        sl.append([k, c.x, c.y, float(p["min_height"]), float(p["height"]), r])
+    out = []
+    taken = set()
+    for s0 in sorted(sl, key=lambda t: t[3]):
+        if s0[0] in taken:
+            continue
+        chain = [s0]
+        while True:
+            last = chain[-1]
+            nxt = [t for t in sl if t[0] not in taken and t[0] != last[0] and t not in chain
+                   and abs(t[5] - last[5]) < 0.05 * last[5] and last[3] < t[3] <= last[4] + 0.5
+                   and math.hypot(t[1] - last[1], t[2] - last[2]) < 2.0 * last[5]]
+            if not nxt:
+                break
+            chain.append(min(nxt, key=lambda t: t[3]))
+        if len(chain) >= 3:
+            taken |= {t[0] for t in chain}
+            a, b = chain[0], chain[-1]
+            out.append(((a[1], a[2], a[3]), (b[1], b[2], b[4]), a[5]))
+    used |= taken
+    return out
+
+
+def tube(buf, mat, p0, p1, r, col, segs=16):
+    """Round tube from p0 to p1 (3D), open ends."""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    ax = p1 - p0
+    L = float(np.linalg.norm(ax))
+    if L < 1e-3:
+        return
+    ax /= L
+    ref = np.array([1.0, 0.0, 0.0]) if abs(ax[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    e1 = np.cross(ax, ref); e1 /= np.linalg.norm(e1)
+    e2 = np.cross(ax, e1)
+    verts, uv, tris = [], [], []
+    for j in range(segs + 1):
+        t = 2 * math.pi * j / segs
+        d = r * (math.cos(t) * e1 + math.sin(t) * e2)
+        verts += [tuple(p0 + d), tuple(p1 + d)]
+        uv += [(j / segs * 2 * math.pi * r / 3, 0.0), (j / segs * 2 * math.pi * r / 3, L / 3)]
+    for j in range(segs):
+        a = 2 * j
+        tris += [(a, a + 2, a + 3), (a, a + 3, a + 1)]
+    buf.add(mat, verts, uv, col, tris)
+
+
+def curtain_strip(buf, mat, a, b, z0, z1, base, fh, n, u0=0.0):
+    """Glass curtain wall from a to b: u counts 1.5 m mullion bays, v counts floors from the base,
+    so the material draws the mullion grid, floor spandrels and (at night) lit offices."""
+    L = float(np.hypot(*(b - a)))
+    if L < 1e-4 or z1 - z0 < 1e-4:
+        return
+    a3 = np.array([a[0] + n[0] * 0.02, a[1] + n[1] * 0.02])
+    b3 = np.array([b[0] + n[0] * 0.02, b[1] + n[1] * 0.02])
+    ua, ub = u0 / 1.5, (u0 + L) / 1.5
+    va, vb = (z0 - base) / fh, (z1 - base) / fh
+    buf.quad(mat, (*a3, z0), (*b3, z0), (*b3, z1), (*a3, z1), [[ua, va], [ub, va], [ub, vb], [ua, vb]],
+             WHITE)
+
+
 def cap_polygon(buf, mat, poly: Polygon, zfun, col, uvscale=4.0, up=True, zoff=0.0):
     """Triangulate a polygon (with holes) and drape it with zfun(x, y)."""
     if poly.is_empty or poly.area < 1e-3:
@@ -277,12 +388,107 @@ class BuildingMaker:
             if fm and not lm:
                 buf.remap = {} if fm == "plaster" else {"plaster": fm}
             try:
-                self._make(b, idx, buf, photo_tex)
+                if b.get("parts") and not lm:
+                    self._make_parts(b, idx, buf, photo_tex)
+                else:
+                    self._make(b, idx, buf, photo_tex)
             finally:
                 buf.remap = {}
         if (b.get("landmark") or {}).get("mode") == "shape":
             from .landmark_shapes import add_features
             add_features(buf, b, self.detail)
+
+    def _make_parts(self, b, idx, buf: Buf, photo_tex=None):
+        """A building the map draws in 3D parts (a skyscraper's setbacks, a TV tower's spheres
+        and shaft, a dome on a hall): each part is built as its own block, standing from its
+        min_height to its height, so the tower keeps its real silhouette."""
+        s = b["style"]
+        base = float(b["base_z"])
+        parts = b["parts"]
+        floors = max(1, int(b["floors"]))
+        parent_h = float(b["height"]) if b.get("height") else \
+            float(s["ground_height"]) + (floors - 1) * float(s["floor_height"])
+        outline = Polygon(b["footprint"])
+        ground = unary_union([Polygon(p["footprint"]) for p in parts if p["min_height"] < 0.5] or [Polygon()])
+        body_h = 0.0
+        if ground.intersection(outline).area < 0.6 * outline.area:
+            # the parts sit on a body the map draws only as the building's outline: build that
+            # body up to where the raised parts start
+            raised = [p["min_height"] for p in parts if p["min_height"] >= 0.5]
+            body_h = min([parent_h] + [m for m in raised if m >= 3.0])
+            pb = dict(b, parts=None, height=body_h, floors=max(1, int(round(body_h / 3.4))))
+            self._make(pb, idx, buf, photo_tex)   # the podium: decided on its own height
+        fronts_src = [(np.asarray(b["footprint"][i]), np.asarray(b["footprint"][(i + 1) % len(b["footprint"])]))
+                      for i, f in enumerate(b["fronts"]) if f]
+        # one decision for the whole tower: glass curtain wall or not, and which glass
+        cw = self.rules.get("curtain_wall") or {}
+        tall = max([parent_h] + [float(p["height"] or 0) for p in parts])
+        crng = np.random.default_rng(int(s.get("seed", 1)) + 6007)
+        cur_on = bool(cw) and tall >= cw.get("min_height", 60) and crng.random() < cw.get("chance", 0.8)
+        tints = cw.get("tints", ["blue", "silver", "green", "dark"])
+        cur_tint = tints[int(crng.integers(len(tints)))]
+        # spheres: the map slices a ball into stacked round discs (a TV tower's pearls); put
+        # the ball back together and draw it round
+        used = set()
+        for (cx, cy, zc, R) in _spheres(parts):
+            used |= _spheres.last_members.pop(0)
+            from .landmark_shapes import lathe
+            prof = [(R * math.sin(math.pi * i / 16), base + zc - R * math.cos(math.pi * i / 16)) for i in range(17)]
+            lathe(buf, f"curtain_{self.rules.get('sphere_tint', 'silver')}_g", cx, cy, prof, WHITE, segs=48, uvs=1.5)
+        # slanted legs: the map stacks short round slices, each a little further in; draw one tube
+        for (p0, p1, r) in _legs(parts, used):
+            tube(buf, "concrete", (p0[0], p0[1], base + p0[2]), (p1[0], p1[1], base + p1[2]), r, rgb("#d9d6d0"))
+        for k, p in enumerate(parts):
+            if k in used:
+                continue
+            mh = p["min_height"]
+            h = p["height"] or parent_h
+            if h - mh < 1.0 or (mh < 0.5 and h <= body_h + 0.5):
+                continue
+            ext = p["footprint"]
+            poly = Polygon(ext)
+            st = dict(s)
+            st["seed"] = int(s.get("seed", 1)) + 7 * k
+            fr = []
+            for i in range(len(ext)):
+                m = (np.asarray(ext[i]) + np.asarray(ext[(i + 1) % len(ext)])) / 2
+                fr.append(mh < 0.5 and any(LineString([a, c]).distance(Point(m)) < 1.5 for a, c in fronts_src))
+            if mh >= 0.5:
+                st["ground_floor"] = "upper"
+                st["ground_height"] = st["floor_height"]
+                st["balconies"] = "none"
+            this_cur = cur_on
+            if poly.area < 40 and h - mh > 20:
+                st["window_style"] = "none"   # a mast or a lift shaft, not a floor of rooms
+                this_cur = False
+            circ = 4 * math.pi * poly.area / max(poly.length, 1e-6) ** 2
+            if circ > 0.9 and poly.area < 150 and h - mh > 3 * 2 * math.sqrt(poly.area / math.pi):
+                st["window_style"] = "none"   # a round concrete leg or shaft
+                st["wall_color"] = "#d9d6d0"
+                st["keep_wall"] = True
+                this_cur = False
+            top_h = h - mh
+            dome_r = 0.0
+            if p["roof"] == "dome":
+                mrr = poly.minimum_rotated_rectangle.exterior.coords
+                side = min(math.dist(mrr[0], mrr[1]), math.dist(mrr[1], mrr[2]))
+                dome_r = min(math.sqrt(poly.area / math.pi), side / 2)
+                top_h = max(1.0, top_h - dome_r)
+                st["roof"] = "flat"
+            elif p["roof"]:
+                st["roof"] = p["roof"]
+            elif mh >= 0.5 or s["roof"] not in ("flat_parapet", "flat"):
+                st["roof"] = "flat_parapet"
+            fl = p["floors"] or max(1, int(round(top_h / 3.6)))
+            pb = dict(b, parts=None, footprint=ext, base_z=base + mh, height=top_h, floors=fl, fronts=fr,
+                      style=st, is_part=True, ground_z=base, curtain_on=this_cur, curtain_tint=cur_tint)
+            self._make(pb, idx, buf, None)
+            if dome_r > 0:
+                from .landmark_shapes import dome
+                c = poly.centroid
+                rc = str(s.get("roof_color") or "")
+                col = rgb(s.get("sat_roof") or (rc if rc.startswith("#") else None) or "#9aa3a8")
+                dome(buf, c.x, c.y, base + mh + top_h, dome_r, col, finial="none")
 
     def _make(self, b, idx, buf: Buf, photo_tex=None):
         s = b["style"]
@@ -327,7 +533,7 @@ class BuildingMaker:
         wall = rgb(s["wall_color"])
         trim = rgb(s["trim_color"])
         band = rgb(s["base_color"])
-        if not self.hero and s.get("real_palette", True):
+        if not self.hero and s.get("real_palette", True) and not s.get("keep_wall"):
             wall, trim, band = real_palette(s, wall, trim, band, self.flats)
         grime = float(s.get("grime", 0.3))
         roof = s["roof"]
@@ -353,6 +559,20 @@ class BuildingMaker:
             main_front = int(np.argmax(lens))
 
         simple = self.detail >= 1
+        # office and hotel towers in modern business districts (Lujiazui, Dubai Marina, Midtown) are
+        # sheets of glass on a grid of mullions, not punched windows in plaster (pack rule curtain_wall)
+        cw = self.rules.get("curtain_wall") or {}
+        self.curtain = None
+        tall = top - float(b.get("ground_z", base))
+        if b.get("is_part"):
+            on, tint = b.get("curtain_on"), b.get("curtain_tint")
+        else:
+            crng = np.random.default_rng(s.get("seed", 1) + 6007)
+            on = bool(cw) and tall >= cw.get("min_height", 60) and crng.random() < cw.get("chance", 0.8)
+            tints = cw.get("tints", ["blue", "silver", "green", "dark"])
+            tint = tints[int(crng.integers(len(tints)))]
+        if on and not self.hero and photo_tex is None:
+            self.curtain = f"curtain_{tint}_{min(4, int(self.lit_frac * 5))}"
         # a real photo of a Lagos block on the walls, when the facade library has one
         fac = None
         self.facade_on = False
@@ -385,6 +605,13 @@ class BuildingMaker:
             is_front = fronts[i]
             party = (not is_front) and self.party_wall(a, c, nrm, idx)
             photo_here = photo_tex is not None and i == main_front
+            if self.curtain and L >= 1.0:
+                if party:
+                    strip_between(buf, "plaster", a, c, z0, top, nrm, 0, rgb("#8d9196"), u0=u_run)
+                else:
+                    curtain_strip(buf, self.curtain, a, c, z0, top, base, fh, nrm, u_run)
+                u_run += L
+                continue
             if fac is not None and not party and L >= 1.6:
                 self._facade_wall(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, fac,
                                   front=(is_front or L >= min(0.75 * fac["width_m"], 6.0)),
@@ -511,9 +738,23 @@ class BuildingMaker:
                 self._pitched(buf, poly, top, roof, zmat, ztint, wall, b)
             else:
                 cap_polygon(buf, "concrete", poly, flat(top), WHITE)
-        if not b.get("landmark"):
+        # night: towers in rich skylines wear a ring of LED light round their crown
+        tc = (self.rules.get("night") or {}).get("tower_crowns")
+        if tc and top - float(b.get("ground_z", base)) >= float(tc.get("min_height", 80)):
+            cols = tc.get("colors") or ["cool"]
+            cm = f"paint_lit_{cols[int(self.lrng.integers(len(cols)))]}"
+            for i in range(n_e):
+                a, c = ext[i], ext[(i + 1) % n_e]
+                d = c - a
+                L = float(np.hypot(*d))
+                if L < 0.8:
+                    continue
+                u = d / L
+                nrm = np.array([u[1], -u[0]])
+                strip_between(buf, cm, a, c, top - 1.1, top - 0.5, nrm, 0.06, rgb("#d9dcdf"))
+        if not b.get("landmark") and not b.get("is_part"):
             self._variety(buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, self.tank_spots[n_tanks0:])
-        if not simple and not self.hero and main_front is not None and not b.get("landmark"):
+        if not simple and not self.hero and main_front is not None and not b.get("landmark") and not b.get("is_part"):
             self._region_front(buf, b, ext, main_front, base, gh, fh, floors, s)
 
     # ----------------------------------------------------- regional fronts
@@ -965,8 +1206,9 @@ class BuildingMaker:
                                "scale": scale if isinstance(scale, float) else [round(float(v), 3) for v in scale]})
 
     def _opening(self, buf, a, u, nrm, x0, x1, z0, z1, depth, back_mat, back_col, reveal_col, uvs=2.0,
-                 back_uv=None):
-        """Recessed opening: four reveal faces plus a back face."""
+                 back_uv=None, side_mat=None):
+        """Recessed opening: four reveal faces plus a back face. With side_mat the two side walls
+        show it too (shelves of stock down both sides of an open shop)."""
         def P(x, z, d):
             return (a[0] + u[0] * x - nrm[0] * d, a[1] + u[1] * x - nrm[1] * d, z)
         w = x1 - x0
@@ -975,6 +1217,11 @@ class BuildingMaker:
         uv = back_uv or [[0, 0], [w / uvs, 0], [w / uvs, h / uvs], [0, h / uvs]]
         buf.quad(back_mat, P(x0, z0, depth), P(x1, z0, depth), P(x1, z1, depth), P(x0, z1, depth), uv, back_col)
         r = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        if side_mat:
+            sr = [[0, 0], [0.4, 0], [0.4, 1], [0, 1]]
+            xa, xb = x0 + 0.03, x1 - 0.03   # just inside the reveals, so the two faces don't flicker
+            buf.quad(side_mat, P(xa, z0, 0.12), P(xa, z0, depth), P(xa, z1 - 0.1, depth), P(xa, z1 - 0.1, 0.12), sr, WHITE)
+            buf.quad(side_mat, P(xb, z0, depth), P(xb, z0, 0.12), P(xb, z1 - 0.1, 0.12), P(xb, z1 - 0.1, depth), sr, WHITE)
         buf.quad("plaster", P(x0, z0, 0), P(x0, z0, depth), P(x0, z1, depth), P(x0, z1, 0), r, reveal_col)   # left
         buf.quad("plaster", P(x1, z0, depth), P(x1, z0, 0), P(x1, z1, 0), P(x1, z1, depth), r, reveal_col)   # right
         buf.quad("plaster", P(x0, z1, 0), P(x0, z1, depth), P(x1, z1, depth), P(x1, z1, 0), r, reveal_col)   # top
@@ -1140,10 +1387,17 @@ class BuildingMaker:
         for x0, x1, h0, h1 in holes:
             if glazed:
                 # a painted timber shopfront: low panel under a big display window, thin glazing bars
-                self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, front_col)
+                backs = [g for g in self.goods if g["kind"] == "back"]
+                if backs:   # stock on shelves seen through the display window
+                    g = backs[int(self.krng.integers(len(backs)))]
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, g["mat"], WHITE, front_col,
+                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)),
+                                  side_mat=g["mat"] if g["mat"].startswith("goods_shelf_") else None)
+                else:
+                    self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, front_col)
                 p0, p1 = a + u * x0, a + u * x1
                 strip_between(buf, "paint", p0, p1, h0, h0 + 0.55, nrm, -0.04, front_col, uvscale=1.0)
-                strip_between(buf, "glass", p0, p1, h0 + 0.55, h1 - 0.04, nrm, -0.07, self.win_tint["glass"])
+                strip_between(buf, "shopglass", p0, p1, h0 + 0.55, h1 - 0.04, nrm, -0.07, WHITE)
                 nbars = max(1, int((x1 - x0) / 1.1))
                 for k in range(1, nbars):
                     xm = x0 + (x1 - x0) * k / nbars
@@ -1151,14 +1405,15 @@ class BuildingMaker:
                                   nrm, -0.03, front_col, uvscale=1.0)
                 strip_between(buf, "paint", p0, p1, h1 - 0.3, h1 - 0.22, nrm, -0.03, front_col, uvscale=1.0)
                 continue
-            if rng.random() < (0.75 if self.goods else 0.45):
+            if rng.random() < self.rules.get("shop_open_chance", 0.75 if self.goods else 0.45):
                 # open shop, shutter rolled up in a box at the top; with stock photos the back of the
                 # shop is packed with goods and cloth hangs outside on the pillars, as in a Lagos market
                 backs = [g for g in self.goods if g["kind"] == "back"]
                 if backs:
                     g = backs[int(self.krng.integers(len(backs)))]
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 1.2, g["mat"], WHITE, band,
-                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)))
+                                  back_uv=_card_uv(g["aspect"], (x1 - x0) / max(0.1, h1 - h0)),
+                                  side_mat=g["mat"] if g["mat"].startswith("goods_shelf_") else None)
                 else:
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.9, "interior", INTERIOR, band)
                 hangs = [g for g in self.goods if g["kind"] == "hang"]
@@ -1174,7 +1429,7 @@ class BuildingMaker:
                 p0 = a + u * x0
                 p1 = a + u * x1
                 strip_between(buf, "shutter", p0, p1, h1 - 0.35, h1, nrm, -0.12, shutter, uvscale=1.2)
-                r = self.krng.random()
+                r = self.krng.random() if self.rules.get("shop_kit", True) else 1.0
                 if r < 0.15:
                     self._kit("generator", "generator.glb", a, u, nrm, x0 + 0.5, base, out=0.7)
                 elif r < 0.4:

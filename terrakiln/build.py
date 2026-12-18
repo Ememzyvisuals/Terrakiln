@@ -357,6 +357,21 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
                     manifest.setdefault("context", {})["sea_mesh"] = str(path)
             except Exception as ex:
                 log(f"  open sea past the edge skipped ({type(ex).__name__}: {ex})")
+        # a skyline needs the city around it standing, not a flat photo that reads as sea
+        rules = layout.get("street_rules") or {}
+        want = rules.get("context_city")
+        if want is None:
+            want = any((b.get("height") or 0) >= 60 for b in layout["buildings"])
+        if want:
+            try:
+                from .context_city import context_buildings, context_city_mesh
+                from .fetch import Area
+                rows = context_buildings(folder, Area.load(folder).bbox, log=log)
+                path = context_city_mesh(layout, rows, buffers / "context_city.npz")
+                if path:
+                    manifest.setdefault("context", {})["city_mesh"] = str(path)
+            except Exception as ex:
+                log(f"  context city skipped ({type(ex).__name__}: {ex})")
     manifest["night"] = (layout.get("street_rules") or {}).get("night") or {}
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))

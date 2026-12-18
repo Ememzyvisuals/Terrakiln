@@ -92,6 +92,9 @@
   "sign_chance": 0.4
  },
  "market_floor_bonus": 0,
+ "photo_regions": [
+  "shelves"
+ ],
  "building_models": [],
  "street_rules": {
   "roof_deck": true,
@@ -133,7 +136,19 @@
     0.06,
     0.03
    ]
-  }
+  },
+  "curtain_wall": {
+   "min_height": 70,
+   "chance": 0.65,
+   "tints": [
+    "blue",
+    "silver",
+    "dark",
+    "green"
+   ]
+  },
+  "shop_open_chance": 0.85,
+  "shop_kit": false
  },
  "props": {
   "tree": {
