@@ -173,7 +173,27 @@
         "wall4",
         0.12
       ]
-    ]
+    ],
+    "night": {
+      "lit_fracs": [
+        0.45,
+        0.6,
+        0.75,
+        0.9
+      ],
+      "lit_warm": [
+        0.5,
+        0.9
+      ],
+      "streetlight_off": 0.02,
+      "streetlight_sodium": 0.25,
+      "gate_bulbs": 0.2,
+      "city_glow": [
+        0.09,
+        0.075,
+        0.07
+      ]
+    }
   },
   "props": {
     "street_tree": {

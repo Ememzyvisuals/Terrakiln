@@ -151,7 +151,27 @@
       "beach_width": 55,
       "depth_run": 90
     },
-    "pool_water": true
+    "pool_water": true,
+    "night": {
+      "lit_fracs": [
+        0.4,
+        0.55,
+        0.7,
+        0.85
+      ],
+      "lit_warm": [
+        0.6,
+        0.95
+      ],
+      "streetlight_off": 0.02,
+      "streetlight_sodium": 0.2,
+      "gate_bulbs": 0.2,
+      "city_glow": [
+        0.1,
+        0.075,
+        0.05
+      ]
+    }
   },
   "props": {
     "street_tree": {

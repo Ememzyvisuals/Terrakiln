@@ -58,7 +58,29 @@
       "beach_width": 40,
       "depth_run": 70
     },
-    "pool_water": true
+    "pool_water": true,
+    "night": {
+      "lit_fracs": [
+        0.25,
+        0.4,
+        0.55,
+        0.7,
+        0.85
+      ],
+      "lit_warm": [
+        0.5,
+        0.9
+      ],
+      "streetlight_off": 0.02,
+      "streetlight_sodium": 0.35,
+      "gate_bulbs": 0.2,
+      "city_glow": [
+        0.085,
+        0.07,
+        0.06
+      ],
+      "wall_lights": 22
+    }
   },
   "props": {
     "danfo": null,
@@ -101,6 +123,18 @@
       "share": 1.0,
       "park_spacing": 10,
       "open_ground_chance": 0.05
+    },
+    "streetlight": {
+      "file": "streetlight.glb",
+      "spacing": 32,
+      "classes": [
+        "primary",
+        "secondary",
+        "tertiary",
+        "residential",
+        "unclassified",
+        "living_street"
+      ]
     }
   },
   "building_models": [

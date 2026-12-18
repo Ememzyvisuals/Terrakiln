@@ -56,14 +56,16 @@
  "floor_height": 3.1,
  "ground_height": 3.5,
  "wall_colors": [
-  "#f1ece2",
-  "#ece0c8",
-  "#e6cf9e",
-  "#e3b98c",
-  "#e9c7b8",
-  "#dcd2bd",
   "#f4efe8",
-  "#d9a978"
+  "#efe6d2",
+  "#ecd28a",
+  "#e9bf6a",
+  "#eab9ad",
+  "#dc9c8f",
+  "#b9cbd6",
+  "#e3b98c",
+  "#f2f0ea",
+  "#c9d6b8"
  ],
  "style_options": {
   "window_styles": [
@@ -86,9 +88,22 @@
   "grime": [
    0.08,
    0.3
+  ],
+  "awnings": [
+   "fabric",
+   "none",
+   "none"
   ]
  },
  "market_floor_bonus": 0,
+ "awning_colors": [
+  "#2f4a3a",
+  "#6b2328",
+  "#e8e0cf",
+  "#1f2f45",
+  "#3b3b3b"
+ ],
+ "building_models": [],
  "street_rules": {
   "wall_textures": [
    [
@@ -136,6 +151,8 @@
     0.85,
     1.1
    ]
-  }
+  },
+  "chair": null,
+  "clutter": null
  }
 }

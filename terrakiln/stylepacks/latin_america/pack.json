@@ -92,6 +92,7 @@
   "sign_chance": 0.4
  },
  "market_floor_bonus": 0,
+ "building_models": [],
  "street_rules": {
   "roof_deck": true,
   "roof_deck_tints": [
@@ -111,6 +112,27 @@
   },
   "facade_materials": {
    "plaster": "plaster"
+  },
+  "night": {
+   "lit_fracs": [
+    0.1,
+    0.25,
+    0.4,
+    0.55,
+    0.7
+   ],
+   "lit_warm": [
+    0.4,
+    0.85
+   ],
+   "streetlight_off": 0.08,
+   "streetlight_sodium": 0.6,
+   "gate_bulbs": 0.45,
+   "city_glow": [
+    0.1,
+    0.06,
+    0.03
+   ]
   }
  },
  "props": {
@@ -149,6 +171,16 @@
    "chance": 0.6,
    "radius": 1.2,
    "jitter": 1.5
+  },
+  "streetlight": {
+   "file": "streetlight.glb",
+   "spacing": 45,
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary",
+    "residential"
+   ]
   }
  }
 }

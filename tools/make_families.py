@@ -47,7 +47,7 @@ FAMILIES = {
         "title": "Mediterranean towns", "base": "global",
         "description": "Southern Europe and the Mediterranean coast: rendered walls in white, cream, ochre and faded pink, clay tile roofs, shuttered windows with small balconies, three to five storeys in old quarters, plane trees and palms.",
         "floors_by_area": MID, "roof_rules": PITCHED, "floor_height": 3.1, "ground_height": 3.5,
-        "wall_colors": ["#f1ece2", "#ece0c8", "#e6cf9e", "#e3b98c", "#e9c7b8", "#dcd2bd", "#f4efe8", "#d9a978"],
+        "wall_colors": ["#f4efe8", "#efe6d2", "#ecd28a", "#e9bf6a", "#eab9ad", "#dc9c8f", "#b9cbd6", "#e3b98c", "#f2f0ea", "#c9d6b8"],
         "style_options": {"window_styles": ["glass"], "balconies": ["none", "top_floor", "every_floor"], "roof_colors": ["galvanised", "galvanised", "rusty"], "pitched_roofs": ["hipped_zinc", "gable_zinc"], "grime": [0.08, 0.3]},
         "textures": {"plaster": "white_plaster_rough_02", "zinc_galv": "clay_roof_tiles_02", "zinc_rust": "ceramic_roof_01", "paving": "cobblestone_04"},
         "street": {"wall_textures": [["plaster", 0.7], ["wall2", 0.3]], "sidewalk_width": 2.2},
@@ -214,11 +214,31 @@ def mean_hex(path: Path) -> str:
     return "#" + "".join(f"{int(round(v)):02x}" for v in m)
 
 
+PAVED = "concrete_floor_02"
+GROUND = {"south_asia": "gravel_concrete_03", "southeast_asia": "concrete_floor_worn_001",
+          "latin_america": "concrete_floor_worn_001", "mediterranean": PAVED, "north_europe": PAVED,
+          "east_europe": PAVED, "north_america": PAVED, "east_asia": PAVED, "japan": PAVED, "oceania": PAVED}
+NIGHT_MID = {"latin_america", "south_asia", "southeast_asia", "north_africa", "east_africa"}
+NIGHT_LAGOS = {"sahel"}   # the rest inherit the global pack's well-lit night
+
+
+def neutral_wall(path: Path, target=(206, 200, 192)):
+    a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    g = a.mean(2, keepdims=True)                     # keep the grain, drop the scan's own colour
+    g = g / max(float(g.mean()), 1.0)
+    g = 1.0 + (g - 1.0) * 0.8                         # a touch softer so the paint reads evenly
+    out = np.clip(g * np.array(target, dtype=np.float32), 0, 255).astype(np.uint8)
+    Image.fromarray(out).save(path, quality=92)
+
+
 def write(name: str, f: dict):
     d = PACKS / name
     (d / "textures").mkdir(parents=True, exist_ok=True)
     tex = dict(f.get("textures", {}))
     tex.update(f.get("extra_textures", {}))
+    # open ground between buildings: Lagos' red laterite only fits West Africa
+    if name in GROUND and "ground" not in tex:
+        tex["ground"] = GROUND[name]
     for slot, pid in tex.items():
         fetch(pid, slot, d / "textures")
     pack = {"extends": f["base"], "name": name, "title": f["title"], "description": f["description"],
@@ -227,6 +247,17 @@ def write(name: str, f: dict):
         if k in f:
             pack[k] = f[k]
     pack["market_floor_bonus"] = 0
+    # shopfronts: Lagos' zinc canopies over every shop belong to West Africa; elsewhere it is a
+    # fabric awning over some shops and a plain fascia over the rest
+    so = pack.setdefault("style_options", {})
+    if "awnings" not in so and name not in NIGHT_LAGOS:
+        so["awnings"] = ["zinc", "fabric", "none", "none"] if name in NIGHT_MID else ["fabric", "none", "none"]
+    if "awning_colors" in f:
+        pack["awning_colors"] = f["awning_colors"]
+    elif name not in NIGHT_MID | NIGHT_LAGOS:
+        pack["awning_colors"] = ["#2f4a3a", "#6b2328", "#e8e0cf", "#1f2f45", "#3b3b3b"]
+    # the stock building models are Lagos and Gulf blocks: a family builds every house from its rules
+    pack["building_models"] = f.get("building_models", [])
     rules = dict(f.get("street", {}))
     # the colour each pitched-roof finish shows from above, so a satellite roof colour can pick
     # the finish it is nearest to and tint it the rest of the way
@@ -246,8 +277,31 @@ def write(name: str, f: dict):
                 kinds.setdefault(kind, slot)
                 break
     rules["facade_materials"] = kinds
+    # painted walls: the scan only gives the grain, the pack's wall colours give the paint. Scans
+    # come in all shades (mossy, sooty, ochre), so bring each to the same light neutral base.
+    natural = {s for k, s in kinds.items() if k in ("brick", "stone", "wood")}
+    for slot in ("plaster", "wall2", "wall3", "wall4"):
+        p = d / "textures" / f"{slot}_color.jpg"
+        if p.exists() and slot not in natural:
+            neutral_wall(p)
+    # how the place lights up at night: rich cities keep every lamp and most windows on, others
+    # have outages and fewer lit rooms (the Lagos mix is the code's default)
+    if name in NIGHT_MID:
+        rules["night"] = {"lit_fracs": [0.1, 0.25, 0.4, 0.55, 0.7], "lit_warm": [0.4, 0.85], "streetlight_off": 0.08,
+                          "streetlight_sodium": 0.6, "gate_bulbs": 0.45, "city_glow": [0.1, 0.06, 0.03]}
+    elif name in NIGHT_LAGOS:
+        rules["night"] = {"lit_fracs": [0.0, 0.15, 0.25, 0.35, 0.5, 0.65], "lit_warm": [0.35, 0.8],
+                          "streetlight_off": 0.22, "streetlight_sodium": 0.6, "gate_bulbs": 0.65,
+                          "city_glow": [0.1, 0.055, 0.028]}
     pack["street_rules"] = rules
-    pack["props"] = f.get("props", {})
+    pack["props"] = dict(f.get("props", {}))
+    if name in NIGHT_MID:   # lamps on the main and side streets, further apart than in rich cities
+        pack["props"].setdefault("streetlight", {"file": "streetlight.glb", "spacing": 45,
+                                                 "classes": ["primary", "secondary", "tertiary", "residential"]})
+    if name not in NIGHT_MID | NIGHT_LAGOS:
+        # plastic chairs and crates out on the kerb are a West African street; leave them out
+        for k in ("chair", "clutter"):
+            pack["props"].setdefault(k, None)
     (d / "pack.json").write_text(json.dumps(pack, indent=1))
     print("wrote", name, means, flush=True)
 

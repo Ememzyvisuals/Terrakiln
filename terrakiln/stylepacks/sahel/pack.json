@@ -71,6 +71,7 @@
  },
  "photo_regions": [],
  "market_floor_bonus": 0,
+ "building_models": [],
  "street_rules": {
   "roof_deck": true,
   "roof_deck_tints": [
@@ -89,6 +90,28 @@
   },
   "facade_materials": {
    "plaster": "plaster"
+  },
+  "night": {
+   "lit_fracs": [
+    0.0,
+    0.15,
+    0.25,
+    0.35,
+    0.5,
+    0.65
+   ],
+   "lit_warm": [
+    0.35,
+    0.8
+   ],
+   "streetlight_off": 0.22,
+   "streetlight_sodium": 0.6,
+   "gate_bulbs": 0.65,
+   "city_glow": [
+    0.1,
+    0.055,
+    0.028
+   ]
   }
  },
  "props": {

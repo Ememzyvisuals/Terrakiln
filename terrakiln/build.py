@@ -357,6 +357,7 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
                     manifest.setdefault("context", {})["sea_mesh"] = str(path)
             except Exception as ex:
                 log(f"  open sea past the edge skipped ({type(ex).__name__}: {ex})")
+    manifest["night"] = (layout.get("street_rules") or {}).get("night") or {}
     (buffers / "manifest.json").write_text(json.dumps(manifest))
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))

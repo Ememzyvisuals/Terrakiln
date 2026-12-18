@@ -678,12 +678,16 @@ def _heads(ob):
     return out
 
 
-def setup_night(seed=7, markers: dict | None = None):
+def setup_night(seed=7, markers: dict | None = None, night: dict | None = None):
     """Lagos at night: a dark sky with an orange glow over the city, a weak moon, street lights
     (old sodium orange and newer white LED, some not working), bulbs at stalls and kiosks run off
     generators, and the digital billboards glowing. Lit windows and shop signs come from their
     materials (see make_material)."""
     rng = np.random.default_rng(seed)
+    nr = night or {}   # the pack's own night: how many lamps work, sodium or LED, the sky's city glow
+    off = float(nr.get("streetlight_off", 0.22))
+    sodium = float(nr.get("streetlight_sodium", 0.6))
+    gates = float(nr.get("gate_bulbs", 0.65))
     sc = bpy.context.scene
     bpy.context.view_layer.update()      # new objects have no world matrix until the scene updates
     hz = bpy.data.node_groups.get("haze")
@@ -703,7 +707,7 @@ def setup_night(seed=7, markers: dict | None = None):
     nt.links.new(coord.outputs["Generated"], sep.inputs[0])
     nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
     ramp.color_ramp.elements[0].position = 0.0
-    ramp.color_ramp.elements[0].color = (0.10, 0.055, 0.028, 1)   # orange city glow at the horizon
+    ramp.color_ramp.elements[0].color = (*nr.get("city_glow", (0.10, 0.055, 0.028)), 1)   # city glow at the horizon
     ramp.color_ramp.elements[1].position = 0.4
     ramp.color_ramp.elements[1].color = (0.009, 0.013, 0.034, 1)
     nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
@@ -763,13 +767,13 @@ def setup_night(seed=7, markers: dict | None = None):
             continue          # the LOD1 copy
         if k == "streetlight":
             r = rng.random()
-            if r < 0.22:
+            if r < off:
                 continue  # not working
-            col = (1.0, 0.58, 0.24) if r < 0.6 else (0.9, 0.95, 1.0)
+            col = (1.0, 0.58, 0.24) if r < off + (1 - off) * sodium else (0.9, 0.95, 1.0)
             for h in _heads(ob):
-                light("SPOT", h, 1400.0, col, 0.18, f"night_streetlight_{n_l}")
+                light("SPOT", h, float(nr.get("streetlight_energy", 1400.0)), col, 0.18, f"night_streetlight_{n_l}")
                 lamp_glow(h + Vector((0, 0, 0.06)), col)
-        elif k == "iron_gate" and rng.random() < 0.65:
+        elif k == "iron_gate" and rng.random() < gates:
             # a security bulb over the compound gate, run off the generator: warm old bulb or white LED
             col = (1.0, 0.66, 0.36) if rng.random() < 0.55 else (0.9, 0.96, 1.0)
             p = ob.matrix_world.translation
@@ -786,6 +790,11 @@ def setup_night(seed=7, markers: dict | None = None):
     for m in (markers or {}).get("shop_light", []):
         col = (0.9, 0.96, 1.0) if m.get("tone") == "cool" else (1.0, 0.68, 0.38)
         light("POINT", Vector((m["x"], m["y"], m["z"])), 70.0, col, 0.06, f"night_{m['id']}")
+    for m in (markers or {}).get("wall_light", []):   # lanterns on the house walls of old lanes
+        col = (1.0, 0.62, 0.3) if rng.random() < sodium else (1.0, 0.8, 0.58)
+        light("POINT", Vector((m["x"], m["y"], m["z"])), float(nr.get("wall_light_energy", 320.0)), col, 0.08,
+              f"night_{m['id']}")
+        lamp_glow(Vector((m["x"], m["y"], m["z"] - 0.05)), col)
     for name in ads:  # digital boards: the advert itself glows
         m = bpy.data.materials[name]
         bsdf = m.node_tree.nodes.get("Principled BSDF")
@@ -1025,7 +1034,8 @@ def main(argv=None):
         cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr")
         ctx = add_context_ground(man, Path(a.pack))
         if a.night:
-            setup_night(markers=json.loads(Path(a.markers).read_text()) if a.markers and Path(a.markers).exists() else None)
+            setup_night(markers=json.loads(Path(a.markers).read_text()) if a.markers and Path(a.markers).exists() else None,
+                        night=man.get("night"))
         views = json.loads(Path(a.views).read_text()) if a.views else default_views(man)
         if a.only_views:
             views = [v for v in views if v["name"] in a.only_views]

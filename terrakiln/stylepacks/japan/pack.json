@@ -88,6 +88,14 @@
   ]
  },
  "market_floor_bonus": 0,
+ "awning_colors": [
+  "#2f4a3a",
+  "#6b2328",
+  "#e8e0cf",
+  "#1f2f45",
+  "#3b3b3b"
+ ],
+ "building_models": [],
  "street_rules": {
   "sidewalk_width": 1.2,
   "roof_finish_means": {
@@ -106,6 +114,8 @@
    "share": 1.0,
    "park_spacing": 11,
    "open_ground_chance": 0.04
-  }
+  },
+  "chair": null,
+  "clutter": null
  }
 }

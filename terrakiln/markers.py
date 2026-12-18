@@ -199,6 +199,44 @@ def build_markers(layout: dict, terr, seed: int = 11) -> dict:
                                           "y": round(float(q[1]), 2), "z": round(gz + 2.9, 2),
                                           "tone": "cool" if rng.random() < 0.7 else "warm"})
 
+    # night: old towns light their lanes from lanterns on the house walls, not poles at the kerb.
+    # Packs that say so (street_rules.night.wall_lights = spacing in m) get one on the street side
+    # of buildings every so often, where no street light already stands close by.
+    out["wall_light"] = []
+    wl = float(((layout.get("street_rules") or {}).get("night") or {}).get("wall_lights") or 0)
+    if wl > 0:
+        poles = [Point(p["x"], p["y"]) for p in props.get("streetlight", [])]
+        lit = list(poles)
+        nw = 0
+        for b in layout.get("buildings", []):
+            fr = b.get("fronts") or []
+            fpd = b["footprint"]
+            fp = np.asarray(fpd["exterior"] if isinstance(fpd, dict) else fpd, dtype=float)
+            if len(fp) < 3:
+                continue
+            poly = Polygon(fp)
+            gz = float(b.get("base_z", 0.0))
+            for i in range(len(fp)):
+                if i >= len(fr) or not fr[i]:
+                    continue
+                a, c = fp[i], fp[(i + 1) % len(fp)]
+                L = float(np.hypot(*(c - a)))
+                if L < 4:
+                    continue
+                u = (c - a) / L
+                nrm = np.array([u[1], -u[0]])
+                if poly.contains(Point(*((a + c) / 2 + nrm * 0.5))):
+                    nrm = -nrm
+                for t in np.arange(L / 2 % wl or wl / 2, L, wl):
+                    q = a + u * t + nrm * 0.35
+                    pt = Point(*q)
+                    if any(o.distance(pt) < wl * 0.7 for o in lit):
+                        continue
+                    lit.append(pt)
+                    nw += 1
+                    out["wall_light"].append({"id": f"wall_light_{nw}", "x": round(float(q[0]), 2),
+                                              "y": round(float(q[1]), 2), "z": round(gz + 4.6, 2)})
+
     # night: every street light's lamp heads (the model has two arms, 1.33 m each side, at 7.7 m)
     for i, s in enumerate(props.get("streetlight", [])):
         h = s.get("heading", 0.0)

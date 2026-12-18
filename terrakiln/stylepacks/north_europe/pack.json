@@ -82,9 +82,22 @@
   "grime": [
    0.05,
    0.2
+  ],
+  "awnings": [
+   "fabric",
+   "none",
+   "none"
   ]
  },
  "market_floor_bonus": 0,
+ "awning_colors": [
+  "#2f4a3a",
+  "#6b2328",
+  "#e8e0cf",
+  "#1f2f45",
+  "#3b3b3b"
+ ],
+ "building_models": [],
  "street_rules": {
   "wall_textures": [
    [
@@ -137,6 +150,8 @@
     0.85,
     1.1
    ]
-  }
+  },
+  "chair": null,
+  "clutter": null
  }
 }
