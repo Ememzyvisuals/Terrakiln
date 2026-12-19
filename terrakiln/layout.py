@@ -857,3 +857,50 @@ def pole_wires(poles: list, reach: float = 48.0) -> list:
                     round(float(h), 3)])
     return out
 
+
+
+def add_traffic(slug: str, pack_name: str | None = None, log=print) -> int:
+    """Put moving cars and buses into an area's existing layout.json without laying it out again,
+    so an older build (with its edits and pinned facades) gets traffic for films and games."""
+    from shapely.geometry import box as _box
+    from .geometry import TerrainField, _poly_from
+    from .traffic import road_traffic
+    folder = area_dir(slug)
+    lp = folder / "layout.json"
+    layout = json.loads(lp.read_text())
+    pack = load_stylepack(pack_name or layout.get("stylepack") or "global")
+    rules = pack.cfg.get("street_rules") or {}
+
+    class _T:   # the layout's own terrain grid, with the z() the traffic code asks for
+        def __init__(self):
+            self.f = TerrainField(layout)
+
+        def z(self, x, y):
+            return self.f(x, y)
+
+    def have(f):
+        try:
+            return pack.prop_path(f).exists()
+        except Exception:  # noqa: BLE001
+            return False
+    P = pack.cfg.get("props") or {}
+    tf = dict(rules.get("traffic") or {})
+    cars = tf.get("cars") or ((P.get("car") or {}).get("files") or [])
+    fleet = {"cars": [f for f in cars if have(f)],
+             "buses": [f for f in tf.get("buses", ["bus_city.glb"]) if have(f)],
+             "bus_share": float(tf.get("bus_share", 0.06)),
+             "others": [[f, s_] for f, s_ in tf.get("others", []) if have(f)]}
+    car_lines = [{"class": r["class"], "width": r["width"], "name": r.get("name"),
+                  "line": LineString(r["coords"])} for r in layout["road_lines"]
+                 if r["class"] not in WALK_ONLY and len(r["coords"]) >= 2]
+    roads = unary_union([_poly_from(d).buffer(0) for d in layout["roads"]])
+    props = layout["props"]
+    taken = [(q["x"], q["y"], 2.0 if k not in ("bus", "danfo") else 3.5)
+             for k, items in props.items() if k not in ("tree", "street_tree", "boat", "train", "traffic")
+             for q in items]
+    v = road_traffic(car_lines, layout.get("elevated", []), roads, _T(), _box(*layout["frame"]), rules,
+                     fleet, np.random.default_rng(777), taken=taken)
+    props["traffic"] = v
+    lp.write_text(json.dumps(layout))
+    log(f"  {slug}: {len(v)} vehicles in traffic")
+    return len(v)

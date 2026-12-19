@@ -1186,8 +1186,10 @@ def render_flythrough(spec, cam, out: Path, samples: int):
     sc = bpy.context.scene
     d = out / "flythrough"
     d.mkdir(parents=True, exist_ok=True)
-    for f in d.glob("f_*.jpg"):
-        f.unlink()
+    rng_ = spec.get("frame_range")   # [first, end): finish a shot that was cut short
+    if not rng_:
+        for f in d.glob("f_*.jpg"):
+            f.unlink()
     sc.cycles.samples = samples
     sc.render.use_persistent_data = True   # keep the scene's BVH and textures between frames
     sc.render.image_settings.file_format = "JPEG"
@@ -1212,7 +1214,7 @@ def render_flythrough(spec, cam, out: Path, samples: int):
             movers.append((ob, ob.location.copy(), math.cos(h) * speed[k], math.sin(h) * speed[k]))
     ease = spec.get("ease", True)
     t0 = time.time()
-    for i in range(n):
+    for i in range(*(rng_ or (0, n))):
         sec = (i + spec.get("start_frame", 0)) / fps
         for ob, p0, vx, vy in movers:
             ob.location = (p0.x + vx * sec, p0.y + vy * sec, p0.z)
