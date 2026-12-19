@@ -1201,9 +1201,14 @@ def render_flythrough(spec, cam, out: Path, samples: int):
     locs = [k["loc"] for k in keys]
     looks = [k["look_at"] for k in keys]
     lens = [(k.get("lens", 28), 0, 0) for k in keys]
+    # a street camera can pass where a prop stands: hide the props that stand right on the
+    # camera's path for the whole shot, as the still previews do around their lens
+    path_xy = [_catmull(locs, k / 40.0).xy for k in range(41)]
     for ob in bpy.data.objects:
         if ob.get("tk_prop"):
-            ob.hide_render = False
+            pxy = Vector(ob.matrix_world.translation[:2])
+            ob.hide_render = ob.get("tk_kind") not in ("traffic", "train", "boat") and \
+                min((pxy - q).length for q in path_xy) < 4.0
     # moving life: cars, buses, trains and boats drive forward along their heading (m/s)
     speed = {"traffic": 9.0, "train": 10.0, "boat": 3.0}
     speed.update(spec.get("speeds") or {})
