@@ -187,5 +187,8 @@
     "residential"
    ]
   }
+ },
+ "texture_alias": {
+  "ground": "sand"
  }
 }

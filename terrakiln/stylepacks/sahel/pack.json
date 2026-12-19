@@ -135,5 +135,8 @@
    "park_spacing": 14,
    "open_ground_chance": 0.02
   }
+ },
+ "texture_alias": {
+  "ground": "sand"
  }
 }

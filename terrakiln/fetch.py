@@ -166,19 +166,34 @@ def fetch_elevation(bbox: tuple, out_path: Path) -> dict:
     w, s, e, n = bbox
     m = 0.003
     w, s, e, n = w - m, s - m, e + m, n + m
-    if math.floor(w) != math.floor(e) or math.floor(s) != math.floor(n):
-        raise RuntimeError("area crosses a 1 degree elevation tile edge; v1 reads one tile")
-    name = _cop_tile_name(math.floor(s), math.floor(w))
-    url = f"/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{name}/{name}.tif"
+    names = [_cop_tile_name(la, lo) for la in range(math.floor(s), math.floor(n) + 1)
+             for lo in range(math.floor(w), math.floor(e) + 1)]
     env = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif"}
     ca = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
     if ca:
         env["CURL_CA_BUNDLE"] = ca
+    url = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"
     with rasterio.Env(**env):
-        with rasterio.open(url) as src:
-            win = from_bounds(w, s, e, n, transform=src.transform).round_offsets().round_lengths()
-            arr = src.read(1, window=win).astype("float32")
-            tr = src.window_transform(win)
+        if len(names) == 1:
+            with rasterio.open(url.format(names[0])) as src:
+                win = from_bounds(w, s, e, n, transform=src.transform).round_offsets().round_lengths()
+                arr = src.read(1, window=win).astype("float32")
+                tr = src.window_transform(win)
+        else:   # the area sits across a 1 degree tile edge: mosaic the tiles it touches
+            from rasterio.merge import merge
+            srcs = []
+            for nm in names:
+                try:
+                    srcs.append(rasterio.open(url.format(nm)))
+                except Exception:   # noqa: BLE001  (open sea has no tile)
+                    pass
+            if not srcs:
+                raise RuntimeError("no elevation tiles for this area")
+            mos, tr = merge(srcs, bounds=(w, s, e, n), nodata=-9999)
+            for x in srcs:
+                x.close()
+            arr = mos[0].astype("float32")
+    name = "+".join(names)
     np.save(out_path, arr)
     meta = {"west": tr.c, "north": tr.f, "dx": tr.a, "dy": tr.e,
             "rows": arr.shape[0], "cols": arr.shape[1], "source": name}

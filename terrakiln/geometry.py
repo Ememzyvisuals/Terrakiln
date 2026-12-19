@@ -2151,11 +2151,14 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
         grass = grass.difference(shore.buffer(beach_w * 0.8))
     # bare laterite and sand everywhere; grass lies over it as a cut-out layer, so worn holes and
     # ragged edges show the earth beneath, as on Lagos verges and compounds
-    for g_, mat, us, off in ((ground, "ground", 10.0, -0.02), (grass, "grass", 8.0, -0.008)):
+    # ground follows a fine terrain grid (open land, dunes) with cells as small as the grid
+    cell_step = min(10.0, float((layout.get("terrain_grid") or {}).get("step", 10.0)))
+    g_us = 28.0 if layout.get("open_land") else 10.0   # open sand: a larger scan repeat hides the tiling
+    for g_, mat, us, off in ((ground, "ground", g_us, -0.02), (grass, "grass", 8.0, -0.008)):
         for gpart in getattr(g_, "geoms", [g_]):
             if gpart.geom_type != "Polygon" or gpart.area < 0.05:
                 continue
-            for piece in cells(gpart):
+            for piece in cells(gpart, step=cell_step):
                 cap_polygon(buf, mat, piece, drape(off), WHITE, uvscale=us)
     # real scanned grass clumps and weeds (Poly Haven models) stand in the grass and dot the bare
     # earth, so verges read as grass and not as a painted floor

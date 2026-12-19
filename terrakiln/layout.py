@@ -76,9 +76,10 @@ class Terrain:
     blurred hard and clamped to the low end, which keeps slopes and lagoon edges
     but drops building bumps."""
 
-    def __init__(self, folder: Path, proj: Projector, size: tuple):
+    def __init__(self, folder: Path, proj: Projector, size: tuple, open_land: bool = False):
         self.flat = True
         self.base = 0.0
+        self.open_land = open_land
         p = folder / "raw" / "elevation.npy"
         if not p.exists():
             return
@@ -87,13 +88,24 @@ class Terrain:
         arr = np.where(arr < -50, np.nan, arr)
         fill = np.nanpercentile(arr, 10)
         arr = np.nan_to_num(arr, nan=fill)
-        # remove building bumps: local minimum then blur
         from scipy.ndimage import gaussian_filter, minimum_filter
-        g = minimum_filter(arr, size=5)
-        g = gaussian_filter(g, sigma=3)
+        if open_land:
+            # open land with almost no buildings (desert dunes, hills): the surface model is the
+            # ground itself, so keep its real shape and only take the 30 m pixel noise off
+            g = gaussian_filter(arr, sigma=0.7)
+        else:
+            # remove building bumps: local minimum then blur
+            g = minimum_filter(arr, size=5)
+            g = gaussian_filter(g, sigma=3)
         rows, cols = g.shape
         lats = meta["north"] + (np.arange(rows) + 0.5) * meta["dy"]
         lons = meta["west"] + (np.arange(cols) + 0.5) * meta["dx"]
+        self._grid = None
+        if open_land:   # smooth (cubic) between the 30 m samples, so dune crests are curves, not facets
+            from scipy.interpolate import RegularGridInterpolator
+            order = np.argsort(lats)
+            self._grid = (RegularGridInterpolator((lats[order], lons), g[order], method="cubic",
+                                                  bounds_error=False, fill_value=None), proj)
         LON, LAT = np.meshgrid(lons, lats)
         X, Y = proj.fwd.transform(LON.ravel(), LAT.ravel())
         self.pts = np.column_stack([np.asarray(X) - proj.x0, np.asarray(Y) - proj.y0])
@@ -108,6 +120,12 @@ class Terrain:
     def z(self, x, y):
         if self.flat:
             return np.zeros_like(np.asarray(x, dtype=float))
+        if self._grid is not None:
+            f, proj = self._grid
+            x = np.asarray(x, dtype=float); y = np.asarray(y, dtype=float)
+            lon, lat = proj.to_lonlat(x.ravel(), y.ravel())
+            v = f(np.column_stack([np.asarray(lat), np.asarray(lon)])) - self.base
+            return np.clip(v.reshape(x.shape), 0.0, None)
         return np.clip(self._f(np.asarray(x), np.asarray(y)), 0.0, None)
 
 
@@ -282,7 +300,17 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     x1, y1 = proj.from_lonlat(w, s)
     x2, y2 = proj.from_lonlat(e, n)
     frame = box(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
-    terrain = Terrain(folder, proj, None)
+    # open land (desert, dunes, bare hills): so few buildings that the elevation model is the
+    # ground itself, and its real shape is kept (3D dunes) instead of blurred flat
+    try:
+        n_bld = len(load_layer(folder, "buildings"))
+    except Exception:
+        n_bld = 0
+    km2 = frame.area / 1e6
+    open_land = bool((pack.cfg.get("street_rules") or {}).get("open_land", n_bld / max(km2, 0.01) < 25))
+    terrain = Terrain(folder, proj, None, open_land=open_land)
+    if open_land:
+        log(f"  open land ({n_bld} buildings in {km2:.1f} km2): real terrain shape kept, relief {getattr(terrain, 'relief', 0):.0f} m")
     from .heights import HeightSampler
     heights = HeightSampler(folder / "raw", proj)
     if heights.obt is None and heights.ghsl is None:
@@ -726,18 +754,46 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "ground_cover": "satellite" if sat_green else "estimated",
     }
     if not terrain.flat:
-        layout["terrain_grid"] = _terrain_grid(terrain, frame)
+        layout["terrain_grid"] = _terrain_grid(terrain, frame, step=4.0 if terrain.open_land else 10.0,
+                                               taper=150.0 if terrain.open_land else 0.0)
+    if open_land:
+        layout["open_land"] = True
+        tones = _land_tones(folder / "raw")
+        if tones:   # the ground takes its colour from the satellite photo (orange erg, grey reg)
+            layout["street_rules"] = {**layout["street_rules"], "ground_tones": tones}
     out = folder / "layout.json"
     out.write_text(json.dumps(layout))
     log(f"  layout written: {out}")
     return layout
 
 
-def _terrain_grid(terrain, frame, step=10.0):
+def _land_tones(raw: Path):
+    """Three ground tones from the satellite photo's own colour, scaled to multiply a sand scan."""
+    try:
+        import rasterio
+        with rasterio.open(raw / "imagery.tif") as ds:
+            a = ds.read(out_shape=(3, 256, 256)).reshape(3, -1).T.astype(float)
+    except Exception:  # noqa: BLE001
+        return None
+    a = a[a.sum(1) > 30]
+    if len(a) < 100:
+        return None
+    m = np.median(a, axis=0)
+    base = np.clip(m / max(m.max(), 1.0) * 0.97, 0, 1)
+    light = np.clip(base * 1.06 + 0.03, 0, 1)
+    dark = np.clip(base * 0.86, 0, 1)
+    return ["#%02x%02x%02x" % tuple(int(c * 255) for c in t) for t in (base, light, dark)]
+
+
+def _terrain_grid(terrain, frame, step=10.0, taper=0.0):
     xs = np.arange(frame.bounds[0], frame.bounds[2] + step, step)
     ys = np.arange(frame.bounds[1], frame.bounds[3] + step, step)
     X, Y = np.meshgrid(xs, ys)
     Z = terrain.z(X.ravel(), Y.ravel()).reshape(X.shape)
+    if taper > 0:   # open land eases down to the flat far backdrop over the last metres of the build
+        d = np.minimum.reduce([X - frame.bounds[0], frame.bounds[2] - X, Y - frame.bounds[1], frame.bounds[3] - Y])
+        k = np.clip(d / taper, 0, 1)
+        Z = Z * (k * k * (3 - 2 * k))
     return {"x0": float(xs[0]), "y0": float(ys[0]), "step": step, "z": np.round(Z, 2).tolist()}
 
 

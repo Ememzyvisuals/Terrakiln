@@ -266,7 +266,8 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
                export: bool = True, blend: bool = True, compress: bool = True, samples: int = 24,
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
                relayout: bool | None = None, night: bool = False, flythrough: float = 0.0,
-               fly_target: str | None = None, log=print) -> dict:
+               fly_target: str | None = None, fly_spec: dict | None = None, light: dict | None = None,
+               log=print) -> dict:
     t0 = time.time()
     folder = area_dir(slug)
     if not pack:  # pick the region's pack from where the area is on earth
@@ -393,8 +394,20 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
         cmd += ["--only-views", *only_views]
     if night:
         cmd.append("--night")
+    # lighting: the pack's own "light" (a desert pack wants a clear low sun), then this build's
+    lpack = load_stylepack(pack)
+    open_light = {"sky": "syferfontein_18d_clear_puresky", "haze": 0.12} if layout.get("open_land") else {}
+    lt = {**open_light, **(lpack.cfg.get("light") or {}), **(light or {})}
+    if lt.get("sky"):   # a sky by name from the packs' skies/ folder (Poly Haven sky photos)
+        lt["sky_path"] = str(lpack.find(f"skies/{lt.pop('sky')}.hdr").resolve())
+    if lt:
+        cmd += ["--light", json.dumps(lt)]
     cmd += ["--markers", str(out / "markers.json")]
-    if flythrough and render:
+    if fly_spec and render:   # a shot given in full: {fps, seconds, keys, speeds}
+        fp = dict(fly_spec)
+        (out / "flythrough.json").write_text(json.dumps(fp, indent=1))
+        cmd += ["--flythrough", str(out / "flythrough.json"), "--fly-samples", str(fp.get("samples", 10))]
+    elif flythrough and render:
         fp = flythrough_path(layout, views, fly_target, flythrough)
         if fp:
             (out / "flythrough.json").write_text(json.dumps(fp, indent=1))

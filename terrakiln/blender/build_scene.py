@@ -754,7 +754,13 @@ def export_markers(markers_path: Path, out: Path):
     return str(path)
 
 
-def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None):
+def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None, light: dict | None = None):
+    """light (from the pack's "light" or a shot): {"sky_path": a photographed sky (.hdr),
+    "sun_energy", "sun_color", "sky_strength", "haze"}. With its own sky, the sun lamp is aimed
+    from the brightest point of that photo, so shadows fall the way the sky shows."""
+    light = light or {}
+    if light.get("sky_path"):
+        sky_hdr = Path(light["sky_path"])
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -793,21 +799,44 @@ def setup_render(samples: int, res: tuple[int, int], sky_hdr: Path | None = None
         nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
         nt.links.new(mapping.outputs["Vector"], env.inputs["Vector"])
         nt.links.new(env.outputs["Color"], bg.inputs["Color"])
-        bg.inputs["Strength"].default_value = 0.9
+        bg.inputs["Strength"].default_value = float(light.get("sky_strength", 0.9))
         sun_energy = 3.2
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = sun_energy
-    sun.data.color = (1.0, 0.95, 0.88)
+    sun.data.energy = float(light.get("sun_energy", sun_energy))
+    sun.data.color = tuple(light.get("sun_color", (1.0, 0.95, 0.88)))
     sun.data.angle = math.radians(1.5)
     sun.rotation_euler = (math.radians(38), 0, math.radians(-35))
+    if light.get("sky_path") and sky_hdr.exists():
+        sun_dir = _hdr_sun_direction(env.image, math.radians(-55))
+        if sun_dir is not None:
+            from mathutils import Vector
+            sun.rotation_euler = Vector(sun_dir).to_track_quat("Z", "Y").to_euler()
     sc.collection.objects.link(sun)
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     cam.data.clip_start = 0.3
     cam.data.clip_end = 6000
     sc.collection.objects.link(cam)
     sc.camera = cam
-    add_haze(sc)
+    add_haze(sc, strength=float(light.get("haze", 0.38)))
     return cam
+
+
+def _hdr_sun_direction(img, map_rot_z: float):
+    """World direction towards the sun in an equirectangular sky photo: its brightest pixel,
+    turned back through the Mapping node's Z rotation."""
+    try:
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        lum = px.reshape(h, w, 4)[:, :, :3].sum(2)
+        row, col = np.unravel_index(int(np.argmax(lum)), lum.shape)
+    except Exception:  # noqa: BLE001
+        return None
+    u, v = (col + 0.5) / w, (row + 0.5) / h
+    phi, th = (u - 0.5) * 2 * math.pi, (v - 0.5) * math.pi
+    d = np.array([-math.cos(phi) * math.cos(th), math.sin(phi) * math.cos(th), math.sin(th)])
+    c, s_ = math.cos(-map_rot_z), math.sin(-map_rot_z)
+    return (c * d[0] - s_ * d[1], s_ * d[0] + c * d[1], d[2])
 
 
 def add_haze(sc, color=(0.80, 0.78, 0.72), strength=0.38):
@@ -1160,6 +1189,7 @@ def render_flythrough(spec, cam, out: Path, samples: int):
     for f in d.glob("f_*.jpg"):
         f.unlink()
     sc.cycles.samples = samples
+    sc.render.use_persistent_data = True   # keep the scene's BVH and textures between frames
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 92
     keys = spec["keys"]
@@ -1170,10 +1200,25 @@ def render_flythrough(spec, cam, out: Path, samples: int):
     for ob in bpy.data.objects:
         if ob.get("tk_prop"):
             ob.hide_render = False
+    # moving life: cars, buses, trains and boats drive forward along their heading (m/s)
+    speed = {"traffic": 9.0, "train": 10.0, "boat": 3.0}
+    speed.update(spec.get("speeds") or {})
+    fps = float(spec.get("fps", 24))
+    movers = []
+    for ob in bpy.data.objects:
+        k = ob.get("tk_kind")
+        if ob.get("tk_prop") and k in speed and speed[k] > 0:
+            h = ob.rotation_euler.z
+            movers.append((ob, ob.location.copy(), math.cos(h) * speed[k], math.sin(h) * speed[k]))
+    ease = spec.get("ease", True)
     t0 = time.time()
     for i in range(n):
+        sec = (i + spec.get("start_frame", 0)) / fps
+        for ob, p0, vx, vy in movers:
+            ob.location = (p0.x + vx * sec, p0.y + vy * sec, p0.z)
         t = i / max(n - 1, 1)
-        t = t * t * (3 - 2 * t)   # ease in and out
+        if ease:
+            t = t * t * (3 - 2 * t)   # ease in and out
         cam.location = _catmull(locs, t)
         dv = _catmull(looks, t) - cam.location
         cam.rotation_euler = dv.to_track_quat("-Z", "Y").to_euler()
@@ -1213,6 +1258,7 @@ def main(argv=None):
     ap.add_argument("--markers", help="markers.json to export as markers.glb")
     ap.add_argument("--flythrough", help="flythrough.json: {fps, seconds, keys: [{loc, look_at, lens}]}")
     ap.add_argument("--fly-samples", type=int, default=10)
+    ap.add_argument("--light", help="lighting as JSON: sky_path, sun_energy, sun_color, sky_strength, haze")
     a = ap.parse_args(argv)
     global PHOTOS, NIGHT, TEX_SCALE
     PHOTOS = Path(a.photos)
@@ -1230,7 +1276,7 @@ def main(argv=None):
     result = {"chunks": [], "previews": []}
     if not a.no_render:
         w, h = (int(x) for x in a.res.split("x"))
-        cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr")
+        cam = setup_render(a.samples, (w, h), Path(a.pack) / "sky.hdr", json.loads(a.light) if a.light else None)
         ctx = add_context_ground(man, Path(a.pack))
         if a.night:
             setup_night(markers=json.loads(Path(a.markers).read_text()) if a.markers and Path(a.markers).exists() else None,

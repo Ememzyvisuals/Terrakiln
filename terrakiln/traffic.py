@@ -98,8 +98,8 @@ def trains(elevated, terrain, frame, rules, rng) -> list:
             d0 = rng.uniform(10, line.length - span - 10)
             ds = [d0 + (k + 0.5) * (CAR_LEN + CAR_GAP) for k in range(n)]
             zs = np.interp(ds, s, z)
-            if zs.min() < 4.0:
-                continue   # keep the whole train up on the viaduct, off the ramps
+            if zs.min() < 4.0 or np.ptp(zs) > 1.5:
+                continue   # keep the whole train up on one deck level, off ramps and flyover climbs
             pts = [line.interpolate(d) for d in ds]
             if not all(inner.contains(p) for p in pts):
                 continue
