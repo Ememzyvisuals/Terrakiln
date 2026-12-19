@@ -137,6 +137,9 @@ def deck_top(e, terrain):
     return c, zg + np.maximum(z, 0)
 
 
+PATH_STEP, PATH_STEPS = 4.0, 18    # 68 m of lane ahead of each vehicle
+
+
 def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, taken=()) -> list:
     """Cars and buses driving in their lanes, on the ground streets and up on the elevated roads.
 
@@ -216,8 +219,21 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
                         road_ok.contains(Point(x - math.cos(head) * L / 2.2, y - math.sin(head) * L / 2.2))
                 if ok:
                     z = float(terrain.z(np.array([x]), np.array([y]))[0]) if zs_at is None else zs_at(dm)
-                    out.append({"file": f, "x": round(x, 2), "y": round(y, 2), "z": round(z + 0.02, 2),
-                                "heading": round(head, 3), "scale": 1.0})
+                    # the road ahead in its lane, so a film or a game can drive it along curves
+                    # and over hills without leaving the road or sinking into it
+                    path = []
+                    for k in range(PATH_STEPS):
+                        dk = dm + sign * PATH_STEP * k
+                        if not 0.5 < dk < line.length - 0.5:
+                            break
+                        a2, b2 = line.interpolate(max(0.0, dk - 1.5)), line.interpolate(min(line.length, dk + 1.5))
+                        h2 = math.atan2(b2.y - a2.y, b2.x - a2.x)
+                        q = line.interpolate(dk)
+                        px_, py_ = q.x - math.sin(h2) * off * s, q.y + math.cos(h2) * off * s
+                        pz = float(terrain.z(np.array([px_]), np.array([py_]))[0]) if zs_at is None else zs_at(dk)
+                        path.append([round(px_, 2), round(py_, 2), round(pz + 0.06, 2)])
+                    out.append({"file": f, "x": round(x, 2), "y": round(y, 2), "z": round(z + 0.06, 2),
+                                "heading": round(head, 3), "scale": 1.0, "path": path})
                     grid.setdefault((int(x // 8), int(y // 8)), []).append((x, y, r))
                 d += L + max(2.0, float(rng.exponential(max(mean_gap - L, 2.0))))
 

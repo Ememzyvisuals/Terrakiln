@@ -614,6 +614,8 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1), instancing=False
                 po.scale = tuple(s) if isinstance(s, (list, tuple)) else (s, s, s)
                 po["tk_prop"] = 1
                 po["tk_kind"] = kind
+                if p.get("path"):   # the lane ahead (x, y, z every few metres) for moving traffic
+                    po["tk_path"] = [c for q in p["path"] for c in q]
                 col.objects.link(po); po.parent = root; parts.append(po)
             for file, ps in clouds.items():
                 co = prop_cloud(f"{ch['id']}_{ps[0].get('kind', '')}_cloud_{Path(file).stem}", file, ps, pack, col)
@@ -1211,13 +1213,35 @@ def render_flythrough(spec, cam, out: Path, samples: int):
         k = ob.get("tk_kind")
         if ob.get("tk_prop") and k in speed and speed[k] > 0:
             h = ob.rotation_euler.z
-            movers.append((ob, ob.location.copy(), math.cos(h) * speed[k], math.sin(h) * speed[k]))
+            pth = None
+            if ob.get("tk_path") is not None and len(ob["tk_path"]) >= 6:
+                a_ = np.asarray(list(ob["tk_path"]), dtype=np.float64).reshape(-1, 3)
+                pth = (a_, np.r_[0, np.cumsum(np.hypot(*np.diff(a_[:, :2], axis=0).T))])
+            movers.append((ob, ob.location.copy(), math.cos(h) * speed[k], math.sin(h) * speed[k], pth,
+                           speed[k], h))
     ease = spec.get("ease", True)
     t0 = time.time()
     for i in range(*(rng_ or (0, n))):
         sec = (i + spec.get("start_frame", 0)) / fps
-        for ob, p0, vx, vy in movers:
-            ob.location = (p0.x + vx * sec, p0.y + vy * sec, p0.z)
+        for ob, p0, vx, vy, pth, v, h0 in movers:
+            if pth is None:
+                ob.location = (p0.x + vx * sec, p0.y + vy * sec, p0.z)
+                continue
+            a_, sd = pth   # follow the lane: position, height and heading from its path
+            dd = v * sec
+            if dd <= sd[-1]:
+                x_ = float(np.interp(dd, sd, a_[:, 0])); y_ = float(np.interp(dd, sd, a_[:, 1]))
+                z_ = float(np.interp(dd, sd, a_[:, 2]))
+                d2 = min(dd + 2.0, sd[-1]); d1 = max(d2 - 4.0, 0.0)
+                hx = float(np.interp(d2, sd, a_[:, 0]) - np.interp(d1, sd, a_[:, 0]))
+                hy = float(np.interp(d2, sd, a_[:, 1]) - np.interp(d1, sd, a_[:, 1]))
+                hh = math.atan2(hy, hx) if hx or hy else h0
+            else:          # past the end of the lane we know: carry on straight
+                hh = math.atan2(a_[-1, 1] - a_[-2, 1], a_[-1, 0] - a_[-2, 0])
+                e = dd - sd[-1]
+                x_, y_, z_ = a_[-1, 0] + math.cos(hh) * e, a_[-1, 1] + math.sin(hh) * e, a_[-1, 2]
+            ob.location = (x_, y_, z_)
+            ob.rotation_euler = (0, 0, hh)
         t = i / max(n - 1, 1)
         if ease:
             t = t * t * (3 - 2 * t)   # ease in and out
