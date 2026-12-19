@@ -1,190 +1,225 @@
+<div align="center">
+
 # Terrakiln
 
-Build a real place as a game-ready 3D level. Give it a place name or a bounding box, and Terrakiln pulls open map data and terrain, builds every street and building in Blender, dresses the streets with local props, and exports compressed GLB chunks with levels of detail for three.js, Godot and Unity. Street photos make chosen buildings look like the real ones. An AI agent drives it all through MCP and cleans up the result in Blender.
+**Turn any real place on Earth into a game-ready 3D world.**
 
-![Balogun Market, Lagos Island](docs/screenshots/balogun_overview.jpg)
+Give it a place name or a map box. Terrakiln reads open map and elevation data, builds every street, building, bridge, river and dune in Blender, dresses it in the style of that part of the world, fills it with traffic, trains, boats and people, and exports streaming GLB chunks for three.js, Godot, Unity and Unreal. An AI agent can drive the whole thing over MCP.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![Blender 4.2+](https://img.shields.io/badge/blender-4.2%2B-orange.svg)](https://www.blender.org)
+[![MCP](https://img.shields.io/badge/MCP-ready-black.svg)](#drive-it-from-an-ai-agent-mcp)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+[Gallery](#gallery) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Style packs](#style-packs-every-place-looks-like-itself) · [MCP](#drive-it-from-an-ai-agent-mcp) · [Contributing](#contributing)
+
+![Shanghai, Lujiazui and the Bund](docs/screenshots/shanghai_bund_day.jpg)
+
+</div>
+
+## Why Terrakiln
+
+Most city generators make a believable city. Terrakiln makes **your** city: the real street plan, the real footprints and heights, the real landmarks, and the look of the place, so Lagos does not feel like Los Angeles and Shanghai does not feel like Manchester.
+
+- **Any place on Earth.** Footprints, roads, rail, bridges, water and land use from Overture Maps and OpenStreetMap; terrain from Copernicus GLO-30; building heights from Google Open Buildings 2.5D and JRC GHS-BUILT-H. No API keys, no accounts.
+- **Every place looks like itself.** 19 regional style packs (Lagos, Shanghai and East Asia, New York, Dubai and the Gulf, Japan, South Asia, Latin America, the Mediterranean, the Sahel and more) pick the walls, roofs, windows, signs, shops, cars and street life. The right pack is chosen from where the place is.
+- **Real 3D, never painted on.** Shop goods are real 3D stock on real shelves, signs fit what each shop sells, burglar bars and louvres are real geometry, landmarks get their true shapes. Scanned PBR materials from Poly Haven, refined props from open model libraries.
+- **A living world.** Cars and buses drive in their lanes (left or right by country), divided roads run one way per side, metro trains ride the viaducts, boats work the rivers, people walk the pavements and trade at their stalls.
+- **Any land, not just cities.** Open land keeps its real shape from elevation data: the dunes of the Sahara, hills and valleys, coasts with beaches and open sea.
+- **Day, sunset and night.** Photographed skies with the sun aimed from the sky itself, and night scenes with lit windows, street lights and glowing signs that differ by place.
+- **Built for games.** 200 m chunks with two levels of detail, instanced props, meshopt compression, a shared origin, a `.blend` of the whole district, and a drone fly-through renderer for trailers.
+- **Agent-native.** An MCP server lets Claude, Cursor or any MCP client fetch, build, look at the renders, match buildings to street photos and fix what looks wrong.
+
+## Gallery
 
 | | |
 |---|---|
-| ![](docs/screenshots/balogun_street_1.jpg) | ![](docs/screenshots/balogun_market_aerial.jpg) |
-| ![](docs/screenshots/balogun_street_2.jpg) | ![](docs/screenshots/balogun_recipe_1.jpg) |
+| ![Shanghai at night](docs/screenshots/shanghai_bund_night.jpg) **Shanghai, night.** Lit offices with dark floors between them, the Pearl and the river. | ![Shanghai traffic](docs/screenshots/shanghai_traffic.jpg) **Shanghai streets.** Cars and buses in their lanes on a divided road. |
+| ![Metro viaduct](docs/screenshots/shanghai_metro.jpg) **Shanghai Metro Lines 3 and 4** on their real viaduct, trains on the deck. | ![Sahara dunes](docs/screenshots/sahara_dunes.jpg) **Erg Chebbi, Sahara.** Real dune shapes from elevation data, sand coloured from the satellite photo. |
+| ![Balogun Market](docs/screenshots/balogun_overview.jpg) **Balogun Market, Lagos.** 1,269 buildings, market stalls, danfos and kekes. | ![Lagos shops](docs/screenshots/lagos_shops.jpg) **Lagos shop fronts.** Real 3D stock, signs that match each trade. |
+| ![National Theatre](docs/screenshots/national_theatre.jpg) **National Theatre, Lagos.** A landmark built from its own template. | ![Night market](docs/screenshots/night_balogun_overview.jpg) **Lagos at night.** Shops and street lights after dark. |
 
-The whole Balogun Market district (about 940 x 830 m, 1,269 buildings) builds in about 7 minutes on a 4-core CPU, with no GPU and no generative model.
+## Quick start
 
-## What makes it different
+**You need** Python 3.10+, [Blender 4.2+](https://www.blender.org/download/) and, for GLB compression only, Node.js. A 4-core CPU is enough: no GPU and no generative model.
 
-- **Real places, not random cities.** Footprints, roads, bridges, the light rail line, water and terrain come from Overture Maps, OpenStreetMap and Copernicus elevation for anywhere in the world.
-- **Real heights, no account.** Building heights come from Google Open Buildings 2.5D (0.5 m satellite height maps) where it covers the area, and JRC GHS-BUILT-H everywhere else. Terrakiln downloads both itself; nobody needs an Earth Engine or other account.
-- **Procedural where it can be, assets where it should be.** Buildings are generated from their real footprints (floors, shops, awnings, burglar bars, balconies, parapets, zinc roofs) and covered in scanned PBR textures. A kit of scanned models is fitted into them: roll-up shutter doors sized to each shop bay, iron gates, wall AC units. Vehicles, stalls, tables, generators, chairs, jerrycans, drums, poles and trees are refined ready-made models, placed by rules.
-- **Photos become recipes, not meshes.** The agent looks at a street photo and writes a short recipe (floors, shop bays, colours, roof, window style). Terrakiln builds that on the building's real footprint, and can paste the straightened photo on the front wall.
-- **Style packs make it local.** A pack is a folder of colours, rules and props. The Lagos pack ships danfos, white Crafter buses, okadas and cargo kekes, Camrys, Corollas and a Lexus in common Lagos colours, market stalls with tables, goods and chairs, parasols, container kiosks, two-sided roadside billboards, black water tanks, generators, scanned shade trees, plantain, bushes, potted plants, palms, rusty and galvanised zinc and roll-up shutters in four colours. A new city is a new folder.
-- **Game-ready output.** 200 m chunks, two levels of detail, GPU-instanced props, meshopt compression, plus a `.blend` of the whole district for clean-up.
-
-## Install (Windows, macOS, Linux)
-
-1. Install Python 3.10 or newer, Blender 4.2 or newer, and Node.js (Node is only for GLB compression).
-2. In a terminal:
-
-```
-git clone <this repo> terrakiln
+```bash
+git clone https://github.com/Ememzyvisuals/terrakiln.git
 cd terrakiln
 pip install -e ".[mcp]"
 ```
 
-3. Tell Terrakiln where Blender is.
+Tell Terrakiln where Blender is (skip this if `pip install bpy` works for your Python):
 
-Windows (PowerShell):
-```
+```bash
+# macOS
+export TERRAKILN_BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
+# Linux
+export TERRAKILN_BLENDER=/usr/bin/blender
+# Windows (PowerShell)
 setx TERRAKILN_BLENDER "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
 ```
-macOS:
-```
-export TERRAKILN_BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
-```
-If `pip install bpy` works for your Python, you can skip this step.
 
-## Build a place from the command line
+Build your first place:
 
-```
-terrakiln fetch lagos-balogun
+```bash
+terrakiln fetch lagos-balogun          # a preset
 terrakiln build lagos-balogun
+
+terrakiln fetch "Yaba, Lagos"          # any place name
+terrakiln fetch --bbox=121.4925,31.2335,121.507,31.243 --slug shanghai-core
+terrakiln build shanghai-core --night  # night renders too
 ```
 
-Any place works: `terrakiln fetch "Yaba, Lagos"` or `terrakiln fetch --bbox 3.3840,6.4505,3.3925,6.4580 --slug my-area`. Areas are limited to about 9 km2 per build.
-
-Everything is written to `~/.terrakiln/areas/<slug>/` (set `TERRAKILN_HOME` to move it):
+A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everything lands in `~/.terrakiln/areas/<slug>/` (set `TERRAKILN_HOME` to move it):
 
 | Path | What it is |
 |---|---|
 | `build/chunks/c<x>_<y>_lod0.glb` | full detail chunk, 200 x 200 m |
-| `build/chunks/c<x>_<y>_lod1.glb` | far chunk: simple blocks, no textures, fewer props |
-| `build/chunks.json` | chunk bounds, files and sizes, plus the map origin and projection |
-| `build/district.blend` | the whole district in Blender for clean-up |
-| `build/previews/*.png` | overview, aerial, street level and recipe building renders |
-| `raw/` | cached map data, so rebuilds do not download again |
+| `build/chunks/c<x>_<y>_lod1.glb` | far chunk: simple blocks and fewer props |
+| `build/chunks.json` | chunk bounds, files and sizes, map origin and projection |
+| `build/district.blend` | the whole district in Blender, ready to edit |
+| `build/previews/*.png` | overview, aerial, street and landmark renders |
+| `build/viewer/` | a three.js page that streams the chunks with their levels of detail |
+| `raw/` | cached map data, so rebuilds never download again |
 
-### Real models, people, signs and a fly-through
+## What you can do
 
-- **Building models**: put modelled buildings in `~/.terrakiln/buildings/` with a `library.json` (`{name: {file, w, d, h, kinds, paint}}`, kinds such as `shops`, `flats`, `house`, `bungalow`, `warehouse`, `office`, `tower`, `campus`). Each ordinary footprint that one fits gets the closest model, turned so its front faces the street, scaled to the footprint and painted in the area's wall colours. Landmarks, pinned photo buildings and odd shapes keep their own geometry.
-- **People**: walking and standing people from `~/.terrakiln/people/person_*.glb`, busier where the stalls are, traders by their stalls.
-- **Ground**: scanned lawn on open land in campuses, estates and government grounds, with shade trees and palms; 3D grass clumps and weeds along the verges where a street camera sees them; bare earth in dense markets.
-- **Landmark signs**: names and logos on landmark buildings (bank names on their crowns and doors, ministry names over the entrance, name walls at stadiums and the theatre), drawn into the build. Put a logo picture at `~/.terrakiln/logos/<key>.png` to set it beside the lettering (`terrakiln/signage.py` lists the keys).
-- **Fly-through**: `terrakiln build lagos-balogun --flythrough 8` renders an 8 second drone shot that swings in from high over the district and lands on the first landmark's front (`--fly-target <view name>` picks another), saved as `build/<slug>_flythrough.mp4` (needs ffmpeg).
+| Command | What it does |
+|---|---|
+| `terrakiln fetch <place>` | download and cache map data, heights, elevation and the satellite photo |
+| `terrakiln build <slug>` | build chunks, the `.blend`, previews and the viewer |
+| `terrakiln build <slug> --night` | night renders: lit windows, street lights, glowing signs |
+| `terrakiln build <slug> --flythrough 8` | an 8 second drone shot as MP4 (needs ffmpeg) |
+| `terrakiln build <slug> --pack japan` | force a style pack instead of the one picked by location |
+| `terrakiln find <slug> --lat .. --lon ..` | real buildings near a point, to match a photo |
+| `terrakiln recipe <slug> <building> recipe.json` | make one building match a street photo |
+| `terrakiln landmark list` | the landmark templates Terrakiln knows |
+| `terrakiln serve` | run the MCP server |
 
-All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together.
+## How it works
 
-### Loading the chunks
+```
+ place name or bbox
+        |
+   1. FETCH       Overture Maps, OpenStreetMap, Copernicus DEM, building height maps, satellite photo
+        |
+   2. LAYOUT      project to metres, heights and floors, street-facing walls, roads and lanes,
+        |         landmarks, style pack rules: shops, props, traffic, trains, boats, people
+   3. GEOMETRY    pure NumPy: walls with real window openings, shops, roofs, roads, kerbs,
+        |         terrain and dunes, elevated decks, cut into 200 m chunks
+   4. BLENDER     meshes, scanned materials, instanced props, sky and sun, previews,
+        |         .blend, fly-through
+   5. EXPORT      glTF chunks with two levels of detail, meshopt compressed, three.js viewer
+```
 
-- **three.js:** use `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)` from `three/examples/jsm/libs/meshopt_decoder.module.js`. Load lod1 everywhere and swap in lod0 near the player.
-- **Unity:** glTFast reads meshopt and GPU instancing.
-- **Godot:** if your Godot version cannot read meshopt compression, build with `--no-compress`.
+| Module | Job |
+|---|---|
+| `terrakiln/fetch.py` | Overture, OSM extras, elevation (joins tiles across edges), heights, imagery |
+| `terrakiln/layout.py` | the whole plan of the place in metres, written to `layout.json` |
+| `terrakiln/geometry.py` | buildings, streets, ground and terrain as per-chunk buffers |
+| `terrakiln/traffic.py` | lanes, cars, buses, trains on viaducts, boats on water |
+| `terrakiln/landmarks.py`, `landmark_shapes.py` | templates and shape kits for famous buildings |
+| `terrakiln/stylepack.py`, `regions.py` | style packs and which one a place gets |
+| `terrakiln/blender/build_scene.py` | Blender side: scene, materials, lighting, renders, export |
+| `terrakiln/mcp_server.py` | the MCP tools |
+| `tools/prepare_*.py` | turn downloaded models and scans into refined pack assets |
 
-## Use it from an AI agent (MCP)
+Blender runs as its own process and the rest of Terrakiln never imports it.
 
-Add this to your MCP client config (Claude Desktop, Claude Code, Cursor and others):
+## Style packs: every place looks like itself
+
+A style pack is a folder with a `pack.json` (colours, materials, window and roof styles, shop and street rules, traffic and night lighting), refined props and scanned textures. Packs extend each other, so a new region only writes what is different. `terrakiln/stylepacks/regions.json` picks the pack from the place: a city box first, then the country, then its part of the world.
+
+| Pack | Covers |
+|---|---|
+| `lagos` | Lagos Island and the mainland: louvres with burglar bars, danfos, kekes, market stalls |
+| `sahel` | northern Nigeria to Sudan: mud plaster, compound walls, sandy streets |
+| `east_africa` | Kenya to Zimbabwe: painted block houses, corrugated roofs |
+| `north_africa` | Morocco to Egypt: whitewash and ochre, roof terraces, desert |
+| `gulf` | Dubai and the Gulf: stucco villas, boundary walls, date palms |
+| `east_asia` | China, Korea, Taiwan, Hong Kong: tiled towers and estates, AC units on every wall |
+| `japan` | narrow lanes, tile roofs, left-hand traffic |
+| `southeast_asia` | shophouses from Bangkok to Manila |
+| `south_asia` | walk-ups of India, Pakistan, Bangladesh, Sri Lanka |
+| `nyc` | brick and brownstone rows, yellow cabs |
+| `north_america` | clapboard and brick suburbs |
+| `latin_america` | painted block houses, water tanks on flat roofs |
+| `mediterranean` | rendered walls, clay tiles, shutters |
+| `north_europe`, `east_europe` | brick terraces, panel estates |
+| `uk_oldtown` | sandstone tenements, slate, left-hand traffic |
+| `oceania` | brick and weatherboard, tin roofs |
+| `global` | a neutral fallback for anywhere else |
+
+### Landmarks
+
+Places are known by their landmarks, so famous buildings get a small JSON template in `terrakiln/landmarks/<city>/`. The builder finds the building by name or id, keeps its real footprint and adds a shape kit (`mosque`, `church`, `tower`, `rotunda`, `terminal`, `civic`, `stadium`, `gate`, `pagoda`) or places a refined model with the true shape, such as the Shanghai Tower and the Shanghai World Financial Center. People's own photos of a place can tune a template.
+
+### Street photos to buildings
+
+Point the agent at a street photo and it writes a short facade recipe for that building (floors, shop bays, colours, roof, windows), which Terrakiln builds on the real footprint. See `examples/balogun_recipes/`.
+
+```json
+{ "floors": 5, "ground_floor": "shops", "shop_bays": 5, "awning": "fabric",
+  "window_style": "glass_bars", "balconies": "every_floor", "roof": "flat_parapet",
+  "wall_color": "#f5e6c8", "trim_color": "#c0392b", "water_tanks": 2 }
+```
+
+## Drive it from an AI agent (MCP)
 
 ```json
 {
   "mcpServers": {
-    "terrakiln": {
-      "command": "terrakiln",
-      "args": ["serve"],
-      "env": { "TERRAKILN_BLENDER": "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe" }
-    }
+    "terrakiln": { "command": "terrakiln", "args": ["serve"],
+                   "env": { "TERRAKILN_BLENDER": "/path/to/blender" } }
   }
 }
 ```
 
-Tools:
-
 | Tool | What it does |
 |---|---|
-| `fetch_area` | download and cache map data and terrain for a place, preset or bbox |
-| `build_area` | build the place: GLB chunks, `.blend` and previews |
-| `preview` | return the preview renders so the agent can check the result |
-| `find_buildings` | real buildings near a point or along a street, to match a photo |
-| `recipe_fields` | what a facade recipe can say |
-| `apply_photo` | save a recipe (and optional photo) for one building |
-| `landmark_fields` | what a landmark template can say, and the shape kits |
-| `landmark_templates` | the landmark templates an area would use |
-| `save_landmark` | save a landmark template, with people's photos of the place |
+| `fetch_area`, `build_area` | get a place and build it |
+| `preview`, `scene_summary` | look at the renders and what is in the scene |
+| `find_buildings`, `apply_photo`, `recipe_fields` | match buildings to street photos |
+| `edit_building`, `remove_buildings` | change one building's style or take buildings out |
+| `add_prop`, `remove_props`, `swap_prop_model` | dress the streets by hand |
+| `landmark_fields`, `landmark_templates`, `save_landmark`, `landmark_photo_sheet` | add and tune landmarks |
+| `edit_markers` | spawn points, checkpoints and other game markers |
 
-A typical session: "Build Balogun Market. Here are 6 photos of buildings on Martins Street, make those match." The agent fetches the area, finds each photographed building, writes a recipe for each, builds, looks at the previews, and then opens `district.blend` to fix anything that looks wrong.
+A typical session: *"Build the Bund in Shanghai at night. Make the Jin Mao Tower match these photos and put a spawn point on Nanjing Road."* The agent fetches, builds, looks at the previews, fixes what is off and rebuilds.
 
-### Facade recipes
+## Using the output in a game
 
-```json
-{
-  "floors": 5,
-  "ground_floor": "shops",
-  "shop_bays": 5,
-  "awning": "fabric",
-  "awning_color": "#f39c12",
-  "window_style": "glass_bars",
-  "balconies": "every_floor",
-  "roof": "flat_parapet",
-  "wall_color": "#f5e6c8",
-  "trim_color": "#c0392b",
-  "water_tanks": 2
-}
-```
+- **three.js:** `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)`. Load `lod1` everywhere and swap in `lod0` near the player. `build/viewer/` does exactly this.
+- **Unity:** glTFast reads meshopt and GPU instancing.
+- **Godot:** build with `--no-compress` if your version cannot read meshopt.
+- **Unreal:** import the glTF chunks, or open `district.blend` and export FBX.
 
-Every field is optional; the style pack fills the rest. Add `photo_facade.corners` (four pixel corners of the facade in the photo) to paste the straightened photo on the front wall. See `examples/balogun_recipes/`.
+All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together. Traffic lanes and markers come out as named collections a game can read.
 
-### Landmarks
+## Roadmap
 
-Some places are known by one building: the National Theatre in Iganmu, the Central Mosque on Lagos Island, a bank tower on the Marina, the airport terminal. The street rules can't make those shapes, so each one gets a landmark template, a small JSON file in `terrakiln/landmarks/<city>/` (or in an area's own `landmarks/` folder, which wins):
+- [x] Any place on Earth, regional style packs, landmarks
+- [x] Real 3D shops and signs, traffic, metro trains, boats, people
+- [x] Night lighting per place, photographed skies, 3D dunes and open land
+- [ ] More cities with their own packs and landmark sets (help wanted)
+- [ ] Animated traffic and pedestrians exported for game engines
+- [ ] Larger areas streamed tile by tile
 
-```json
-{
-  "name": "Lagos Central Mosque",
-  "city": "Lagos",
-  "match": {"names": ["lagos central mosque"], "min_area": 800},
-  "mode": "shape",
-  "recipe": {"floors": 2, "floor_height": 5.0, "wall_color": "#f1efe8", "roof": "flat_parapet"},
-  "shape": {"kit": "mosque", "domes": 1, "dome_size": 0.5, "minarets": 4, "minaret_height": 38, "accent": "#c9a74c"},
-  "photos": ["photo_1.jpg", "photo_2.jpg"]
-}
-```
+## Contributing
 
-The builder finds the building by its Overture name (or exact building id) and keeps its real footprint. In `shape` mode it builds the body from the recipe and adds a shape kit sized from that footprint:
+Terrakiln gets better one place at a time, and nobody knows a place like the people who live there. **Pull requests are welcome**, especially:
 
-| Kit | Adds |
-|---|---|
-| `mosque` | main dome and side domes (round, onion or low) on drums, crescent finials, up to four minarets with balconies |
-| `church` | front bell tower with louvres, spire, cross and pinnacles |
-| `tower` | wider podium, plant room or stepped crown, mast |
-| `rotunda` | round body with a pleated cap and a ring of columns (the National Theatre) |
-| `terminal` | long curved roof canopy on columns |
-| `civic` | colonnade, entablature and pediment on the main front |
+- **Refine a place or a country** so it matches reality: wall colours, window styles, shops, street life, cars, night lights.
+- **Add a landmark template** for a building your city is known for.
+- **Add or refine props and materials** for a region.
+- Bug fixes, speed-ups, engine importers and docs.
 
-**Photos shape the template.** Anyone can add their own pictures of a place: `terrakiln landmark add <area> template.json --photos a.jpg b.jpg`, or the agent calls `save_landmark` with the photo paths. The agent looks at the photos and sets the kit's numbers from them (how many domes, how tall the minarets, which crown); any colour the template leaves out is read from the photos (wall colour from the main colour, domes and roofs from the strongest one). Photos stay in the area's own folder and are never shipped with the tool.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and open an issue with photos of the place if you want to talk it through first.
 
-`mode: "recipe"` forces only a facade recipe. `mode: "model"` puts a refined GLB on the footprint instead (one mesh, real size in metres, front facing +X, origin at the bottom centre), for anyone who has a model of the building.
+## Acknowledgements
 
-Built-in templates: Lagos Central Mosque, Cathedral Church of Christ (Marina), Union Bank, First Bank and NECOM House on the Marina, the National Theatre, the UNILAG Senate building and the Murtala Muhammed airport terminal in Lagos; the National Mosque and the National Christian Centre in Abuja; Cocoa House in Ibadan. The numbers are first guesses from what each building is known for; photos make them right. `terrakiln landmark list` shows them all.
+Map data from the Overture Maps Foundation and OpenStreetMap contributors. Elevation from Copernicus GLO-30. Building heights from Google Open Buildings 2.5D Temporal and JRC GHS-BUILT-H. Scanned materials and skies from Poly Haven. Satellite imagery from Esri World Imagery. Built on Blender, Shapely, NumPy, rasterio and pyproj.
 
-## How it works
-
-1. **Fetch** (`terrakiln/fetch.py`): Overture Maps buildings, roads, land use, water and places, read straight from Overture's public cloud storage; Copernicus GLO-30 terrain; extra OpenStreetMap tags where available.
-2. **Layout** (`terrakiln/layout.py`): projects to metres, reads each building's height from the height maps (`terrakiln/heights.py`) and estimates floors only where nothing covers it (footprint size and shop density), finds which walls face a street, cuts road, sidewalk and bridge shapes, and places props with the style pack's rules.
-3. **Geometry** (`terrakiln/geometry.py`): pure NumPy. Builds walls with real window openings, shops, awnings, balconies, roofs, roads, kerbs, ground and elevated decks into per-chunk buffers.
-4. **Blender** (`terrakiln/blender/build_scene.py`): runs as its own process. Makes meshes and materials, instances props, renders previews, saves the `.blend` and exports GLB.
-5. **Compress**: gltf-transform meshopt.
-
-Blender runs as a separate process and the rest of Terrakiln never imports it, so Terrakiln itself stays MIT licensed.
-
-### Style packs
-
-`terrakiln/stylepacks/lagos/pack.json` holds floor heights, colour lists, roof rules and prop rules (how many danfos per 100 m of road, pole spacing, palms in parks). Street trade follows rules by street type, taken from Lagos street photos: most selling happens in the shop fronts, with goods tables, crates and baskets set out against the wall of some shops; kerbside stalls come in small clusters at junctions, market entrances and bus stops, with gaps between them, and each cluster mixes umbrella stalls, bare tables and traders with goods on the ground; main roads get fewer, smaller clusters and residential streets none, only everyday life such as a car on a house apron, a chair and crate where someone sits, potted plants or a water drum; a stall is only placed where a walking line is still left behind it. The numbers sit under `props.trade` in `pack.json`, so another city can tune them. `props/` holds the refined GLB props and `textures/` the tiling textures. `tools/prepare_lagos_pack.py` rebuilds the props from their sources: it joins parts, turns each prop to face +X, scales it to real size, puts the origin at the bottom centre (or the back face at the wall for kit pieces), cuts the polygon count, repaints it and exports it. `tools/prepare_textures.py` turns scanned PBR sets into the pack's textures: corrugated sheets are turned to run down the roof slope and walls are made near neutral so each building's colour shows through. `tools/get_sources.sh` downloads both kinds of source.
-
-## Status
-
-Version 0.6. Works end to end on Balogun Market, Lagos Island. New in 0.6: landmark shape kits with photo-guided templates for places across Nigeria, and street trade placed by street type instead of a line of umbrellas. New in 0.5: buses, okadas parked in lines, more car models, scanned shade trees, plantain, bushes and potted plants, market stalls laid out as umbrella, table, goods and chair, two-sided roadside billboards with lights, painted adverts on side walls, shop signs over shop bays, clean scanned plaster with dirt at the base and rain streaks from roof edges and sills, deeper window openings with concrete sills and surrounds, compound walls with iron gates, grass verges and patches, open concrete drains with cover slabs, potholes, litter in the gutters, and water with ripples and reflections. Next:
-
-- road markings at junctions and bus stops
-- a three.js viewer that streams the chunks
-
-## Map data
-
-Map data from Overture Maps Foundation and OpenStreetMap contributors (ODbL). Elevation from Copernicus GLO-30. Building heights from Google Open Buildings 2.5D Temporal (CC BY 4.0) and JRC GHS-BUILT-H (CC BY 4.0).
+Terrakiln is released under the [MIT License](LICENSE).

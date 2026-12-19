@@ -267,7 +267,7 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
                relayout: bool | None = None, night: bool = False, flythrough: float = 0.0,
                fly_target: str | None = None, fly_spec: dict | None = None, light: dict | None = None,
-               log=print) -> dict:
+               reuse_geometry: bool = False, log=print) -> dict:
     t0 = time.time()
     folder = area_dir(slug)
     if not pack:  # pick the region's pack from where the area is on earth
@@ -320,61 +320,72 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
     photo_tex = _photo_textures(layout, photos_dir, log)
     log("[2/4] geometry")
     buffers = out / "buffers"
-    if buffers.exists():
-        shutil.rmtree(buffers)
-    facades = []
-    photo_regions = load_stylepack(pack).cfg.get("photo_regions", ["lagos"])
-    if layout.get("photo_facades", True):
-        from .facades import prepare as prepare_facades
-        facades = prepare_facades(photos_dir, log, regions=photo_regions)
-    goods = None
-    if layout.get("shop_stock", True):   # real 3D shelves of stock and hung garments, by region
-        from .geometry import shop_stock
-        goods = shop_stock(photo_regions)
-    views = views or pick_views(layout)
-    # a landmark's signs go on the face its front view looks at
-    by_id = {b["id"]: b for b in layout["buildings"]}
-    for v in views:
-        if v.get("name", "").startswith("front_") and v.get("building") in by_id:
-            dx, dy = v["loc"][0] - v["look_at"][0], v["loc"][1] - v["look_at"][1]
-            L = (dx * dx + dy * dy) ** 0.5
-            if L > 1:
-                by_id[v["building"]]["_sign_normal"] = [dx / L, dy / L]
-    manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades, goods=goods)
-    if render or flythrough:  # a wide satellite photo for the ground past the build's edge
-        from .fetch import Area
-        from .imagery import context_image
-        try:
-            manifest["context"] = context_image(folder / "raw", Area.load(folder).bbox, layout["epsg"],
-                                                layout["origin_lonlat"], log=log)
-        except Exception as ex:
-            log(f"  horizon photo skipped ({type(ex).__name__})")
-        sea_rule = (layout.get("street_rules") or {}).get("sea")
-        if sea_rule and layout.get("sea_far"):
+    import hashlib
+    stamp = hashlib.sha1((lp.read_bytes() if lp.exists() else b"") + str(pack).encode()).hexdigest()
+    st = buffers / "stamp.txt"
+    if reuse_geometry and (buffers / "manifest.json").exists() and st.exists() and st.read_text() == stamp:
+        # the same layout and pack as the last build (a new camera shot or light): the chunk
+        # buffers are already right, so go straight to Blender
+        log("  geometry unchanged since the last build: reusing it")
+        manifest = json.loads((buffers / "manifest.json").read_text())
+        views = views or pick_views(layout)
+    else:
+        if buffers.exists():
+            shutil.rmtree(buffers)
+        facades = []
+        photo_regions = load_stylepack(pack).cfg.get("photo_regions", ["lagos"])
+        if layout.get("photo_facades", True):
+            from .facades import prepare as prepare_facades
+            facades = prepare_facades(photos_dir, log, regions=photo_regions)
+        goods = None
+        if layout.get("shop_stock", True):   # real 3D shelves of stock and hung garments, by region
+            from .geometry import shop_stock
+            goods = shop_stock(photo_regions)
+        views = views or pick_views(layout)
+        # a landmark's signs go on the face its front view looks at
+        by_id = {b["id"]: b for b in layout["buildings"]}
+        for v in views:
+            if v.get("name", "").startswith("front_") and v.get("building") in by_id:
+                dx, dy = v["loc"][0] - v["look_at"][0], v["loc"][1] - v["look_at"][1]
+                L = (dx * dx + dy * dy) ** 0.5
+                if L > 1:
+                    by_id[v["building"]]["_sign_normal"] = [dx / L, dy / L]
+        manifest = build_chunks(layout, buffers, photo_tex, log=log, facades=facades, goods=goods)
+        if render or flythrough:  # a wide satellite photo for the ground past the build's edge
+            from .fetch import Area
+            from .imagery import context_image
             try:
-                from .geometry import far_sea_mesh
-                path = far_sea_mesh(layout, buffers / "context_sea.npz")
-                if path:
-                    manifest.setdefault("context", {})["sea_mesh"] = str(path)
+                manifest["context"] = context_image(folder / "raw", Area.load(folder).bbox, layout["epsg"],
+                                                    layout["origin_lonlat"], log=log)
             except Exception as ex:
-                log(f"  open sea past the edge skipped ({type(ex).__name__}: {ex})")
-        # a skyline needs the city around it standing, not a flat photo that reads as sea
-        rules = layout.get("street_rules") or {}
-        want = rules.get("context_city")
-        if want is None:
-            want = any((b.get("height") or 0) >= 60 for b in layout["buildings"])
-        if want:
-            try:
-                from .context_city import context_buildings, context_city_mesh
-                from .fetch import Area
-                rows = context_buildings(folder, Area.load(folder).bbox, log=log)
-                path = context_city_mesh(layout, rows, buffers / "context_city.npz")
-                if path:
-                    manifest.setdefault("context", {})["city_mesh"] = str(path)
-            except Exception as ex:
-                log(f"  context city skipped ({type(ex).__name__}: {ex})")
-    manifest["night"] = (layout.get("street_rules") or {}).get("night") or {}
-    (buffers / "manifest.json").write_text(json.dumps(manifest))
+                log(f"  horizon photo skipped ({type(ex).__name__})")
+            sea_rule = (layout.get("street_rules") or {}).get("sea")
+            if sea_rule and layout.get("sea_far"):
+                try:
+                    from .geometry import far_sea_mesh
+                    path = far_sea_mesh(layout, buffers / "context_sea.npz")
+                    if path:
+                        manifest.setdefault("context", {})["sea_mesh"] = str(path)
+                except Exception as ex:
+                    log(f"  open sea past the edge skipped ({type(ex).__name__}: {ex})")
+            # a skyline needs the city around it standing, not a flat photo that reads as sea
+            rules = layout.get("street_rules") or {}
+            want = rules.get("context_city")
+            if want is None:
+                want = any((b.get("height") or 0) >= 60 for b in layout["buildings"])
+            if want:
+                try:
+                    from .context_city import context_buildings, context_city_mesh
+                    from .fetch import Area
+                    rows = context_buildings(folder, Area.load(folder).bbox, log=log)
+                    path = context_city_mesh(layout, rows, buffers / "context_city.npz")
+                    if path:
+                        manifest.setdefault("context", {})["city_mesh"] = str(path)
+                except Exception as ex:
+                    log(f"  context city skipped ({type(ex).__name__}: {ex})")
+        manifest["night"] = (layout.get("street_rules") or {}).get("night") or {}
+        (buffers / "manifest.json").write_text(json.dumps(manifest))
+        st.write_text(stamp)
     (out / "views.json").write_text(json.dumps(views, indent=1))
     log("[3/4] Blender: meshes, materials, props" + (", GLB export" if export else "") + (", previews" if render else ""))
     cmd = blender_command() + ["--chunks", str(buffers), "--pack", str(load_stylepack(pack).blender_dir(out / "pack")),
