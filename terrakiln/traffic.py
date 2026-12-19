@@ -64,9 +64,13 @@ def boats(water_polys, sea, terrain, rules, rng) -> list:
             f = str(rng.choice(names))
             L, B = BOATS[f]
             hull = _hull(p.x, p.y, h, L, B)
-            if not safe.contains(hull) or any(hull.buffer(8).intersects(o) for o in hulls):
+            # the water it will sail over in the next half minute stays clear of every other
+            # boat's, so boats moving on a film or in a game never sail into each other
+            run = BOAT_RUN
+            swept = _hull(p.x + math.cos(h) * run / 2, p.y + math.sin(h) * run / 2, h, L + run, B)
+            if not safe.contains(hull) or any(swept.buffer(8).intersects(o) for o in hulls):
                 continue
-            hulls.append(hull)
+            hulls.append(swept)
             out.append({"file": f, "x": round(p.x, 2), "y": round(p.y, 2), "z": round(zl, 2),
                         "heading": round(h, 3), "scale": 1.0})
             want -= 1
@@ -138,6 +142,7 @@ def deck_top(e, terrain):
 
 
 PATH_STEP, PATH_STEPS = 4.0, 18    # 68 m of lane ahead of each vehicle
+BOAT_RUN = 90.0                     # metres of water ahead kept clear for each boat
 JUNCTION_CLEAR = 7.0                # metres kept clear before a road line's end (its junction)
 MIN_LANE_OFF = 1.6                  # a lane's centre at least this far from the road's middle
 
