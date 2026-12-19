@@ -138,6 +138,8 @@ def deck_top(e, terrain):
 
 
 PATH_STEP, PATH_STEPS = 4.0, 18    # 68 m of lane ahead of each vehicle
+JUNCTION_CLEAR = 7.0                # metres kept clear before a road line's end (its junction)
+MIN_LANE_OFF = 1.6                  # a lane's centre at least this far from the road's middle
 
 
 def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, taken=()) -> list:
@@ -194,7 +196,7 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
         else:
             n_lanes = LANES_EACH_WAY.get(cls, 1)
             lw = width / 2 / n_lanes
-            offs = [(k + 0.5) * lw for k in range(n_lanes)]
+            offs = [max((k + 0.5) * lw, MIN_LANE_OFF) for k in range(n_lanes)]   # room to pass oncoming
         for off in offs:
             d = float(rng.uniform(1, mean_gap))
             while d < line.length - 3:
@@ -203,6 +205,9 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
                 dm = d + L / 2 if sign > 0 else line.length - d - L / 2
                 if not 2 < dm < line.length - 2:
                     break
+                if not JUNCTION_CLEAR < dm < line.length - JUNCTION_CLEAR:   # keep the junction itself clear
+                    d += L + 2.0
+                    continue
                 a, b = line.interpolate(dm - 1.5), line.interpolate(dm + 1.5)
                 h = math.atan2(b.y - a.y, b.x - a.x)
                 nx, ny = -math.sin(h), math.cos(h)       # left of the line's direction
@@ -224,8 +229,8 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
                     path = []
                     for k in range(PATH_STEPS):
                         dk = dm + sign * PATH_STEP * k
-                        if not 0.5 < dk < line.length - 0.5:
-                            break
+                        if not JUNCTION_CLEAR - 1.0 < dk < line.length - JUNCTION_CLEAR + 1.0:
+                            break   # the lane ends at the stop line before the junction
                         a2, b2 = line.interpolate(max(0.0, dk - 1.5)), line.interpolate(min(line.length, dk + 1.5))
                         h2 = math.atan2(b2.y - a2.y, b2.x - a2.x)
                         q = line.interpolate(dk)

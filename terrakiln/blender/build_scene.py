@@ -1221,27 +1221,72 @@ def render_flythrough(spec, cam, out: Path, samples: int):
                            speed[k], h))
     ease = spec.get("ease", True)
     t0 = time.time()
-    for i in range(*(rng_ or (0, n))):
-        sec = (i + spec.get("start_frame", 0)) / fps
-        for ob, p0, vx, vy, pth, v, h0 in movers:
+    # each mover keeps its own distance driven; a car with another just ahead of it in its lane
+    # or across a junction waits, so traffic queues instead of driving through itself
+    first = spec.get("start_frame", 0) + (rng_[0] if rng_ else 0)
+    vel = np.array([m[5] / fps for m in movers])
+    # a car whose lane ends waits there, at the stop line before the junction
+    ends = np.array([m[4][1][-1] if m[4] is not None else np.inf for m in movers])
+    prog = np.minimum(vel * first, ends)
+
+    def place(dists):
+        P = np.zeros((len(movers), 2)); Hh = np.zeros(len(movers)); Z = np.zeros(len(movers))
+        for k, (ob, p0, vx, vy, pth, v, h0) in enumerate(movers):
             if pth is None:
-                ob.location = (p0.x + vx * sec, p0.y + vy * sec, p0.z)
+                t_ = dists[k] / max(v, 1e-6)
+                P[k] = (p0.x + vx * t_, p0.y + vy * t_); Hh[k] = h0; Z[k] = p0.z
                 continue
-            a_, sd = pth   # follow the lane: position, height and heading from its path
-            dd = v * sec
+            a_, sd = pth
+            dd = dists[k]
             if dd <= sd[-1]:
-                x_ = float(np.interp(dd, sd, a_[:, 0])); y_ = float(np.interp(dd, sd, a_[:, 1]))
-                z_ = float(np.interp(dd, sd, a_[:, 2]))
+                P[k] = (np.interp(dd, sd, a_[:, 0]), np.interp(dd, sd, a_[:, 1]))
+                Z[k] = np.interp(dd, sd, a_[:, 2])
                 d2 = min(dd + 2.0, sd[-1]); d1 = max(d2 - 4.0, 0.0)
-                hx = float(np.interp(d2, sd, a_[:, 0]) - np.interp(d1, sd, a_[:, 0]))
-                hy = float(np.interp(d2, sd, a_[:, 1]) - np.interp(d1, sd, a_[:, 1]))
-                hh = math.atan2(hy, hx) if hx or hy else h0
-            else:          # past the end of the lane we know: carry on straight
+                hx = np.interp(d2, sd, a_[:, 0]) - np.interp(d1, sd, a_[:, 0])
+                hy = np.interp(d2, sd, a_[:, 1]) - np.interp(d1, sd, a_[:, 1])
+                Hh[k] = math.atan2(hy, hx) if (hx or hy) else h0
+            else:
                 hh = math.atan2(a_[-1, 1] - a_[-2, 1], a_[-1, 0] - a_[-2, 0])
                 e = dd - sd[-1]
-                x_, y_, z_ = a_[-1, 0] + math.cos(hh) * e, a_[-1, 1] + math.sin(hh) * e, a_[-1, 2]
-            ob.location = (x_, y_, z_)
-            ob.rotation_euler = (0, 0, hh)
+                P[k] = (a_[-1, 0] + math.cos(hh) * e, a_[-1, 1] + math.sin(hh) * e); Z[k] = a_[-1, 2]; Hh[k] = hh
+        return P, Hh, Z
+
+    # who queues, and how far ahead and to the side they keep clear (cars and buses, boats)
+    clear = {"traffic": (6.0, 2.3), "boat": (90.0, 22.0)}
+    road = np.array([m[0].get("tk_kind") in clear for m in movers])
+    reach = np.array([clear.get(m[0].get("tk_kind"), (0, 0))[0] for m in movers])
+    width = np.array([clear.get(m[0].get("tk_kind"), (0, 0))[1] for m in movers])
+    kinds = np.array([m[0].get("tk_kind") or "" for m in movers])
+    for i in range(*(rng_ or (0, n))):
+        if i > (rng_[0] if rng_ else 0):
+            want = np.minimum(prog + vel, ends)
+            P, Hh, _ = place(want)
+            idx = np.where(road)[0]
+            if len(idx) > 1:
+                Q = P[idx]; dx = Q[None, :, 0] - Q[:, None, 0]; dy = Q[None, :, 1] - Q[:, None, 1]
+                c, s_ = np.cos(Hh[idx])[:, None], np.sin(Hh[idx])[:, None]
+                ahead = dx * c + dy * s_; side = np.abs(-dx * s_ + dy * c)
+                hit = (ahead > 0.5) & (ahead < reach[idx][:, None]) & (side < width[idx][:, None])
+                # crossing a junction: another vehicle close in front, going across, also stops us
+                Hc = Hh[idx]
+                cross = np.abs(np.cos(Hc[:, None] - Hc[None, :])) < 0.75
+                dist = np.hypot(dx, dy)
+                hit |= cross & (ahead > 1.0) & (dist < 0.9 * reach[idx][:, None])
+                # when two would wait for each other, one of them goes first so neither is stuck
+                both = hit & hit.T
+                order = np.arange(len(idx))
+                hit &= ~(both & (order[:, None] < order[None, :]))
+                hit &= kinds[idx][:, None] == kinds[idx][None, :]
+                np.fill_diagonal(hit, False)
+                blocked = np.zeros(len(movers), bool); blocked[idx] = hit.any(1)
+            else:
+                blocked = np.zeros(len(movers), bool)
+            prog = np.where(blocked, prog, want)
+        P, Hh, Z = place(prog)
+        for k, m in enumerate(movers):
+            m[0].location = (float(P[k, 0]), float(P[k, 1]), float(Z[k]))
+            if m[4] is not None:
+                m[0].rotation_euler = (0, 0, float(Hh[k]))
         t = i / max(n - 1, 1)
         if ease:
             t = t * t * (3 - 2 * t)   # ease in and out
