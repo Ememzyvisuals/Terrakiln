@@ -1,4 +1,5 @@
-"""Shop signs, billboard adverts and wall grime for the Lagos style pack.
+"""Shop signs, billboard adverts and wall grime for the Lagos style pack, and the signs and wall
+adverts of the other African packs (--set accra, east_africa, johannesburg, north_africa).
 
 Everything here is made-up: shop names, brands and slogans are invented so no real business
 or trademark appears in a generated city. Fonts are free display faces (Anton, Bebas Neue,
@@ -44,6 +45,90 @@ ADS = [  # background top, background bottom, headline colour, accent, headline,
 ]
 
 
+# Each set keeps the Lagos order, because the builder picks a sign by what the shop sells:
+# 0 provisions, 1 phones, 2 chemist, 3 money agent, 4 hair salon, 5 food, 6 electricals,
+# 7 building materials, 8 spare parts, 9 fabrics, 10 barber, 11 tailor. Names are invented.
+CITY_SIGNS = {
+    "accra": [
+        ("#1f4e9c", "#ffffff", "#f2c230", "AUNTIE AKOS PROVISION STORE", "WHOLESALE AND RETAIL"),
+        ("#ffffff", "#c8302b", "#1f4e9c", "GOD IS KING PHONES", "ACCESSORIES  REPAIRS  CHARGING"),
+        ("#2e7d32", "#ffffff", "#ffffff", "NYAME DUA CHEMICAL SELLERS", "DRUGS  TOILETRIES  BABY PRODUCTS"),
+        ("#f2c230", "#111111", "#c8302b", "MOBILE MONEY AGENT", "CASH IN  CASH OUT  AIRTIME  BUNDLES"),
+        ("#8e1f5c", "#ffffff", "#f6d1e4", "ABENA'S HAIR AND BEAUTY", "BRAIDS  WEAVING  MAKE UP"),
+        ("#ffffff", "#1f4e9c", "#e5671e", "MAAME YAA CHOP BAR", "FUFU  BANKU  KENKEY  WAAKYE"),
+        ("#c8302b", "#ffffff", "#f2c230", "BLESSED HANDS ELECTRICALS", "CABLES  BULBS  SWITCHES  FANS"),
+        ("#111111", "#f2c230", "#f2c230", "KWAME AND SONS ENTERPRISE", "BUILDING MATERIALS  PAINT  TILES"),
+        ("#e5671e", "#ffffff", "#111111", "KOFI ADJEI SPARE PARTS", "HOME USED AND NEW PARTS"),
+        ("#ffffff", "#2e7d32", "#c8302b", "OBAAPA FABRICS", "KENTE  WAX PRINT  LACE"),
+        ("#3f6c9e", "#ffffff", "#ffffff", "SHARP CUT BARBERING SHOP", "CUT  DYE  SHAVE"),
+        ("#f0e2c4", "#5b2a1a", "#5b2a1a", "NANA ESI FASHION HOME", "MALE AND FEMALE TAILORING"),
+    ],
+    "east_africa": [
+        ("#1f4e9c", "#ffffff", "#f2c230", "MAMA WANJIKU SHOP", "JUMLA NA REJAREJA"),
+        ("#ffffff", "#c8302b", "#1f4e9c", "BARAKA PHONES", "ACCESSORIES  REPAIRS  CHARGING"),
+        ("#2e7d32", "#ffffff", "#ffffff", "AFYA BORA CHEMIST", "DRUGS  TOILETRIES  BABY PRODUCTS"),
+        ("#f2c230", "#111111", "#2e7d32", "MOBILE MONEY AGENT", "DEPOSIT  WITHDRAW  AIRTIME"),
+        ("#8e1f5c", "#ffffff", "#f6d1e4", "NYAMBURA BEAUTY PARLOUR", "BRAIDS  WEAVING  MAKE UP"),
+        ("#ffffff", "#1f4e9c", "#e5671e", "AMANI HOTEL", "CHAI  CHAPATI  NYAMA CHOMA  UGALI"),
+        ("#c8302b", "#ffffff", "#f2c230", "NURU ELECTRICALS", "CABLES  BULBS  SWITCHES  FANS"),
+        ("#111111", "#f2c230", "#f2c230", "KAMAU HARDWARE", "CEMENT  MABATI  PAINT  TILES"),
+        ("#e5671e", "#ffffff", "#111111", "OTIENO MOTOR SPARES", "NEW AND EX JAPAN PARTS"),
+        ("#ffffff", "#2e7d32", "#c8302b", "ZAWADI FABRICS", "KITENGE  KANGA  LESSO"),
+        ("#3f6c9e", "#ffffff", "#ffffff", "SMART LOOK KINYOZI", "CUT  DYE  SHAVE"),
+        ("#f0e2c4", "#5b2a1a", "#5b2a1a", "WANJIRU TAILORS", "MALE AND FEMALE FASHION"),
+    ],
+    "johannesburg": [
+        ("#1f4e9c", "#ffffff", "#f2c230", "THABO'S SPAZA SHOP", "GROCERIES  COLD DRINKS  AIRTIME"),
+        ("#ffffff", "#c8302b", "#1f4e9c", "MZANSI CELL REPAIRS", "PHONES  ACCESSORIES  CHARGING"),
+        ("#2e7d32", "#ffffff", "#ffffff", "HEALTHY LIFE PHARMACY", "MEDICINE  TOILETRIES  BABY CARE"),
+        ("#f2c230", "#111111", "#c8302b", "CASH SEND", "SEND MONEY  AIRTIME  ELECTRICITY"),
+        ("#8e1f5c", "#ffffff", "#f6d1e4", "NOMSA'S HAIR STUDIO", "BRAIDS  WEAVES  NAILS"),
+        ("#ffffff", "#1f4e9c", "#e5671e", "KASI KOTA KITCHEN", "KOTA  BUNNY CHOW  PAP AND VLEIS"),
+        ("#c8302b", "#ffffff", "#f2c230", "UBUNTU ELECTRICAL", "CABLES  GLOBES  PLUGS  FANS"),
+        ("#111111", "#f2c230", "#f2c230", "SIPHO BUILDING SUPPLIES", "CEMENT  BRICKS  PAINT  TILES"),
+        ("#e5671e", "#ffffff", "#111111", "JOZI AUTO SPARES", "NEW AND USED PARTS"),
+        ("#ffffff", "#2e7d32", "#c8302b", "LERATO FABRICS", "SHWESHWE  PRINTS  LACE"),
+        ("#3f6c9e", "#ffffff", "#ffffff", "FRESH CUTZ BARBER", "CUT  DYE  SHAVE"),
+        ("#f0e2c4", "#5b2a1a", "#5b2a1a", "ZANELE TAILORING", "ALTERATIONS  SUITS  DRESSES"),
+    ],
+    "north_africa": [
+        ("#1f4e9c", "#ffffff", "#f2c230", "بقالة الأمانة", "جملة وقطاعي"),
+        ("#ffffff", "#c8302b", "#1f4e9c", "النور للموبايل", "إكسسوارات  صيانة  شحن"),
+        ("#2e7d32", "#ffffff", "#ffffff", "صيدلية الشفاء", "أدوية  مستحضرات تجميل"),
+        ("#f2c230", "#111111", "#c8302b", "شحن رصيد وتحويل", "كروت شحن  فواتير"),
+        ("#8e1f5c", "#ffffff", "#f6d1e4", "كوافير ليلى", "شعر  مكياج  عرائس"),
+        ("#ffffff", "#1f4e9c", "#e5671e", "فول وطعمية الحاج محمود", "فول  طعمية  كشري"),
+        ("#c8302b", "#ffffff", "#f2c230", "الأمل للأدوات الكهربائية", "كابلات  لمبات  مراوح"),
+        ("#111111", "#f2c230", "#f2c230", "مواد بناء الحمد", "أسمنت  حديد  دهانات  سيراميك"),
+        ("#e5671e", "#ffffff", "#111111", "قطع غيار العربي", "جديد ومستعمل"),
+        ("#ffffff", "#2e7d32", "#c8302b", "أقمشة الزهراء", "قطن  كتان  دانتيل"),
+        ("#3f6c9e", "#ffffff", "#ffffff", "حلاق الأناقة", "حلاقة  صبغة  ذقن"),
+        ("#f0e2c4", "#5b2a1a", "#5b2a1a", "ترزي الحرية", "تفصيل رجالي وحريمي"),
+    ],
+}
+# wall adverts: the same pictures (car, paint, water, network, cooking, building), local words
+CITY_ADS = {
+    "accra": ["HOME USED CARS", "TOP COAT PAINTS", "FRESHLINE", "GHANET 5G", "MAAME'S POT", "KWAME BUILDERS MART"],
+    "east_africa": ["EX JAPAN CARS", "RANGI BORA PAINTS", "FRESHLINE", "KENET 5G", "JIKO LA MAMA", "KAMAU BUILDERS MART"],
+    "johannesburg": ["PRE OWNED CARS", "SUNVELD PAINTS", "FRESHLINE", "MZANSINET 5G", "GOGO'S POT", "SIPHO BUILD IT"],
+    "north_africa": ["سيارات مستعملة", "دهانات النيل", "FRESHLINE", "نت مصر", "طبيخ ماما", "مواد بناء الحمد"],
+}
+CITY_AD_LINES = {
+    "accra": ["CLEAN AND DUTY PAID  EASY PAYMENT", None, None, "FAST DATA FOR EVERYBODY, EVERYWHERE", "SEASONING  THE TASTE OF HOME COOKING",
+              "CEMENT  IRON RODS  ROOFING SHEETS  TILES"],
+    "east_africa": ["CLEAN AND DUTY PAID  EASY PAYMENT", "RANGI INAYODUMU", None, "DATA YA HARAKA KILA MAHALI", "VIUNGO VYA PISHI LA NYUMBANI",
+                    "CEMENT  MABATI  ROOFING  TILES"],
+    "johannesburg": ["FINANCE AVAILABLE  ALL CREDIT WELCOME", None, None, "FAST DATA FOR EVERYBODY, EVERYWHERE", None,
+                     "CEMENT  BRICKS  ROOF TILES  PAINT"],
+    "north_africa": ["تقسيط مريح", "ألوان تدوم", None, "إنترنت سريع لكل الناس", "طعم أكل البيت", "أسمنت  حديد  سيراميك"],
+}
+ARABIC_FONT = "Cairo-Bold.ttf"
+
+
+def _arabic(text):
+    return any("\u0600" <= ch <= "\u06ff" for ch in text)
+
+
 def hexc(h):
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
@@ -54,6 +139,8 @@ def font(fonts: Path, name, size):
 
 
 def fit(draw, text, fonts, name, max_w, max_h):
+    if _arabic(text):
+        name = ARABIC_FONT
     s = max_h
     while s > 8:
         f = font(fonts, name, s)
@@ -191,7 +278,13 @@ def main():
     ap.add_argument("--fonts", required=True)
     ap.add_argument("--pack", required=True)
     ap.add_argument("--car")
+    ap.add_argument("--set", default="lagos", help="lagos, " + ", ".join(CITY_SIGNS))
     a = ap.parse_args()
+    global SIGNS, ADS
+    if a.set != "lagos":
+        SIGNS = CITY_SIGNS[a.set]
+        ADS = [(t, b, f, c, CITY_ADS[a.set][k], CITY_AD_LINES[a.set][k] or line, kind)
+               for k, (t, b, f, c, head, line, kind) in enumerate(ADS)]
     fonts, tex = Path(a.fonts), Path(a.pack) / "textures"
     rng = np.random.default_rng(11)
     worn = np.asarray(Image.open(Path(a.src) / WORN).convert("L"), np.float32) / 255
@@ -213,6 +306,9 @@ def main():
         age(ad, worn, rng, 0.05).save(out / f"ad_{k}.jpg", quality=90)
     atlas.save(tex / "ads_color.jpg", quality=90)
 
+    if a.set != "lagos":
+        print("wrote signs and wall adverts for", a.set)
+        return
     streaks(worn, 1024, 512, True, rng).save(tex / "grime_streak.png")
     streaks(worn, 1024, 256, False, rng).save(tex / "grime_splash.png")
     print("wrote signs, ads and grime decals")

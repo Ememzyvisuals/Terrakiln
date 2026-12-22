@@ -1,0 +1,192 @@
+{
+ "extends": "north_africa",
+ "name": "cairo",
+ "title": "Cairo",
+ "description": "Cairo and Giza (Downtown, Shubra, Imbaba, Faisal, Nasr City): tight rows of six to twelve storey blocks in red brick infill and dusty sand plaster, unfinished top floors with steel bars waiting for the next storey, crowds of satellite dishes on every roof, minarets, black-and-white taxis, white Peugeot service taxis and maroon tuk-tuks in right-hand traffic, dust on every surface.",
+ "floors_by_area": [
+  [
+   45,
+   [
+    2,
+    3
+   ]
+  ],
+  [
+   140,
+   [
+    4,
+    5,
+    6
+   ]
+  ],
+  [
+   320,
+   [
+    5,
+    7,
+    9
+   ]
+  ],
+  [
+   1200,
+   [
+    7,
+    9,
+    12
+   ]
+  ],
+  [
+   100000,
+   [
+    10,
+    14,
+    20
+   ]
+  ]
+ ],
+ "floor_height": 3.0,
+ "ground_height": 3.6,
+ "wall_colors": [
+  "#cdb48f",
+  "#d7c2a0",
+  "#bfa27c",
+  "#e2d2b4",
+  "#c29a76",
+  "#d9c8a9",
+  "#b98b6c"
+ ],
+ "style_options": {
+  "window_styles": [
+   "glass_bars",
+   "louvre_bars",
+   "glass"
+  ],
+  "balconies": [
+   "every_floor",
+   "top_floor",
+   "none"
+  ],
+  "water_tank_chance": 0.15,
+  "grime": [
+   0.25,
+   0.55
+  ],
+  "sign_chance": 0.25,
+  "awnings": [
+   "fabric",
+   "none"
+  ],
+  "wall_ads": true
+ },
+ "street_rules": {
+  "wall_textures": [
+   [
+    "wall2",
+    0.45
+   ],
+   [
+    "wall3",
+    0.35
+   ],
+   [
+    "plaster",
+    0.2
+   ]
+  ],
+  "compound_walls": false,
+  "roof_dishes": {
+   "file": "sat_dish.glb",
+   "count": [
+    2,
+    7
+   ],
+   "min_area": 60
+  },
+  "rebar_stubs": {
+   "chance": 0.55,
+   "min_floors": 3
+  },
+  "traffic": {
+   "side": "right",
+   "busy": 2.4,
+   "bus_share": 0.05,
+   "others": [
+    [
+     "taxi_cairo.glb",
+     0.16
+    ],
+    [
+     "service_taxi.glb",
+     0.08
+    ],
+    [
+     "tuktuk.glb",
+     0.1
+    ]
+   ]
+  },
+  "night": {
+   "lit_fracs": [
+    0.35,
+    0.5,
+    0.65,
+    0.8
+   ],
+   "lit_warm": [
+    0.2,
+    0.6
+   ],
+   "streetlight_off": 0.1,
+   "streetlight_sodium": 0.3,
+   "gate_bulbs": 0.2,
+   "city_glow": [
+    0.1,
+    0.085,
+    0.06
+   ]
+  }
+ },
+ "props": {
+  "danfo": null,
+  "keke": {
+   "files": [
+    "tuktuk.glb"
+   ],
+   "per_100m": {
+    "tertiary": 0.6,
+    "residential": 0.7,
+    "unclassified": 0.6,
+    "service": 0.3
+   }
+  },
+  "taxi": {
+   "files": [
+    "taxi_cairo.glb",
+    "taxi_cairo.glb",
+    "service_taxi.glb"
+   ],
+   "per_100m": {
+    "primary": 0.8,
+    "secondary": 0.8,
+    "tertiary": 0.5,
+    "residential": 0.4
+   }
+  },
+  "car": {
+   "files": [
+    "car_corolla_grey.glb",
+    "car_camry_white.glb",
+    "car_camry_silver.glb",
+    "car_corolla_red.glb",
+    "car_camry_black.glb"
+   ],
+   "per_100m": {
+    "residential": 1.6,
+    "unclassified": 1.2,
+    "service": 0.8,
+    "tertiary": 1.0,
+    "secondary": 0.7
+   }
+  }
+ }
+}

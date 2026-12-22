@@ -1,0 +1,170 @@
+{
+ "extends": "lagos",
+ "name": "accra",
+ "title": "Accra",
+ "description": "Accra and Greater Accra (Adabraka, Osu, Kaneshie, Madina, Nima): one to three storey compound houses and shop rows in bright painted plaster over a dark painted base band, long-span aluminium roofs in blue, red and green beside old zinc, trotros in faded cream, blue and green, taxis with their yellow corners, kiosks and street stalls, right-hand traffic.",
+ "wall_colors": [
+  "#f1e7c9",
+  "#f3d98a",
+  "#cfe0b8",
+  "#b9d4e6",
+  "#f1c9c4",
+  "#f4f1e8",
+  "#e8cfa6",
+  "#d6e3d0",
+  "#e9b991"
+ ],
+ "base_colors": [
+  "#7a3f2e",
+  "#4f5b4a",
+  "#3f4f63",
+  "#8a5a2b"
+ ],
+ "floors_by_area": [
+  [
+   45,
+   [
+    1
+   ]
+  ],
+  [
+   140,
+   [
+    1,
+    1,
+    2
+   ]
+  ],
+  [
+   320,
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  [
+   1200,
+   [
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   100000,
+   [
+    4,
+    6,
+    9
+   ]
+  ]
+ ],
+ "style_options": {
+  "roof_colors": [
+   "#3d6488",
+   "#87392f",
+   "#4a6b4a",
+   "#3d6488",
+   "galvanised",
+   "rusty"
+  ],
+  "water_tank_chance": 0.45,
+  "grime": [
+   0.12,
+   0.38
+  ]
+ },
+ "street_rules": {
+  "traffic": {
+   "side": "right",
+   "busy": 1.8,
+   "bus_share": 0.0,
+   "others": [
+    [
+     "trotro_cream.glb",
+     0.09
+    ],
+    [
+     "trotro_blue.glb",
+     0.07
+    ],
+    [
+     "trotro_green.glb",
+     0.05
+    ],
+    [
+     "trotro_crafter.glb",
+     0.05
+    ],
+    [
+     "taxi_accra_red.glb",
+     0.08
+    ],
+    [
+     "taxi_accra_blue.glb",
+     0.06
+    ],
+    [
+     "taxi_accra_grey.glb",
+     0.07
+    ]
+   ]
+  },
+  "rebar_stubs": {
+   "chance": 0.3,
+   "min_floors": 2
+  }
+ },
+ "props": {
+  "danfo": {
+   "files": [
+    "trotro_cream.glb",
+    "trotro_blue.glb",
+    "trotro_green.glb",
+    "trotro_crafter.glb"
+   ],
+   "per_100m": {
+    "primary": 1.2,
+    "secondary": 1.0,
+    "tertiary": 0.7
+   }
+  },
+  "bus": null,
+  "taxi": {
+   "files": [
+    "taxi_accra_red.glb",
+    "taxi_accra_blue.glb",
+    "taxi_accra_grey.glb"
+   ],
+   "per_100m": {
+    "primary": 0.7,
+    "secondary": 0.7,
+    "tertiary": 0.4,
+    "residential": 0.3
+   }
+  },
+  "okada": {
+   "per_100m": {
+    "primary": 0.15,
+    "secondary": 0.25,
+    "tertiary": 0.3,
+    "residential": 0.2,
+    "unclassified": 0.2
+   }
+  },
+  "keke": {
+   "files": [
+    "cargo_keke.glb",
+    "keke.glb"
+   ],
+   "per_100m": {
+    "secondary": 0.2,
+    "tertiary": 0.35,
+    "residential": 0.3,
+    "unclassified": 0.3
+   }
+  },
+  "billboard": null
+ }
+}

@@ -46,6 +46,8 @@ stylepacks/<name>/
   sky.hdr        optional photographed sky for the region
 ```
 
+To give a city its own pack from scratch, follow [docs/adding-a-city.md](docs/adding-a-city.md).
+
 1. **Find the pack your place uses.** `terrakiln/stylepacks/regions.json` maps city boxes, countries and world regions to packs. A city with a look of its own (like `nyc` inside `north_america`) can get its own pack that `extends` the regional one and only overrides what differs.
 2. **Collect references.** Street-level photos of ordinary streets, not just landmarks: wall colours, window and door styles, roofs, shop fronts and signs, what people sell, which cars and buses are common, what the street looks like at night.
 3. **Change the rules, not the output.** Edit `pack.json` (for example `wall_colors`, `style_options`, `street_rules.traffic`, `street_rules.night`, `props`), or add props and textures. Never hand-edit a generated area.

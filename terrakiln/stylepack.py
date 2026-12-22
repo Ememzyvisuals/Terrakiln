@@ -272,6 +272,7 @@ class StylePack:
                         tree_pits.append(Point(x, y).buffer(0.7))
 
         veh = [(k, v) for k, v in P.items() if isinstance(v, dict) and "per_100m" in v]
+        keep_left = ((self.cfg.get("street_rules") or {}).get("traffic") or {}).get("side") == "left"
         for rl in car_lines:
             line, w, cls = rl["line"], rl["width"], rl["class"]
             for kind, spec in veh:
@@ -299,7 +300,8 @@ class StylePack:
                         pt = Point(x, y)
                         if not roads.contains(pt) or not free(pt, rr + 0.2):
                             continue
-                        heading = h if side < 0 else h + math.pi  # drive on the right
+                        # parked the way the traffic on that side drives (left-hand countries too)
+                        heading = (h if side < 0 else h + math.pi) if not keep_left else (h if side > 0 else h + math.pi)
                         if spec.get("angled"):
                             heading += side * rng.uniform(0.5, 0.9)
                         add(kind, pick(spec), x, y, heading, r=rr)

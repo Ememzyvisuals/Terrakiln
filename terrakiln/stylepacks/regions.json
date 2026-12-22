@@ -70,6 +70,46 @@
     6.75
    ],
    "pack": "lagos"
+  },
+  {
+   "name": "Accra",
+   "bbox": [
+    -0.4,
+    5.5,
+    0.05,
+    5.8
+   ],
+   "pack": "accra"
+  },
+  {
+   "name": "Nairobi",
+   "bbox": [
+    36.65,
+    -1.45,
+    37.1,
+    -1.15
+   ],
+   "pack": "nairobi"
+  },
+  {
+   "name": "Johannesburg and Pretoria",
+   "bbox": [
+    27.7,
+    -26.45,
+    28.45,
+    -25.6
+   ],
+   "pack": "johannesburg"
+  },
+  {
+   "name": "Cairo and Giza",
+   "bbox": [
+    31.05,
+    29.9,
+    31.5,
+    30.2
+   ],
+   "pack": "cairo"
   }
  ],
  "countries": {
@@ -188,7 +228,7 @@
   "DZ": "north_africa",
   "TN": "north_africa",
   "LY": "north_africa",
-  "EG": "north_africa",
+  "EG": "cairo",
   "EH": "north_africa",
   "NE": "sahel",
   "ML": "sahel",
@@ -197,7 +237,7 @@
   "SD": "sahel",
   "MR": "sahel",
   "ER": "sahel",
-  "KE": "east_africa",
+  "KE": "nairobi",
   "TZ": "east_africa",
   "UG": "east_africa",
   "ET": "east_africa",
@@ -213,7 +253,7 @@
   "AO": "east_africa",
   "NA": "east_africa",
   "BW": "east_africa",
-  "ZA": "east_africa",
+  "ZA": "johannesburg",
   "LS": "east_africa",
   "SZ": "east_africa",
   "MG": "east_africa",
@@ -235,7 +275,8 @@
   "BH": "gulf",
   "OM": "gulf",
   "GB": "uk_oldtown",
-  "IE": "uk_oldtown"
+  "IE": "uk_oldtown",
+  "GH": "accra"
  },
  "subregions": {
   "Southern Europe": "mediterranean",

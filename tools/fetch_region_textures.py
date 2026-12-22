@@ -26,6 +26,17 @@ REGION_TEXTURES = {
                    "zinc_rust": "roof_slates_03", "paving": "precast_stone_paving",
                    "asphalt": "asphalt_02", "blockwall": "old_stone_wall_02", "roofdeck": "tarred_gravel",
                    "ground": "square_cobblestone"},
+    # Johannesburg: red face brick and painted plaster, charcoal concrete roof tiles and terracotta
+    "johannesburg": {"wall2": "brick_wall_09", "zinc_galv": "grey_roof_01", "zinc_rust": "clay_roof_tiles_02",
+                     "blockwall": "concrete_wall_004", "paving": "concrete_pavement_02"},
+    # Cairo: red brick infill in a concrete frame, dusty sand-coloured plaster, broken concrete roofs
+    "cairo": {"wall2": "brick_wall_006", "wall3": "concrete_wall_008", "roofdeck": "concrete_floor_damaged_01",
+              "paving": "concrete_tiles"},
+    # roofs the map says are tiled or slated, and railway ballast, for every pack (the Lagos pack is
+    # the root every other pack extends; roof pictures turned so the courses run across the slope)
+    "lagos": {"roof_tiles": "clay_roof_tiles_02", "roof_slate": "grey_roof_tiles_02", "ballast": "gravel_stones"},
+    # Nairobi: the grey dressed stone of the city's older blocks
+    "nairobi": {"wall2": "medieval_blocks_02"},
 }
 MAPS = {"Diffuse": "color", "nor_gl": "normal", "Rough": "rough"}
 
@@ -39,7 +50,10 @@ POST = {("nyc", "paving"): {"sat": 0.12, "tiles": 7, "bright": 2.2},
         ("nyc", "wall4"): {"sat": 0.55, "bright": 0.8},
         ("uk_oldtown", "zinc_galv"): {"sat": 0.5, "bright": 0.55},
         ("uk_oldtown", "zinc_rust"): {"sat": 0.5, "bright": 0.5},
-        ("uk_oldtown", "ground"): {"sat": 0.25, "bright": 1.1}}  # grey granite setts, not brown
+        ("uk_oldtown", "ground"): {"sat": 0.25, "bright": 1.1},
+        ("johannesburg", "zinc_galv"): {"sat": 0.4, "bright": 0.7},
+        ("cairo", "wall3"): {"sat": 0.7, "mult": "#d8c4a0", "bright": 0.95},
+        ("nairobi", "wall2"): {"sat": 0.35, "bright": 1.05}}  # grey granite setts, not brown
 
 
 def fetch(pid: str, slot: str, dest: Path, size: int = 1024, post: dict | None = None):
@@ -51,6 +65,15 @@ def fetch(pid: str, slot: str, dest: Path, size: int = 1024, post: dict | None =
         url = files[key]["1k"]["jpg"]["url"]
         img = Image.open(io.BytesIO(requests.get(url, headers=UA, timeout=120).content)).convert("RGB")
         img = img.resize((size, size), Image.LANCZOS)
+        if slot.startswith("roof_"):
+            # roofs map the slope along the picture's width, so the tile rows must run up and down it
+            img = img.transpose(Image.ROTATE_90)
+            if suffix == "normal":   # turn the normals with the picture: (x, y) becomes (-y, x)
+                import numpy as np
+                a = np.asarray(img, dtype=np.float32)
+                r_, g_ = a[..., 0].copy(), a[..., 1].copy()
+                a[..., 0], a[..., 1] = 255 - g_, r_
+                img = Image.fromarray(a.astype(np.uint8))
         if post and suffix == "color":
             from PIL import ImageEnhance, ImageChops
             if "sat" in post:

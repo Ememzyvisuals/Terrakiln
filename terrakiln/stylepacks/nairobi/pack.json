@@ -1,0 +1,186 @@
+{
+ "extends": "east_africa",
+ "name": "nairobi",
+ "title": "Nairobi",
+ "description": "Nairobi (the CBD, Ngara, Eastleigh, Kilimani, Kibera's edges): grey dressed stone and painted plaster blocks of three to eight storeys, red and rusted mabati roofs on low houses, glass towers in the centre, white matatus with the yellow band in left-hand traffic, boda bodas, acacias and jacarandas along the avenues.",
+ "floors_by_area": [
+  [
+   45,
+   [
+    1
+   ]
+  ],
+  [
+   140,
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   320,
+   [
+    2,
+    3,
+    4
+   ]
+  ],
+  [
+   1200,
+   [
+    4,
+    5,
+    7
+   ]
+  ],
+  [
+   100000,
+   [
+    7,
+    10,
+    16
+   ]
+  ]
+ ],
+ "wall_colors": [
+  "#e9e4d8",
+  "#d8d2c3",
+  "#efe6d3",
+  "#c9cfc4",
+  "#e6d6bd",
+  "#f3efe7"
+ ],
+ "style_options": {
+  "roof_colors": [
+   "rusty",
+   "rusty",
+   "#8c3326",
+   "galvanised",
+   "#3d5a7a"
+  ],
+  "water_tank_chance": 0.35,
+  "sign_chance": 0.5,
+  "wall_ads": true
+ },
+ "street_rules": {
+  "wall_textures": [
+   [
+    "plaster",
+    0.6
+   ],
+   [
+    "wall2",
+    0.4
+   ]
+  ],
+  "wall_tops": [
+   [
+    "electric",
+    0.3
+   ],
+   [
+    "none",
+    0.7
+   ]
+  ],
+  "traffic": {
+   "side": "left",
+   "busy": 1.6,
+   "bus_share": 0.05,
+   "others": [
+    [
+     "matatu_hiace.glb",
+     0.14
+    ],
+    [
+     "matatu_crafter.glb",
+     0.08
+    ],
+    [
+     "okada.glb",
+     0.06
+    ]
+   ]
+  },
+  "rebar_stubs": {
+   "chance": 0.15,
+   "min_floors": 3
+  }
+ },
+ "props": {
+  "tree": {
+   "files": [
+    "acacia.glb",
+    "tree_a.glb",
+    "tree_jacaranda.glb",
+    "tree_b.glb"
+   ],
+   "share": 0.6
+  },
+  "street_tree": {
+   "files": [
+    "tree_jacaranda.glb",
+    "acacia.glb"
+   ],
+   "spacing": 14,
+   "kerb_offset": 1.3,
+   "classes": [
+    "primary",
+    "secondary",
+    "tertiary"
+   ],
+   "chance": 0.55,
+   "radius": 1.2,
+   "jitter": 2.0,
+   "scale": [
+    0.8,
+    1.05
+   ]
+  },
+  "danfo": {
+   "files": [
+    "matatu_hiace.glb",
+    "matatu_hiace.glb",
+    "matatu_crafter.glb"
+   ],
+   "per_100m": {
+    "primary": 1.0,
+    "secondary": 0.9,
+    "tertiary": 0.5
+   }
+  },
+  "okada": {
+   "files": [
+    "okada.glb",
+    "motorbike.glb"
+   ],
+   "per_100m": {
+    "primary": 0.3,
+    "secondary": 0.5,
+    "tertiary": 0.6,
+    "residential": 0.3
+   },
+   "kerb_gap": 0.8,
+   "radius": 0.7,
+   "group": 3,
+   "group_step": 1.0,
+   "angled": true
+  },
+  "car": {
+   "files": [
+    "car_corolla_grey.glb",
+    "car_camry_white.glb",
+    "car_camry_silver.glb",
+    "car_corolla_blue.glb",
+    "car_camry_black.glb"
+   ],
+   "per_100m": {
+    "residential": 1.0,
+    "unclassified": 0.8,
+    "service": 0.5,
+    "tertiary": 0.6,
+    "secondary": 0.4
+   }
+  }
+ }
+}
