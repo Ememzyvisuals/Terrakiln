@@ -3188,6 +3188,14 @@ def elevated_for_chunk(layout, cbox, terr, buf, detail=0):
             zs = np.convolve(zp, kern, mode="same")[k:-k]
         zg = terr(c[:, 0], c[:, 1])
         top = zg + np.maximum(zs, 0)
+        # a normal at each point, the average of the pieces either side, so neighbouring pieces of
+        # deck and barrier meet edge to edge on a bend instead of leaving a wedge-shaped gap
+        segd = np.diff(c, axis=0)
+        segn = np.stack([-segd[:, 1], segd[:, 0]], 1) / (np.hypot(*segd.T)[:, None] + 1e-9)
+        NV = np.zeros_like(c)
+        NV[:-1] += segn
+        NV[1:] += segn
+        NV /= (np.hypot(*NV.T)[:, None] + 1e-9)
         for i in range(len(c) - 1):
             a, b = c[i], c[i + 1]
             mid = (a + b) / 2
@@ -3204,20 +3212,19 @@ def elevated_for_chunk(layout, cbox, terr, buf, detail=0):
             u = d / L
             n = np.array([-u[1], u[0]])
             za, zb = top[i], top[i + 1]
-            lo, hi = min(LO[i], LO[i + 1]), max(HI[i], HI[i + 1])
-            if LO[i] > -e["width"] / 2 or LO[i + 1] > -e["width"] / 2:
-                lo = max(LO[i], LO[i + 1])
-            if HI[i] < e["width"] / 2 or HI[i + 1] < e["width"] / 2:
-                hi = min(HI[i], HI[i + 1])
-            wd = hi - lo
+            # the deck's edges at each end of this piece, so the next piece starts exactly where
+            # this one stops (a twin-track deck widens and narrows smoothly, with no steps or holes)
+            la, lb, ha, hb = float(LO[i]), float(LO[i + 1]), float(HI[i]), float(HI[i + 1])
+            wd = (ha - la + hb - lb) / 2
             mat = "asphalt" if e["kind"] == "road" else "concrete"
-            buf.quad(mat, (*(a + n * lo), za), (*(b + n * lo), zb), (*(b + n * hi), zb), (*(a + n * hi), za),
+            A_lo, B_lo, A_hi, B_hi = a + NV[i] * la, b + NV[i + 1] * lb, a + NV[i] * ha, b + NV[i + 1] * hb
+            buf.quad(mat, (*A_lo, za), (*B_lo, zb), (*B_hi, zb), (*A_hi, za),
                      [[0, s[i] / 6], [0, s[i + 1] / 6], [wd / 6, s[i + 1] / 6], [wd / 6, s[i] / 6]], WHITE)
             # underside and sides
-            buf.quad("concrete", (*(a + n * hi), za - 1.0), (*(b + n * hi), zb - 1.0), (*(b + n * lo), zb - 1.0),
-                     (*(a + n * lo), za - 1.0), [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#8c877d"))
-            for sgn, off in ((-1, lo), (1, hi)):
-                p0, p1 = a + n * off, b + n * off
+            buf.quad("concrete", (*A_hi, za - 1.0), (*B_hi, zb - 1.0), (*B_lo, zb - 1.0),
+                     (*A_lo, za - 1.0), [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#8c877d"))
+            for sgn, oa, ob in ((-1, la, lb), (1, ha, hb)):
+                p0, p1 = a + NV[i] * oa, b + NV[i + 1] * ob
                 if sgn > 0:
                     p0, p1 = p1, p0
                     zz0, zz1 = zb, za
@@ -3225,10 +3232,10 @@ def elevated_for_chunk(layout, cbox, terr, buf, detail=0):
                     zz0, zz1 = za, zb
                 buf.quad("concrete", (*p0, zz0 - 1.0), (*p1, zz1 - 1.0), (*p1, zz1 + 0.9), (*p0, zz0 + 0.9),
                          [[0, 0], [L / 3, 0], [L / 3, 0.6], [0, 0.6]], rgb("#c7c1b5"))
-            # barrier inner faces
-            for sgn, off in ((-1, lo), (1, hi)):
-                inner = off - 0.25 * sgn
-                p0, p1 = a + n * inner, b + n * inner
+            # barrier inner faces and tops
+            for sgn, oa, ob in ((-1, la, lb), (1, ha, hb)):
+                ia, ib = oa - 0.25 * sgn, ob - 0.25 * sgn
+                p0, p1 = a + NV[i] * ia, b + NV[i + 1] * ib
                 if sgn < 0:
                     p0, p1 = p1, p0
                     zz0, zz1 = zb, za
@@ -3236,17 +3243,20 @@ def elevated_for_chunk(layout, cbox, terr, buf, detail=0):
                     zz0, zz1 = za, zb
                 buf.quad("concrete", (*p0, zz0), (*p1, zz1), (*p1, zz1 + 0.9), (*p0, zz0 + 0.9),
                          [[0, 0], [L / 3, 0], [L / 3, 0.3], [0, 0.3]], rgb("#bdb7ab"))
-                q0, q1 = a + n * off, b + n * off
-                r0, r1 = a + n * inner, b + n * inner
+                q0, q1 = a + NV[i] * oa, b + NV[i + 1] * ob
+                r0, r1 = a + NV[i] * ia, b + NV[i + 1] * ib
                 if sgn > 0:
                     q0, q1, r0, r1 = r0, r1, q0, q1
                 buf.quad("concrete", (*q0, za + 0.9), (*q1, zb + 0.9), (*r1, zb + 0.9), (*r0, za + 0.9),
                          [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#d2ccc0"))
-                # close the barrier's ends: where the deck edge steps in or out between two pieces
-                # the wall would otherwise open up and show a black hole inside it
-                for pt, zz, fwd in ((a, za, -1), (b, zb, 1)):
-                    o_, i_ = pt + n * off, pt + n * inner
-                    quad = [(*o_, zz - 1.0), (*i_, zz - 1.0), (*i_, zz + 0.9), (*o_, zz + 0.9)]
+                # close the barrier where the deck ends (a ramp foot, the twin line taking over)
+                for pt, nv, o_, zz, end, fwd in ((a, NV[i], oa, za, i == 0 or SKIP[i - 1] or zs[i - 1] < 0.3, -1),
+                                                 (b, NV[i + 1], ob, zb, i + 2 >= len(c) or SKIP[min(i + 2, len(c) - 1)]
+                                                  or zs[min(i + 2, len(c) - 1)] < 0.3, 1)):
+                    if not end:
+                        continue
+                    o2, i2 = pt + nv * o_, pt + nv * (o_ - 0.25 * sgn)
+                    quad = [(*o2, zz - 1.0), (*i2, zz - 1.0), (*i2, zz + 0.9), (*o2, zz + 0.9)]
                     if (fwd > 0) == (sgn > 0):
                         quad = quad[::-1]
                     buf.quad("concrete", *quad, [[0, 0], [0.1, 0], [0.1, 0.6], [0, 0.6]], rgb("#c7c1b5"))

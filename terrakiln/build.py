@@ -498,6 +498,7 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
         "blend": str(out / "district.blend") if blend else None,
         "previews": result["previews"],
         "photo_buildings": len(photo_tex),
+        "flythrough_mp4": result.get("flythrough_mp4"),
     }
     (out / "chunks.json").write_text(json.dumps({"frame": layout["frame"], "origin_lonlat": layout["origin_lonlat"],
                                                  "epsg": layout["epsg"], "chunk_size": layout["chunk_size"],

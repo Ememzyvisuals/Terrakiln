@@ -67,6 +67,17 @@ def mapped_street(folder, proj, frame, car_lines, roads, buildings, terrain, pac
     def have(f):
         return f and pack.prop_path(f).exists()
 
+    road_pad = roads.buffer(0.35)
+
+    def off_road(x, y, nx, ny):
+        """Step a kerb item out along the road's normal until it stands clear of the carriageway
+        (the road can be wider than its line says at a junction or a bus bay)."""
+        for k in range(17):
+            q = Point(x + nx * 0.5 * k, y + ny * 0.5 * k)
+            if not road_pad.contains(q):
+                return q.x, q.y
+        return None
+
     def add(kind, f, x, y, h, scale=1.0):
         p = Point(x, y)
         if not inner.contains(p) or buildings.contains(p):
@@ -95,8 +106,9 @@ def mapped_street(folder, proj, frame, car_lines, roads, buildings, terrain, pac
                 side = (1 if keep_left else -1) * sign      # the kerb drivers this way keep to
                 off = rl["width"] / 2 + 0.6
                 travel = h if sign > 0 else h + math.pi
-                add("traffic_signal", "traffic_signal.glb", q.x + nx * off * side, q.y + ny * off * side,
-                    travel + math.pi)   # lamps face the drivers coming in
+                pos = off_road(q.x + nx * off * side, q.y + ny * off * side, nx * side, ny * side)
+                if pos is not None:
+                    add("traffic_signal", "traffic_signal.glb", *pos, travel + math.pi)   # lamps face the drivers coming in
             continue
         if key not in POINTS:
             continue
@@ -113,7 +125,10 @@ def mapped_street(folder, proj, frame, car_lines, roads, buildings, terrain, pac
             side = 1 if (g.x - q.x) * nx + (g.y - q.y) * ny > 0 else -1
             if how == "kerb" or roads.contains(g):    # on the kerb, or pushed out of the carriageway
                 off = rl["width"] / 2 + (0.45 if kind != "bus_shelter" else 2.2)
-                x, y = q.x + nx * off * side, q.y + ny * off * side
+                pos = off_road(q.x + nx * off * side, q.y + ny * off * side, nx * side, ny * side)
+                if pos is None:
+                    continue
+                x, y = pos
             h = math.atan2(-ny * side, -nx * side)      # +X faces the road
         add(kind, f, x, y, h)
 

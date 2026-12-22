@@ -22,7 +22,8 @@ Moves:
   orbit   circle the target ("target", default: what the camera looks at) by "degrees", at
           "radius" and "height"
   push    move "distance" metres toward what the camera looks at (negative pulls back)
-  dive    come down to a street view ("to": a view's name) or to "target" at "height" (1.7 m)
+  dive    come down to a street view ("to": a view's name) or to "target" at "height" (6 m), landing
+          on a clear spot in front of it with no tree, lamp or building in the way
   along   follow a road ("road": its name) at "height", looking ahead
   keys    your own key positions: [{"loc": [x, y, z], "look_at": [x, y, z], "lens": 28}]
 Every move takes "seconds" and eases in and out (set "ease": false to keep a steady speed), and
@@ -58,6 +59,68 @@ def _ground(layout):
         return float(z[i, j] * (1 - tx) * (1 - ty) + z[i, j + 1] * tx * (1 - ty)
                      + z[i + 1, j] * (1 - tx) * ty + z[i + 1, j + 1] * tx * ty)
     return at
+
+
+TALL_PROPS = ("tree", "street_tree", "palm", "streetlight", "electric_pole", "billboard", "traffic_signal", "bus_shelter")
+
+
+def _landing(layout, p, size, loc0, height, zat):
+    """Where a dive ends: a spot in front of the target with nothing in the way. Tries points all
+    round it and keeps the one with no tree, lamp or building within reach of the camera, nothing
+    standing between the camera and the target, and the clearest way down, on the side the camera
+    comes from so the dive doesn't cut across the roof."""
+    pts = []
+    for kind, items in (layout.get("props") or {}).items():
+        if any(kind.startswith(t) for t in TALL_PROPS):
+            pts += [(q["x"], q["y"]) for q in items if isinstance(q, dict) and "x" in q]
+    P = np.asarray(pts, float) if pts else np.zeros((0, 2))
+    polys = [Polygon(b["footprint"]) for b in layout["buildings"]]
+    target_poly = None
+    for poly in polys:
+        if poly.contains(Point(p[:2])) or poly.distance(Point(p[:2])) < 1.0:
+            target_poly = poly
+            break
+    come = loc0[:2] - p[:2]
+    a_come = math.atan2(come[1], come[0])
+
+    def near(q, r):
+        if not len(P):
+            return 0
+        return int((np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < r).sum())
+
+    best = None
+    for k in range(24):
+        a = a_come + math.radians(15) * ((k + 1) // 2) * (1 if k % 2 else -1)
+        for dist in (1.3, 1.6, 2.0):
+            q = p[:2] + np.array([math.cos(a), math.sin(a)]) * size * dist
+            x0, y0, x1, y1 = layout["frame"]
+            if not (x0 + 20 < q[0] < x1 - 20 and y0 + 20 < q[1] < y1 - 20):
+                continue
+            if any(poly.contains(Point(q)) for poly in polys):
+                continue
+            sight = LineString([q, p[:2]])
+            score = near(q, 12.0) * 20
+            # things between the camera and the target, in the near half of the view
+            half = LineString([q, q + (p[:2] - q) * 0.5])
+            if len(P):
+                d = np.array([half.distance(Point(x)) for x in P[np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < size * dist]])
+                score += int((d < 4.0).sum()) * 6
+            score += sum(15 for poly in polys if poly is not target_poly and poly.intersects(sight))
+            # the last stretch of the dive, low over the ground: keep it clear too
+            path = LineString([loc0[:2] + (q - loc0[:2]) * 0.6, q])
+            if len(P):
+                score += int(sum(1 for x in P if path.distance(Point(x)) < 5.0)) * 3
+            score += abs(math.remainder(a - a_come, 2 * math.pi)) * 8 + dist * 2
+            if best is None or score < best[0]:
+                best = (score, q)
+    if best is None:
+        u = (p[:2] - loc0[:2]) / (np.linalg.norm(p[:2] - loc0[:2]) or 1.0)
+        q = p[:2] - u * size * 1.4
+    else:
+        q = best[1]
+    end = np.r_[q, zat(*q) + height]
+    endlook = np.r_[p[:2], p[2] + max(4.0, min(size * 0.25, 20.0))]
+    return end, endlook
 
 
 def resolve(layout: dict, views: list, target) -> tuple[np.ndarray, float]:
@@ -199,10 +262,7 @@ def make_shot(layout: dict, views: list, spec: dict) -> dict:
                 lens1 = float(mv.get("lens", v.get("lens", lens0)))
             else:
                 p, size = resolve(layout, views, mv.get("target", "centre"))
-                d = p[:2] - loc0[:2]
-                u = d / (np.linalg.norm(d) or 1.0)
-                end = np.r_[p[:2] - u * size * 1.4, p[2] + float(mv.get("height", EYE))]
-                endlook = np.r_[p[:2], p[2] + 4.0]
+                end, endlook = _landing(layout, p, size, loc0, float(mv.get("height", 6.0)), zat)
 
             def f(t):
                 # come down fast at first and level out near the ground, like a drone landing
@@ -268,16 +328,10 @@ def preset(name: str, layout: dict, views: list, target=None, seconds: float = 1
     k = seconds / 14.0
     if name == "rise_and_dive":
         start = {"move": "start", "at": street} if street else {"move": "start", "target": "centre", "height": 2.0}
-        to = target if any(v["name"] == target for v in views) else None
-        if to is None and isinstance(target, str):   # a landmark's own front view, when it has one
-            tl = target.lower()
-            to = next((v["name"] for v in views if v["name"].startswith("front_")
-                       and tl in str(v.get("landmark") or v["name"]).lower()), None)
         moves = [start, {"move": "hold", "seconds": 0.8 * k},
                  {"move": "rise", "height": min(260.0, R * 0.45), "seconds": 4.0 * k, "lens": 24},
                  {"move": "fly_to", "target": target, "seconds": 4.0 * k},
-                 ({"move": "dive", "to": to, "seconds": 4.2 * k} if to else
-                  {"move": "dive", "target": target, "seconds": 4.2 * k}),
+                 {"move": "dive", "target": target, "seconds": 4.2 * k},
                  {"move": "hold", "seconds": 1.0 * k}]
     elif name == "orbit":
         moves = [{"move": "start", "target": target, "height": min(120.0, R * 0.2)},

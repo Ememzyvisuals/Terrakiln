@@ -252,6 +252,37 @@ def _settle_heights(elevated, road_lines, rail_lines, water):
         e["z"] = new_z[id(e)].tolist()
 
 
+UNDER_DECK = ("tree", "street_tree", "palm", "plantain", "streetlight", "electric_pole", "billboard",
+              "traffic_signal", "bus_shelter", "bush")
+
+
+def _clear_under_decks(props, elevated, terrain):
+    """Nothing tall grows or stands where a raised deck passes over: a palm in the median under a
+    flyover would poke up through the carriageway."""
+    from shapely import STRtree
+    foots = []
+    for e in elevated:
+        c = np.asarray(e["coords"], float)
+        z = np.asarray(e["z"], float)
+        for i in range(len(c) - 1):
+            if z[i] > 2.0 and z[i + 1] > 2.0:
+                foots.append(LineString(c[i:i + 2]).buffer(e.get("width", 8.0) / 2 + 2.5, cap_style="flat"))
+    if not foots:
+        return
+    tree = STRtree(foots)
+    for kind in UNDER_DECK:
+        items = props.get(kind)
+        if not items:
+            continue
+        keep = []
+        for q in items:
+            pt = Point(q["x"], q["y"])
+            if any(foots[int(j)].contains(pt) for j in tree.query(pt)):
+                continue
+            keep.append(q)
+        props[kind] = keep
+
+
 def _open_air_pieces(line: LineString, level_rules, flags):
     """Split a segment at its tunnels (negative level or is_tunnel) and return each open-air piece with
     its per-vertex height profile (None when it all sits on the ground)."""
@@ -881,6 +912,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         canopy_used = True
     if _mapped_trees:
         _merge_mapped(props, {"tree": _mapped_trees})
+    _clear_under_decks(props, elevated, terrain)
     if getattr(pack, "last_trade", None):
         log(f"  street trade: {pack.last_trade}")
 

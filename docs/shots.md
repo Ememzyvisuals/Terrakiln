@@ -27,7 +27,7 @@ With `--blend`, `district.blend` gets the camera too, keyed on every frame and s
 
 | Preset | The move |
 |---|---|
-| `rise_and_dive` | starts on a street, rises high over the place, crosses to the target and dives down to its front |
+| `rise_and_dive` | starts on a street, rises high over the place, crosses to the target and dives down in front of it |
 | `orbit` | circles the target from above |
 | `reveal` | rises from the street until the whole place is in view, then pulls back |
 | `flyover` | follows the longest main road at rooftop height |
@@ -57,7 +57,7 @@ Each move starts where the last one ended, takes `seconds`, eases in and out (`"
 | `fly_to` | `target`, optional `height`: cross until the target is just ahead and below |
 | `orbit` | `degrees`, `radius`, `height`, optional `target` (default: what the camera looks at) |
 | `push` | `distance` toward what the camera looks at (negative pulls back) |
-| `dive` | `to` a view, or `target` and `height` (1.7 m, eye level): comes down fast and levels out |
+| `dive` | `to` a view, or `target` and `height` (6 m): comes down fast and levels out on a clear spot in front of the target, with no tree, lamp or building in the way |
 | `along` | `road` (its name) and `height`: follows the road, looking ahead |
 | `keys` | `keys`: your own `[{"loc": [x, y, z], "look_at": [x, y, z], "lens": 28}]` |
 
