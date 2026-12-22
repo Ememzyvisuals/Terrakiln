@@ -25,8 +25,10 @@ Most city generators make a believable city. Terrakiln makes **your** city: the 
 - **Any place on Earth.** Footprints, roads, rail, bridges, water and land use from Overture Maps and OpenStreetMap; terrain from Copernicus GLO-30; building heights from Google Open Buildings 2.5D and JRC GHS-BUILT-H. No API keys, no accounts.
 - **Every place looks like itself.** 22 style packs (Lagos, Accra, Nairobi, Johannesburg, Cairo, Shanghai and East Asia, New York, Dubai and the Gulf, Japan, South Asia, Latin America, the Mediterranean, the Sahel and more) pick the walls, roofs, windows, signs, shops, cars and street life. The right pack is chosen from where the place is.
 - **Real 3D, never painted on.** Shop goods are real 3D stock on real shelves, signs fit what each shop sells, burglar bars and louvres are real geometry, landmarks get their true shapes. Scanned PBR materials from Poly Haven, refined props from open model libraries.
-- **A living world.** Cars and buses drive in their lanes (left or right by country), divided roads run one way per side, metro trains ride the viaducts and the lines at grade, boats work the rivers, people walk the pavements and trade at their stalls. In a game the traffic moves: every build writes the road network with its junctions, and the engine kits drive it.
-- **Bridges, flyovers and railways.** Decks on piers with cap beams, lane lines and lamps; tracks with rails, sleepers and ballast; level crossings where a road meets the line.
+- **A living world.** Cars and buses drive in their lanes (left or right by country), divided roads run one way per side, metro trains ride the viaducts and the lines at grade, boats work the rivers, people walk the pavements and trade at their stalls. Streets in dense blocks are busier than roads past a park. In a game the traffic moves: every build writes the road network with its junctions, and the engine kits drive it.
+- **Bridges, flyovers and railways.** Decks on piers with cap beams, lane lines and lamps; tracks with rails, sleepers and ballast; level crossings where a road meets the line. Each deck's height comes from what it really crosses, so a river bridge meets its banks and a flyover clears the road below; tunnels and underground lines stay out of sight.
+- **Street detail as mapped.** Real one-way streets, speed limits and road widths; street lamps, traffic signals, benches, bins, bollards, bus shelters, bike racks, single trees and tree rows where people have mapped them; walls, fences, hedges and guard rails along their lines.
+- **Camera shots.** Rise from the street, cross the city and dive onto a landmark, circle a building, follow a road: a few lines of JSON become a rendered video and an animated camera for Blender and game engines.
 - **Real roof shapes.** Hipped, gabled, half-hipped, gambrel, mansard, barrel, shed, pyramid, cone, dome and onion roofs, read from the map's roof tags, with tiles and slate where the map says so.
 - **Any land, not just cities.** Open land keeps its real shape from elevation data: the dunes of the Sahara, hills and valleys, coasts with beaches and open sea.
 - **Day, sunset and night.** Photographed skies with the sun aimed from the sky itself, and night scenes with lit windows, street lights and glowing signs that differ by place.
@@ -99,6 +101,7 @@ A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everythi
 | `terrakiln recipe <slug> <building> recipe.json` | make one building match a street photo |
 | `terrakiln landmark list` | the landmark templates Terrakiln knows |
 | `terrakiln kit <slug> godot` | a ready Godot, Unity or Unreal project (`unity`, `unreal`, `all`) with the place and its traffic |
+| `terrakiln shot <slug> rise_and_dive` | a camera move for films and explainers: video, animated camera GLB, `.blend` ([docs/shots.md](docs/shots.md)) |
 | `terrakiln serve` | run the MCP server |
 
 ## How it works

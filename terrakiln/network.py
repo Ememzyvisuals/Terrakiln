@@ -185,7 +185,8 @@ def road_network(layout: dict, terrain) -> dict:
             continue
         c = np.asarray(rl["coords"], dtype=np.float64)
         c = _resample(np.column_stack([c, gz(c[:, 0], c[:, 1])]))
-        pieces.append({"class": rl["class"], "width": rl["width"], "c": c, "line": LineString(c[:, :2])})
+        pieces.append({"class": rl["class"], "width": rl["width"], "c": c, "line": LineString(c[:, :2]),
+                       "oneway": rl.get("oneway", 0), "speed": rl.get("speed")})
     for e in layout.get("elevated", []):
         if e.get("kind") != "road" or e.get("class") in WALK_ONLY:
             continue
@@ -206,7 +207,7 @@ def road_network(layout: dict, terrain) -> dict:
             if j - k >= 2:
                 c = _resample(np.column_stack([cc[k:j], top[k:j]]))
                 pieces.append({"class": e["class"], "width": e["width"], "c": c, "line": LineString(c[:, :2]),
-                               "deck": True})
+                               "deck": True, "oneway": e.get("oneway", 0), "speed": e.get("speed")})
             k = j
     pieces = _split_at_tees(pieces)
     ways = _divided(pieces, keep_left)
@@ -259,6 +260,8 @@ def road_network(layout: dict, terrain) -> dict:
     for i, p in enumerate(pieces):
         cls = p["class"]
         way, gap = ways[i]
+        if p.get("oneway"):   # one-way as mapped wins over a guess from a twin line
+            way = p["oneway"]
         signs = [way] if way else [1, -1]
         for sign in signs:
             if way:   # one carriageway: no wider than the gap to the other one allows
@@ -286,7 +289,8 @@ def road_network(layout: dict, terrain) -> dict:
                 if t is None:
                     continue
                 lid = len(lanes)
-                lanes.append({"id": lid, "c": t, "speed": SPEED.get(cls, 8.0), "class": cls, "next": [],
+                lanes.append({"id": lid, "c": t, "speed": min(p.get("speed") or SPEED.get(cls, 8.0), SPEED.get(cls, 8.0) * 1.6),
+                              "class": cls, "next": [],
                               "stop": jn[n1] >= 0 and i not in inside, "junction": jn[n1] if i in inside else -1,
                               "piece": i, "rank": rank, "n0": n0, "n1": n1})
                 starts_at.setdefault(n0, []).append(lid)

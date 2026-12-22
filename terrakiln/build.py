@@ -262,6 +262,40 @@ def flythrough_path(layout: dict, views: list, target: str | None, seconds: floa
     return {"fps": fps, "seconds": seconds, "target": tv["name"], "keys": keys}
 
 
+def make_shot_files(slug: str, spec: dict | str, target=None, seconds: float = 14.0, render: bool = True,
+                    blend: bool = False, samples: int = 12, res: str = "1280x720", log=print) -> dict:
+    """A camera shot over a built place (see terrakiln/shots.py): build/shots/<name>/ gets
+    shot.json (the camera for every frame, in the place's metres), camera.json and camera.glb (the
+    same in glTF metres, for engines and three.js), the rendered video when render is on, and with
+    blend on, district.blend carries the animated camera."""
+    from .shots import make_shot, preset
+    from .gltf_camera import camera_poses, write_camera_glb
+    from .views import pick_views
+    folder = area_dir(slug)
+    layout = json.loads((folder / "layout.json").read_text())
+    vp = folder / "build" / "views.json"
+    views = json.loads(vp.read_text()) if vp.exists() else pick_views(layout)
+    if isinstance(spec, str):
+        spec = preset(spec, layout, views, target=target, seconds=seconds)
+    shot = make_shot(layout, views, spec)
+    d = folder / "build" / "shots" / shot["name"]
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "shot.json").write_text(json.dumps({**shot, "spec": spec}))
+    (d / "camera.json").write_text(json.dumps({"name": shot["name"], "fps": shot["fps"],
+                                               "units": "metres, glTF axes (X east, Y up, Z south)",
+                                               "frames": camera_poses(shot)}))
+    write_camera_glb(shot, d / "camera.glb")
+    log(f"shot {shot['name']}: {len(shot['frames'])} frames ({shot['seconds']:.1f} s), camera in {d}")
+    out = {"shot": str(d / "shot.json"), "camera_glb": str(d / "camera.glb"), "frames": len(shot["frames"])}
+    if render or blend:
+        r = build_area(slug, relayout=False, export=False, blend=blend, render=render, samples=samples, res=res,
+                       only_views=["__no_previews__"], fly_spec={**shot, "samples": samples}, log=log)
+        out["video"] = r.get("flythrough_mp4")
+        if blend:
+            out["blend"] = str(folder / "build" / "district.blend")
+    return out
+
+
 def build_area(slug: str, pack: str | None = None, out: str | Path | None = None, render: bool = True,
                export: bool = True, blend: bool = True, compress: bool = True, samples: int = 24,
                res: str = "1280x720", views: list | None = None, only_views: list | None = None,
@@ -420,7 +454,7 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
     if lt:
         cmd += ["--light", json.dumps(lt)]
     cmd += ["--markers", str(out / "markers.json")]
-    if fly_spec and render:   # a shot given in full: {fps, seconds, keys, speeds}
+    if fly_spec and (render or (blend and fly_spec.get("frames"))):   # a shot: {fps, keys or frames, speeds}
         fp = dict(fly_spec)
         (out / "flythrough.json").write_text(json.dumps(fp, indent=1))
         cmd += ["--flythrough", str(out / "flythrough.json"), "--fly-samples", str(fp.get("samples", 10))]
@@ -439,7 +473,8 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
         raise RuntimeError("Blender step failed:\n" + "\n".join(tail))
     result = json.loads((out / "build_result.json").read_text())
     if result.get("flythrough") and shutil.which("ffmpeg"):
-        mp4 = out / f"{slug}_flythrough.mp4"
+        fdir = Path(result["flythrough"])
+        mp4 = fdir / f"{slug}_{fdir.name}.mp4" if fdir.parent.name == "shots" else out / f"{slug}_flythrough.mp4"
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fp.get("fps", 24)),
                         "-i", str(Path(result["flythrough"]) / "f_%04d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
                         "-crf", "18", str(mp4)], check=False)

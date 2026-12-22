@@ -143,6 +143,39 @@ def _polys(g):
     return []
 
 
+def _road_rules(r: dict) -> dict:
+    """What the map says about driving on a segment: one-way (+1 along its points, -1 against),
+    the speed limit (m/s) and its real width (m), each only when it holds for the whole segment."""
+    out = {}
+    for a in r.get("access_restrictions") or []:
+        w = a.get("when") or {}
+        if a.get("access_type") != "denied" or a.get("between") or w.get("heading") not in ("forward", "backward"):
+            continue
+        if w.get("using") or w.get("during") or w.get("recognized") or w.get("vehicle"):
+            continue
+        modes = set(w.get("mode") or [])
+        if modes and not modes & {"motor_vehicle", "car", "vehicle", "motorcar"}:
+            continue
+        out["oneway"] = 1 if w["heading"] == "backward" else -1
+        break
+    for sl in r.get("speed_limits") or []:
+        mx = (sl or {}).get("max_speed") or {}
+        if sl.get("between") or not mx.get("value"):
+            continue
+        v = float(mx["value"]) * (0.44704 if mx.get("unit") == "mph" else 1 / 3.6)
+        if 2.0 < v < 45.0:
+            out["speed"] = round(v, 2)
+            break
+    for wr in r.get("width_rules") or []:
+        if wr.get("between") or not wr.get("value"):
+            continue
+        v = float(wr["value"])
+        if 2.0 < v < 60.0:
+            out["width"] = v
+            break
+    return out
+
+
 def _level_profile(line: LineString, level_rules) -> np.ndarray | None:
     """Per-vertex height (m) from Overture level rules, with 45 m ramps."""
     if not level_rules:
@@ -158,6 +191,101 @@ def _level_profile(line: LineString, level_rules) -> np.ndarray | None:
     if z.max() <= 0:
         return None
     return z
+
+
+RIVER_BRIDGE_Z = 2.5    # a short bridge over a river or canal sits just above its banks
+CLEARANCE = LEVEL_HEIGHT  # a deck clears what it crosses by this much
+
+
+def _settle_heights(elevated, road_lines, rail_lines, water):
+    """Turn map layers into real deck heights. A map layer only says what goes over what, not how
+    high: a Berlin railway viaduct marked layer 3 runs 7 m up, not 21 m. So each raised span, lowest
+    layer first, sits one clearance above the highest thing it really crosses (the ground, a road, a
+    track or a lower deck). A short span that crosses only water is a river bridge and stays just
+    above its banks instead of climbing on steep ramps."""
+    from shapely import STRtree
+    ground = [r["line"] for r in road_lines if r["class"] not in WALK_ONLY]
+    ground += [LineString(rl["coords"]) for rl in rail_lines if "_deck" not in rl and len(rl["coords"]) > 1]
+    gtree = STRtree(ground) if ground else None
+    spans = []      # (level, deck, i0, i1)
+    for e in elevated:
+        z = np.asarray(e["z"], float)
+        lv = np.round(z / LEVEL_HEIGHT).astype(int)
+        i = 0
+        while i < len(lv):
+            if lv[i] <= 0:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(lv) and lv[j + 1] == lv[i]:
+                j += 1
+            spans.append((int(lv[i]), e, i, j))
+            i = j + 1
+    spans.sort(key=lambda t: t[0])
+    done = []       # (level, LineString, height)
+    new_z = {id(e): np.asarray(e["z"], float).copy() for e in elevated}
+    for lv, e, i0, i1 in spans:
+        c = np.asarray(e["coords"], float)[max(0, i0 - 1):i1 + 2]
+        if len(c) < 2:
+            continue
+        span = LineString(c)
+        under = 0.0
+        crosses = False
+        if gtree is not None:
+            for k in gtree.query(span):
+                if ground[int(k)].crosses(span):
+                    crosses = True
+                    break
+        for lv2, ln2, h2 in done:
+            if lv2 < lv and ln2.crosses(span):
+                crosses = True
+                under = max(under, h2)
+        wet = 0.0 if water.is_empty or not span.intersects(water) else span.intersection(water).length / span.length
+        # over a river: a quay road or towpath under the bridge doesn't lift it to flyover height
+        if span.length < 400 and lv <= 2 and under == 0 and (wet > 0.35 or (wet > 0.15 and not crosses)):
+            h = RIVER_BRIDGE_Z
+        else:
+            h = under + CLEARANCE
+        new_z[id(e)][i0:i1 + 1] = h
+        done.append((lv, LineString(np.asarray(e["coords"], float)[i0:i1 + 1]) if i1 > i0 else span, h))
+    for e in elevated:
+        e["z"] = new_z[id(e)].tolist()
+
+
+def _open_air_pieces(line: LineString, level_rules, flags):
+    """Split a segment at its tunnels (negative level or is_tunnel) and return each open-air piece with
+    its per-vertex height profile (None when it all sits on the ground)."""
+    coords = np.asarray(line.coords)
+    seg = np.r_[0, np.cumsum(np.hypot(*np.diff(coords, axis=0).T))]
+    L = seg[-1] if seg[-1] > 0 else 1.0
+    t = seg / L
+    under = np.zeros(len(coords), bool)
+    for r in level_rules or []:
+        if (r.get("value") or 0) < 0:
+            a, b = (r.get("between") or [0.0, 1.0])
+            under |= (t >= a - 1e-9) & (t <= b + 1e-9)
+    for f in flags or []:
+        if "is_tunnel" in (f.get("values") or []):
+            a, b = (f.get("between") or [0.0, 1.0])
+            under |= (t > a + 1e-9) & (t < b - 1e-9) if (a > 0 or b < 1) else np.ones(len(coords), bool)
+    prof = _level_profile(line, level_rules)
+    if not under.any():
+        yield line, prof
+        return
+    i, n = 0, len(coords)
+    while i < n:
+        if under[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and not under[j + 1]:
+            j += 1
+        if j > i:
+            piece = LineString(coords[i:j + 1])
+            if piece.length > 2:
+                pp = None if prof is None else prof[i:j + 1]
+                yield piece, (pp if pp is not None and pp.max() > 0 else None)
+        i = j + 1
 
 
 def _densify(line: LineString, step: float = 6.0) -> LineString:
@@ -339,11 +467,14 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     # ---- water
     water_polys, sea_polys, pool_polys, sea_far = [], [], [], []
     far_box = box(*frame.buffer(2800).bounds)
+    water_wide = []     # rivers past the frame too: a bridge at the edge still knows it crosses water
     for r in load_layer(folder, "water"):
         g = proj.geom(r["geometry"])
         if g.geom_type in ("Polygon", "MultiPolygon"):
             got = _polys(g.intersection(frame))
             water_polys += got
+            if r.get("class") not in ("swimming_pool",):
+                water_wide.append(g.intersection(far_box))
             # open sea and swimming pools are drawn apart from lakes and lagoons (style pack rules)
             if r.get("class") in ("ocean", "sea", "bay", "strait") or r.get("is_salt"):
                 sea_polys += got
@@ -387,52 +518,60 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         sub, cls = r.get("subtype"), r.get("class") or "unknown"
         if sub == "water":
             continue
+        rr = _road_rules(r)
+        if sub == "rail" and cls == "unknown" and not r.get("rail_flags") and not r.get("level_rules"):
+            continue    # a line with no kind and no other tags: old, planned or under construction, no service
         g = _densify(g)
-        prof = _level_profile(g, r.get("level_rules"))
-        if sub == "rail":
-            lr = r.get("level_rules") or []
-            if lr and all((x.get("value") or 0) < 0 for x in lr) and not any(x.get("between") for x in lr):
-                continue   # underground the whole way
-            if prof is not None and prof.max() > 0:
-                elevated.append({"kind": "rail", "class": cls, "width": RAIL_WIDTH.get(cls, 7.0),
-                                 "coords": np.asarray(g.coords).tolist(), "z": prof.tolist(),
-                                 "name": (r.get("names") or {}).get("primary")})
-            # every track, on the ground or up on its viaduct: rails, sleepers and ballast
-            rail_lines.append({"class": cls, "name": (r.get("names") or {}).get("primary"),
-                               "coords": np.round(np.asarray(g.coords), 3).tolist(),
-                               "z": (prof if prof is not None else np.zeros(len(g.coords))).round(2).tolist()})
-            continue
-        if prof is not None and prof.max() > 0:
-            # split: elevated part becomes a deck, ground part stays a road polygon
-            coords = np.asarray(g.coords)
-            up = prof > 0.01
-            elevated.append({"kind": "road", "class": cls, "width": ROAD_WIDTH.get(cls, 7),
-                             "coords": coords.tolist(), "z": prof.tolist(),
-                             "name": (r.get("names") or {}).get("primary")})
-            # the ground runs either side of the deck, each its own road line (never a straight
-            # line under the deck joining the two ramp feet)
-            runs, cur = [], []
-            for i in range(len(coords)):
-                if not up[i]:
-                    cur.append(coords[i])
-                else:
-                    if len(cur) >= 2:
-                        runs.append(cur)
-                    cur = []
-            if len(cur) >= 2:
-                runs.append(cur)
-            runs = [LineString(r_) for r_ in runs if LineString(r_).length > 1.0]
-            if not runs:
+        # tunnels and underground stretches are cut out: only the open-air pieces are built
+        for g, prof in _open_air_pieces(g, r.get("level_rules"), r.get("rail_flags") or r.get("road_flags")):
+            if sub == "rail":
+                if prof is not None and prof.max() > 0:
+                    elevated.append({"kind": "rail", "class": cls, "width": RAIL_WIDTH.get(cls, 7.0),
+                                     "coords": np.asarray(g.coords).tolist(), "z": prof.tolist(),
+                                     "name": (r.get("names") or {}).get("primary")})
+                # every track, on the ground or up on its viaduct: rails, sleepers and ballast
+                rail_lines.append({"class": cls, "name": (r.get("names") or {}).get("primary"),
+                                   "coords": np.round(np.asarray(g.coords), 3).tolist(),
+                                   "z": (prof if prof is not None else np.zeros(len(g.coords))).round(2).tolist(),
+                                   **({"_deck": elevated[-1]} if prof is not None and prof.max() > 0 else {})})
                 continue
-            g = runs[0] if len(runs) == 1 else MultiLineString(runs)
-        level = (r.get("level_rules") or [{}])[0].get("value", 0) if r.get("level_rules") else 0
-        if level < 0:  # tunnels and underground service roads
-            continue
-        width = ROAD_WIDTH.get(cls, 6.0)
-        for g1 in (g.geoms if g.geom_type == "MultiLineString" else [g]):
-            road_lines.append({"class": cls, "line": g1, "width": width,
-                               "name": (r.get("names") or {}).get("primary")})
-            ground_roads.append((cls, g1.buffer(width / 2, cap_style="round", join_style="round", quad_segs=4)))
+            if prof is not None and prof.max() > 0:
+                # split: elevated part becomes a deck, ground part stays a road polygon
+                coords = np.asarray(g.coords)
+                up = prof > 0.01
+                elevated.append({"kind": "road", "class": cls, "width": rr.get("width", ROAD_WIDTH.get(cls, 7)),
+                                 "coords": coords.tolist(), "z": prof.tolist(),
+                                 "name": (r.get("names") or {}).get("primary"),
+                                 **{k: v for k, v in rr.items() if k != "width"}})
+                # the ground runs either side of the deck, each its own road line (never a straight
+                # line under the deck joining the two ramp feet)
+                runs, cur = [], []
+                for i in range(len(coords)):
+                    if not up[i]:
+                        cur.append(coords[i])
+                    else:
+                        if len(cur) >= 2:
+                            runs.append(cur)
+                        cur = []
+                if len(cur) >= 2:
+                    runs.append(cur)
+                runs = [LineString(r_) for r_ in runs if LineString(r_).length > 1.0]
+                if not runs:
+                    continue
+                g = runs[0] if len(runs) == 1 else MultiLineString(runs)
+            width = rr.get("width", ROAD_WIDTH.get(cls, 6.0))
+            for g1 in (g.geoms if g.geom_type == "MultiLineString" else [g]):
+                road_lines.append({"class": cls, "line": g1, "width": width,
+                                   "name": (r.get("names") or {}).get("primary"),
+                                   **{k: v for k, v in rr.items() if k != "width"}})
+                ground_roads.append((cls, g1.buffer(width / 2, cap_style="round", join_style="round", quad_segs=4)))
+
+    _settle_heights(elevated, road_lines, rail_lines,
+                    unary_union(water_wide) if water_wide else water)
+    for rl in rail_lines:
+        d = rl.pop("_deck", None)
+        if d is not None:
+            rl["z"] = np.round(np.asarray(d["z"]), 2).tolist()
 
     roads_union = unary_union([p for c, p in ground_roads if c not in WALK_ONLY]).intersection(frame)
     walks_union = unary_union([p for c, p in ground_roads if c in WALK_ONLY]).intersection(frame)
@@ -659,6 +798,13 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                              buildings=bld_union, landuse=landuse, water=water, frame=frame,
                              places=places, terrain=terrain, building_list=buildings)
     log(f"  props placed: {sum(len(v) for v in props.values())}")
+    # what people have mapped on the street, where they mapped it (lamps, signals, benches, bins,
+    # bollards, bus stops, trees, walls, fences, hedges); the pack's guesses make way for it
+    from .mapped import mapped_street, merge as _merge_mapped
+    _mapped, barriers = mapped_street(folder, proj, frame, car_lines, roads_union, bld_union, terrain, pack,
+                                      pack.cfg.get("street_rules") or {}, log=log)
+    _mapped_trees = _mapped.pop("tree", [])
+    _merge_mapped(props, _mapped)
     # boats on the water and metro trains on the viaducts
     from .traffic import boats as _boats, trains as _trains
     _rules = pack.cfg.get("street_rules") or {}
@@ -684,8 +830,9 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     _taken = [(q["x"], q["y"], 2.0 if k_ not in ("bus", "danfo") else 3.5)
               for k_, items in props.items() if k_ not in ("tree", "street_tree", "boat", "train")
               for q in items]
+    from .traffic import activity_field
     _v = _road_traffic(car_lines, elevated, roads_union, terrain, frame, _rules, _fleet,
-                       np.random.default_rng(777), taken=_taken)
+                       np.random.default_rng(777), taken=_taken, activity=activity_field(buildings))
     if _v:
         props["traffic"] = _v
     if _b:
@@ -732,6 +879,8 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         n0 = len(props.get("palm", []))
         props.setdefault("palm", []).extend(dict(t, id=f"palm_{n0 + i}") for i, t in enumerate(palms))
         canopy_used = True
+    if _mapped_trees:
+        _merge_mapped(props, {"tree": _mapped_trees})
     if getattr(pack, "last_trade", None):
         log(f"  street trade: {pack.last_trade}")
 
@@ -793,9 +942,11 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "water": pl(water), "sea": pl(sea), "sea_far": pl(sea_far), "pools": pl(pools), "ground": pl(ground),
         "landuse": [{"class": l["class"], "name": l["name"], **pl(l["poly"])[0]} for l in landuse if pl(l["poly"])],
         "road_lines": [{"class": r["class"], "width": r["width"], "name": r["name"],
+                        **{k: r[k] for k in ("oneway", "speed") if k in r},
                         "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
         "elevated": elevated,
         "rail_lines": rail_lines,
+        "barriers": barriers,
         "fences": fences,
         "props": props,
         "wires": pole_wires(props.get("pole", [])),
@@ -947,8 +1098,9 @@ def add_traffic(slug: str, pack_name: str | None = None, log=print) -> int:
     taken = [(q["x"], q["y"], 2.0 if k not in ("bus", "danfo") else 3.5)
              for k, items in props.items() if k not in ("tree", "street_tree", "boat", "train", "traffic")
              for q in items]
+    from .traffic import activity_field
     v = road_traffic(car_lines, layout.get("elevated", []), roads, _T(), _box(*layout["frame"]), rules,
-                     fleet, np.random.default_rng(777), taken=taken)
+                     fleet, np.random.default_rng(777), taken=taken, activity=activity_field(layout["buildings"]))
     props["traffic"] = v
     lp.write_text(json.dumps(layout))
     log(f"  {slug}: {len(v)} vehicles in traffic")

@@ -1336,7 +1336,7 @@ def _catmull(pts, t):
 def render_flythrough(spec, cam, out: Path, samples: int):
     """A drone shot along spec["keys"] ({loc, look_at, lens}), eased in and out, one JPEG a frame."""
     sc = bpy.context.scene
-    d = out / "flythrough"
+    d = out / "shots" / spec["name"] if spec.get("frames") and spec.get("name") else out / "flythrough"
     d.mkdir(parents=True, exist_ok=True)
     rng_ = spec.get("frame_range")   # [first, end): finish a shot that was cut short
     if not rng_:
@@ -1346,8 +1346,9 @@ def render_flythrough(spec, cam, out: Path, samples: int):
     sc.render.use_persistent_data = True   # keep the scene's BVH and textures between frames
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 92
-    keys = spec["keys"]
-    n = int(spec.get("fps", 24) * spec.get("seconds", 10))
+    frames = spec.get("frames")   # a shot from terrakiln.shots: the camera for every frame
+    keys = spec.get("keys") or frames
+    n = len(frames) if frames else int(spec.get("fps", 24) * spec.get("seconds", 10))
     locs = [k["loc"] for k in keys]
     looks = [k["look_at"] for k in keys]
     lens = [(k.get("lens", 28), 0, 0) for k in keys]
@@ -1442,13 +1443,18 @@ def render_flythrough(spec, cam, out: Path, samples: int):
             m[0].location = (float(P[k, 0]), float(P[k, 1]), float(Z[k]))
             if m[4] is not None:
                 m[0].rotation_euler = (0, 0, float(Hh[k]))
-        t = i / max(n - 1, 1)
-        if ease:
-            t = t * t * (3 - 2 * t)   # ease in and out
-        cam.location = _catmull(locs, t)
-        dv = _catmull(looks, t) - cam.location
+        if frames:
+            cam.location = Vector(frames[i]["loc"])
+            dv = Vector(frames[i]["look_at"]) - cam.location
+            cam.data.lens = frames[i]["lens"]
+        else:
+            t = i / max(n - 1, 1)
+            if ease:
+                t = t * t * (3 - 2 * t)   # ease in and out
+            cam.location = _catmull(locs, t)
+            dv = _catmull(looks, t) - cam.location
+            cam.data.lens = _catmull(lens, t).x
         cam.rotation_euler = dv.to_track_quat("-Z", "Y").to_euler()
-        cam.data.lens = _catmull(lens, t).x
         dist = dv.length
         ms = sc.world.mist_settings
         ms.start, ms.depth = max(40.0, dist * 0.9), max(900.0, dist * 2.5)
@@ -1458,6 +1464,33 @@ def render_flythrough(spec, cam, out: Path, samples: int):
             log(f"flythrough frame {i + 1}/{n} ({(time.time() - t0) / (i + 1):.0f} s a frame)")
     log(f"flythrough: {n} frames in {time.time() - t0:.0f} s")
     return str(d)
+
+
+def add_shot_camera(spec):
+    """The shot as an animated camera in the scene (saved in the .blend): a keyframe a frame for
+    position, aim and lens, the scene's frame rate and range set to the shot."""
+    sc = bpy.context.scene
+    cd = bpy.data.cameras.new(f"Shot {spec['name']}")
+    cd.sensor_width, cd.clip_start, cd.clip_end = 36.0, 0.5, 6000.0
+    ob = bpy.data.objects.new(f"Shot {spec['name']}", cd)
+    sc.collection.objects.link(ob)
+    prev = None
+    for i, fr in enumerate(spec["frames"]):
+        ob.location = Vector(fr["loc"])
+        e = (Vector(fr["look_at"]) - ob.location).to_track_quat("-Z", "Y").to_euler()
+        if prev is not None:
+            e.make_compatible(prev)   # no flips from one frame to the next
+        prev = e
+        ob.rotation_euler = e
+        cd.lens = fr["lens"]
+        ob.keyframe_insert("location", frame=i + 1)
+        ob.keyframe_insert("rotation_euler", frame=i + 1)
+        cd.keyframe_insert("lens", frame=i + 1)
+    sc.render.fps = int(spec.get("fps", 24))
+    sc.frame_start, sc.frame_end = 1, len(spec["frames"])
+    sc.camera = ob
+    log(f"shot camera '{spec['name']}': {len(spec['frames'])} frames")
+    return ob
 
 
 def default_views(man):
@@ -1520,6 +1553,10 @@ def main(argv=None):
             result["flythrough"] = render_flythrough(json.loads(Path(a.flythrough).read_text()), cam, out, a.fly_samples)
         bpy.data.objects.remove(ctx, do_unlink=True)
     if a.blend:
+        if a.flythrough and Path(a.flythrough).exists():
+            fs = json.loads(Path(a.flythrough).read_text())
+            if fs.get("frames"):
+                add_shot_camera(fs)
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "district.blend"), compress=True)
         log("saved district.blend")
     if a.kit:

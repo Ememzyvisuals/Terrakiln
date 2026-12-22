@@ -3145,11 +3145,11 @@ def _deck_edges(layout):
                     continue
                 side = 1 if float(np.dot(n, [q.x - p.x, q.y - p.y])) > 0 else -1
                 if e["kind"] == "rail":
-                    if i < j:   # this line draws the shared deck, out to the far edge of the other
+                    if i < j:   # this line draws the shared deck, 3.2 m past each track
                         if side > 0:
-                            hi[k] = max(hi[k], dist + wo)
+                            lo[k], hi[k] = -3.2, dist + 3.2
                         else:
-                            lo[k] = min(lo[k], -(dist + wo))
+                            lo[k], hi[k] = -(dist + 3.2), 3.2
                     else:
                         skip[k] = True
                 else:           # meet the other carriageway at a median barrier
@@ -3242,6 +3242,14 @@ def elevated_for_chunk(layout, cbox, terr, buf, detail=0):
                     q0, q1, r0, r1 = r0, r1, q0, q1
                 buf.quad("concrete", (*q0, za + 0.9), (*q1, zb + 0.9), (*r1, zb + 0.9), (*r0, za + 0.9),
                          [[0, 0], [1, 0], [1, 1], [0, 1]], rgb("#d2ccc0"))
+                # close the barrier's ends: where the deck edge steps in or out between two pieces
+                # the wall would otherwise open up and show a black hole inside it
+                for pt, zz, fwd in ((a, za, -1), (b, zb, 1)):
+                    o_, i_ = pt + n * off, pt + n * inner
+                    quad = [(*o_, zz - 1.0), (*i_, zz - 1.0), (*i_, zz + 0.9), (*o_, zz + 0.9)]
+                    if (fwd > 0) == (sgn > 0):
+                        quad = quad[::-1]
+                    buf.quad("concrete", *quad, [[0, 0], [0.1, 0], [0.1, 0.6], [0, 0.6]], rgb("#c7c1b5"))
         # piers under the deck: one column, a cap beam the width of the deck on top of it
         L = s[-1]
         d = 12.0
@@ -3344,7 +3352,8 @@ def rails_for_chunk(layout, cbox, terr, buf, detail=0):
             n = np.array([-u[1], u[0]])
             hd = math.atan2(u[1], u[0])
             up = zs[i] > 0.3 or zs[i + 1] > 0.3
-            crossing = not up and roads.contains(Point(mid))
+            # trams run in the street: rails flush with the paving, never a ballast bed on the asphalt
+            crossing = not up and (rl.get("class") == "tram" or roads.contains(Point(mid)))
             if up:          # on the deck: slab track
                 za, zb = top[i] + 0.02, top[i + 1] + 0.02
             elif crossing:  # flush with the road
@@ -3381,6 +3390,54 @@ def rails_for_chunk(layout, cbox, terr, buf, detail=0):
                     side = [pts[j0], pts[j1], tops[j1], tops[j0]]
                     buf.add("iron", side if j0 == 2 else side[::-1], [[0, 0], [L, 0], [L, 0.15], [0, 0.15]], steel,
                             [[0, 1, 2], [0, 2, 3]])
+
+
+def barriers_for_chunk(layout, cbox, terr, buf, detail=0):
+    """Walls, fences, hedges, retaining walls and guard rails mapped as lines: a plastered wall
+    with a coping, a steel fence on posts, a clipped hedge, a concrete retaining wall, a steel
+    guard rail on posts. Each follows the ground along its line."""
+    for bar in layout.get("barriers", []):
+        c = np.asarray(bar["coords"], dtype=np.float64)
+        cls, H = bar["class"], float(bar["height"])
+        for i in range(len(c) - 1):
+            a, b = c[i], c[i + 1]
+            mid = (a + b) / 2
+            if not cbox.contains(Point(mid)):
+                continue
+            d = b - a
+            L = float(np.hypot(*d))
+            if L < 0.05:
+                continue
+            hd = math.atan2(d[1], d[0])
+            z = float(terr(mid[0:1], mid[1:2])[0])
+            if cls in ("wall", "city_wall"):
+                t = 0.3 if cls == "wall" else 0.9
+                box_oriented(buf, "plaster", (mid[0], mid[1], z - 0.2), (L + 0.02, t, H + 0.2), hd, rgb("#d7cfbf"), uvscale=2.0)
+                box_oriented(buf, "concrete", (mid[0], mid[1], z + H), (L + 0.05, t + 0.1, 0.08), hd, rgb("#bdb5a5"))
+            elif cls == "retaining_wall":
+                box_oriented(buf, "concrete", (mid[0], mid[1], z - 0.3), (L + 0.02, 0.4, H + 0.3), hd, rgb("#a9a397"), uvscale=2.0)
+            elif cls == "hedge":
+                box_oriented(buf, "grass", (mid[0], mid[1], z), (L + 0.1, 0.8, H), hd, rgb("#3f6a32"), uvscale=0.5)
+            else:   # fence, guard rail, handrail, jersey barrier
+                if cls == "jersey_barrier":
+                    box_oriented(buf, "concrete", (mid[0], mid[1], z), (L + 0.02, 0.5, H), hd, rgb("#c9c3b6"))
+                    continue
+                col = rgb("#3b3d3f") if cls == "fence" else rgb("#a8acae")
+                rails = (0.15, H - 0.08) if cls == "fence" else (H - 0.35,)
+                for rz in rails:
+                    box_oriented(buf, "iron", (mid[0], mid[1], z + rz), (L + 0.02, 0.05, 0.06 if cls == "fence" else 0.3),
+                                 hd, col)
+                u = d / L
+                n_posts = max(1, int(L / (2.5 if cls == "fence" else 4.0)))
+                for k in range(n_posts + 1):
+                    q = a + u * (L * k / n_posts)
+                    zq = float(terr(q[0:1], q[1:2])[0])
+                    box_oriented(buf, "iron", (q[0], q[1], zq), (0.06, 0.06, H), hd, col)
+                if cls == "fence" and detail == 0:   # the bars between the rails
+                    nb = int(L / 0.14)
+                    for k in range(nb):
+                        q = a + u * (L * (k + 0.5) / max(nb, 1))
+                        box_oriented(buf, "iron", (q[0], q[1], z + 0.15), (0.02, 0.02, H - 0.23), hd, col)
 
 
 # ------------------------------------------------------------------ driver
@@ -3434,6 +3491,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                 street_props = streets_for_chunk(layout, cbox, terr, buf)
                 deck_lamps = elevated_for_chunk(layout, cbox, terr, buf, detail=lod)
                 rails_for_chunk(layout, cbox, terr, buf, detail=lod)
+                barriers_for_chunk(layout, cbox, terr, buf, detail=lod)
                 street_props = list(street_props or []) + (deck_lamps or [])
                 wires_for_chunk(layout, cbox, buf)
                 arr = buf.arrays()

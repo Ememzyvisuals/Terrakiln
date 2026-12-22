@@ -104,8 +104,12 @@ def trains(elevated, terrain, frame, rules, rng, ground=()) -> list:
         span = n * (CAR_LEN + CAR_GAP)
         if line.length < span + 30:
             continue
-        for _ in range(12):
-            d0 = rng.uniform(10, line.length - span - 10)
+        # pick starts only where the line is inside the place (map lines can run on for kilometres)
+        ins = [float(si) for si, q in zip(s, c) if inner.contains(Point(q))]
+        if not ins or max(ins) - min(ins) < span + 10:
+            continue
+        for _ in range(24):
+            d0 = rng.uniform(max(10, min(ins)), min(line.length - span - 10, max(ins) - span))
             ds = [d0 + (k + 0.5) * (CAR_LEN + CAR_GAP) for k in range(n)]
             zs = np.interp(ds, s, z)
             up = zs.max() > 0.3
@@ -164,7 +168,45 @@ JUNCTION_CLEAR = 7.0                # metres kept clear before a road line's end
 MIN_LANE_OFF = 1.6                  # a lane's centre at least this far from the road's middle
 
 
-def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, taken=()) -> list:
+def activity_field(buildings, cell: float = 50.0, radius: float = 150.0):
+    """How busy each part of the place is, from how much floor space stands around it: streets in a
+    dense block of offices and flats carry more cars than a road past a park. Returns f(x, y), about 1
+    on average over the built-up area (so the pack's density stays the overall level), between 0.5
+    and 1.6."""
+    pts = []
+    for b in buildings:
+        fp = b.get("footprint")
+        if not fp or len(fp) < 3:
+            continue
+        a = np.asarray(fp, float)
+        area = 0.5 * abs(np.dot(a[:, 0], np.roll(a[:, 1], 1)) - np.dot(a[:, 1], np.roll(a[:, 0], 1)))
+        floors = max(1.0, float(b.get("height") or 6.0) / 3.2)
+        pts.append((a[:, 0].mean(), a[:, 1].mean(), area * floors))
+    if len(pts) < 5:
+        return lambda x, y: 1.0
+    P = np.asarray(pts)
+    x0, y0 = P[:, 0].min() - radius, P[:, 1].min() - radius
+    nx = int((P[:, 0].max() + radius - x0) // cell) + 1
+    ny = int((P[:, 1].max() + radius - y0) // cell) + 1
+    G = np.zeros((nx, ny))
+    np.add.at(G, (((P[:, 0] - x0) // cell).astype(int), ((P[:, 1] - y0) // cell).astype(int)), P[:, 2])
+    k = int(radius // cell)
+    S = np.zeros_like(G)
+    for i in range(-k, k + 1):
+        for j in range(-k, k + 1):
+            if i * i + j * j <= k * k:
+                S += np.roll(np.roll(G, i, 0), j, 1)
+    built = S[S > 0]
+    mean = float(built.mean()) if built.size else 1.0
+
+    def f(x, y):
+        i, j = int((x - x0) // cell), int((y - y0) // cell)
+        v = S[i, j] if 0 <= i < nx and 0 <= j < ny else 0.0
+        return float(np.clip((v / mean) ** 0.5, 0.5, 1.6))
+    return f
+
+
+def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, taken=(), activity=None) -> list:
     """Cars and buses driving in their lanes, on the ground streets and up on the elevated roads.
 
     fleet: {"cars": [files], "buses": [files], "bus_share": float, "others": [[file, share], ...]}.
@@ -207,6 +249,9 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
 
     def lane(line, zs_at, cls, width, sign, oneway=False):
         per = dens.get(cls, 0.2) * scale
+        if activity is not None and cls not in ("motorway", "trunk"):   # through roads stay busy anywhere
+            mid = line.interpolate(0.5, normalized=True)
+            per *= activity(mid.x, mid.y)
         if per <= 0:
             return
         mean_gap = 100.0 / per
@@ -311,12 +356,17 @@ def road_traffic(car_lines, elevated, roads, terrain, frame, rules, fleet, rng, 
             continue
         line = LineString(c)
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        zf = (lambda dm, s=s, top=top: float(np.interp(dm, s, top)))
+        if e.get("oneway"):
+            lane(line, zf, e["class"], e["width"], e["oneway"], oneway=True)
+            continue
         for sign in (1, -1):
-            lane(line, lambda dm, s=s, top=top: float(np.interp(dm, s, top)), e["class"], e["width"], sign)
+            lane(line, zf, e["class"], e["width"], sign)
     for rl in car_lines:
         if rl["class"] not in dens:
             continue
-        way = direction(rl["line"], rl["class"])
+        # a one-way street as mapped; otherwise a divided road's carriageway found by its twin
+        way = rl.get("oneway") or direction(rl["line"], rl["class"])
         if way:
             lane(rl["line"], None, rl["class"], rl["width"], way, oneway=True)
             continue

@@ -39,30 +39,89 @@ def _structures(layout, zat) -> list[dict]:
         up = z > 4.0
         if up.sum() < 2:
             continue
-        line = LineString(c).intersection(inner)
-        if line.is_empty or line.length < 60:
+        # how much of the raised part (not its ramps or ground runs) stands inside the place
+        raised = sum(LineString(c[i:i + 2]).intersection(inner).length for i in range(len(c) - 1)
+                     if up[i] and up[i + 1])
+        if raised < 60:
             continue
-        decks.append((line.length, e, c, z))
+        decks.append((raised, e, c, z))
     if decks:
         _, e, c, z = max(decks, key=lambda d: d[0])
         line = LineString(c)
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
         # the highest point of the deck inside the place, well away from its edges
-        ok = np.array([inner.buffer(-40).contains(Point(q)) for q in c])
+        up = z > 4.0
+        ok = np.array([inner.buffer(-40).contains(Point(q)) for q in c]) & up
         if not ok.any():
-            ok = np.array([inner.contains(Point(q)) for q in c])
+            ok = np.array([inner.contains(Point(q)) for q in c]) & up
+        polys = [Polygon(b_["footprint"]) for b_ in layout["buildings"]]
+        tree = STRtree(polys) if polys else None
+        hts = [float(b_.get("height") or ((b_.get("style") or {}).get("ground_height", 3.6)
+                                           + (max(1, b_.get("floors") or 1) - 1) * (b_.get("style") or {}).get("floor_height", 3.0)
+                                           + 3.0)) for b_ in layout["buildings"]]
+        zmax = float(np.max(np.where(ok, z, -1e9)))
+        best = None
+        # look along the deck for a spot with a clear view from the side: no building between the
+        # camera and the deck that stands taller than the deck, the camera not inside a building
+        for k_ in np.flatnonzero(ok & (z > 0.6 * zmax))[::max(1, int(ok.sum() // 12))]:
+            d_ = s[k_]
+            a_, b_ = line.interpolate(max(0, d_ - 5)), line.interpolate(min(line.length, d_ + 5))
+            tx_, ty_ = b_.x - a_.x, b_.y - a_.y
+            tl_ = math.hypot(tx_, ty_) or 1.0
+            tx_, ty_ = tx_ / tl_, ty_ / tl_
+            p_ = line.interpolate(d_)
+            zg_ = zat(p_.x, p_.y)
+            deck_h = float(z[k_])
+            look = (p_.x + tx_ * 15, p_.y + ty_ * 15)
+            for side_ in (1, -1):
+                for dist in (70, 55, 90, 120):
+                    cam = (p_.x - ty_ * side_ * dist - tx_ * 40, p_.y + tx_ * side_ * dist - ty_ * 40)
+                    if not inner.contains(Point(cam)):
+                        continue
+                    sight = LineString([cam, look])
+                    inside = 0 if tree is None else sum(1 for j in tree.query(Point(cam))
+                                                        if polys[int(j)].contains(Point(cam)))
+                    # how high the camera must stand to see the deck over every building in between
+                    need = 18.0
+                    lz = deck_h - 3.0
+                    for j in ([] if tree is None else tree.query(sight)):
+                        j = int(j)
+                        if hts[j] <= lz or not polys[j].intersects(sight):
+                            continue
+                        f_ = min(sight.project(Point(q_)) for q_ in polys[j].intersection(sight).coords) / sight.length \
+                            if polys[j].intersection(sight).geom_type == "LineString" else 0.5
+                        if f_ >= 0.97:
+                            need = 1e9
+                            break
+                        need = max(need, (hts[j] + 2.0 - lz * f_) / (1 - f_) - deck_h)
+                    score = inside * 1000 + need + dist / 50 + (zmax - deck_h) / 5
+                    if best is None or score < best[0]:
+                        best = (score, cam, p_, zg_ + deck_h, tx_, ty_, d_, need)
+        if best is None:
+            k = int(np.argmax(np.where(ok, z, -1e9)))
+            d = s[k]
+            p = line.interpolate(d)
+            a_, b_ = line.interpolate(max(0, d - 5)), line.interpolate(min(line.length, d + 5))
+            tx, ty = b_.x - a_.x, b_.y - a_.y
+            tl = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / tl, ty / tl
+            zt = zat(p.x, p.y) + float(z[k])
+            cx_, cy_ = p.x - ty * 70 - tx * 40, p.y + tx * 70 - ty * 40
+            need = 18.0
+        else:
+            _, (cx_, cy_), p, zt, tx, ty, d, need = best
+        out.append({"name": "bridge", "loc": [cx_, cy_, zt + min(max(18.0, need), 80.0)],
+                    "look_at": [p.x + tx * 15, p.y + ty * 15, zt - 3], "lens": 24})
+        # "deck" stands on the highest point of the deck, looking along it
         k = int(np.argmax(np.where(ok, z, -1e9)))
         d = s[k]
-        a, b = line.interpolate(max(0, d - 5)), line.interpolate(min(line.length, d + 5))
-        tx, ty = b.x - a.x, b.y - a.y
+        a_, b_ = line.interpolate(max(0, d - 5)), line.interpolate(min(line.length, d + 5))
+        tx, ty = b_.x - a_.x, b_.y - a_.y
         tl = math.hypot(tx, ty) or 1.0
         tx, ty = tx / tl, ty / tl
-        p = line.interpolate(d)
-        zg = zat(p.x, p.y)
-        zt = zg + float(z[k])
         nx, ny = -ty, tx
-        out.append({"name": "bridge", "loc": [p.x + nx * 70 - tx * 40, p.y + ny * 70 - ty * 40, zt + 18],
-                    "look_at": [p.x + tx * 15, p.y + ty * 15, zt - 3], "lens": 24})
+        p = line.interpolate(d)
+        zt = zat(p.x, p.y) + float(z[k])
         side = 1.0 if e.get("kind") == "rail" else -1.0
         q = line.interpolate(max(0, d - 40))
         out.append({"name": "deck", "loc": [q.x + nx * side * 2.0, q.y + ny * side * 2.0, zat(q.x, q.y) + float(np.interp(max(0, d - 40), s, z)) + 2.0],

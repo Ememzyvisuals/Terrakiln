@@ -37,10 +37,16 @@ OVERTURE_LAYERS = {
                         "roof_shape", "roof_height", "roof_direction", "roof_color"]),
     "segments": ("transportation", "segment",
                  ["id", "geometry", "subtype", "class", "subclass", "names", "road_surface",
-                  "road_flags", "level_rules", "width_rules", "rail_flags"]),
+                  "road_flags", "level_rules", "width_rules", "rail_flags", "access_restrictions",
+                  "speed_limits"]),
     "land_use": ("base", "land_use", ["id", "geometry", "class", "subtype", "names"]),
     "water": ("base", "water", ["id", "geometry", "class", "subtype", "names", "is_salt"]),
     "places": ("places", "place", ["id", "geometry", "names", "categories", "basic_category", "confidence"]),
+    # mapped street furniture, barriers and single trees: lamps, benches, bins, bollards, signals,
+    # walls, fences, hedges, gates, bus stops, trees and tree rows where people have mapped them
+    "infrastructure": ("base", "infrastructure", ["id", "geometry", "class", "subtype", "names", "height",
+                                                  "level", "surface"]),
+    "land": ("base", "land", ["id", "geometry", "class", "subtype", "names"]),
 }
 
 # A few ready areas so people can try the tool without looking up coordinates.

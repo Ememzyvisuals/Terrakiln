@@ -51,6 +51,15 @@ def main(argv=None):
     k.add_argument("engine", choices=["godot", "unity", "unreal", "all"])
     k.add_argument("--out", help="project folder (default: <area>/build/kits/<engine>); an existing project is updated")
     k.add_argument("--reuse", action="store_true", help="reuse the last engine export instead of running Blender again")
+    sh = sub.add_parser("shot", help="a camera shot over a built place: video, animated camera (GLB) and .blend")
+    sh.add_argument("slug")
+    sh.add_argument("shot", help="a preset (rise_and_dive, orbit, reveal, flyover) or a shot JSON file")
+    sh.add_argument("--target", help="what the shot is about: a view, a building or landmark name, or x,y")
+    sh.add_argument("--seconds", type=float, default=14.0, help="length of a preset shot")
+    sh.add_argument("--no-render", action="store_true", help="only the camera files, no video")
+    sh.add_argument("--blend", action="store_true", help="also save district.blend with the animated camera")
+    sh.add_argument("--samples", type=int, default=12)
+    sh.add_argument("--res", default="1280x720")
     sub.add_parser("serve", help="run the MCP server on stdio")
     a = ap.parse_args(argv)
 
@@ -70,6 +79,16 @@ def main(argv=None):
     elif a.cmd == "kit":
         from .kits import make_kit
         print(make_kit(a.slug, a.engine, out=a.out, reuse=a.reuse))
+    elif a.cmd == "shot":
+        import json as _json
+        from pathlib import Path as _P
+        from .build import make_shot_files
+        spec = _json.loads(_P(a.shot).read_text()) if a.shot.endswith(".json") else a.shot
+        tgt = a.target
+        if tgt and "," in tgt:
+            tgt = [float(v) for v in tgt.split(",")]
+        print(_json.dumps(make_shot_files(a.slug, spec, target=tgt, seconds=a.seconds, render=not a.no_render,
+                                          blend=a.blend, samples=a.samples, res=a.res), indent=1))
     elif a.cmd == "find":
         from .layout import find_buildings
         print(json.dumps(find_buildings(a.slug, lat=a.lat, lon=a.lon, radius=a.radius, street=a.street), indent=1))
