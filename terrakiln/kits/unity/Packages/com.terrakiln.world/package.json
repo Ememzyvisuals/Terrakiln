@@ -1,0 +1,9 @@
+{
+  "name": "com.terrakiln.world",
+  "version": "0.1.0",
+  "displayName": "Terrakiln World",
+  "description": "Streams a Terrakiln place (real map data built in Blender) into a Unity scene: far and near chunks, instanced props, collisions and moving traffic.",
+  "unity": "2022.3",
+  "dependencies": { "com.unity.cloud.gltfast": "6.0.1" },
+  "author": { "name": "Ememzyvisuals", "url": "https://github.com/Ememzyvisuals/Terrakiln" }
+}

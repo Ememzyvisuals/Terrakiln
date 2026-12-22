@@ -46,6 +46,11 @@ def main(argv=None):
     lm.add_argument("slug", nargs="?")
     lm.add_argument("template_json", nargs="?", help="template as JSON text or a path to a .json file")
     lm.add_argument("--photos", nargs="*", default=[])
+    k = sub.add_parser("kit", help="a ready Godot, Unity or Unreal project with a built place in it")
+    k.add_argument("slug")
+    k.add_argument("engine", choices=["godot", "unity", "unreal", "all"])
+    k.add_argument("--out", help="project folder (default: <area>/build/kits/<engine>); an existing project is updated")
+    k.add_argument("--reuse", action="store_true", help="reuse the last engine export instead of running Blender again")
     sub.add_parser("serve", help="run the MCP server on stdio")
     a = ap.parse_args(argv)
 
@@ -62,6 +67,9 @@ def main(argv=None):
                        only_views=a.views, relayout=False if a.keep_layout else None, night=a.night,
                        flythrough=a.flythrough, fly_target=a.fly_target)
         print(json.dumps(s, indent=1))
+    elif a.cmd == "kit":
+        from .kits import make_kit
+        print(make_kit(a.slug, a.engine, out=a.out, reuse=a.reuse))
     elif a.cmd == "find":
         from .layout import find_buildings
         print(json.dumps(find_buildings(a.slug, lat=a.lat, lon=a.lon, radius=a.radius, street=a.street), indent=1))

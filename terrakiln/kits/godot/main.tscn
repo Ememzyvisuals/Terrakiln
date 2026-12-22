@@ -1,0 +1,46 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://terrakiln_kit/world.gd" id="1_world"]
+[ext_resource type="Script" path="res://terrakiln_kit/fly_camera.gd" id="2_cam"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
+sky_top_color = Color(0.32, 0.52, 0.82, 1)
+sky_horizon_color = Color(0.76, 0.81, 0.86, 1)
+ground_bottom_color = Color(0.36, 0.34, 0.3, 1)
+ground_horizon_color = Color(0.76, 0.81, 0.86, 1)
+sun_angle_max = 20.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_energy = 0.9
+tonemap_mode = 2
+tonemap_white = 6.0
+ssao_enabled = true
+fog_enabled = true
+fog_light_color = Color(0.78, 0.8, 0.83, 1)
+fog_density = 0.0005
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_energy = 1.6
+shadow_enabled = true
+directional_shadow_max_distance = 450.0
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 60, 140)
+far = 5000.0
+script = ExtResource("2_cam")
+
+[node name="Terrakiln" type="Node3D" parent="."]
+script = ExtResource("1_world")
+camera_path = NodePath("../Camera")
+sun_path = NodePath("../Sun")

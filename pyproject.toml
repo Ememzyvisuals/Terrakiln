@@ -40,4 +40,5 @@ include = ["terrakiln*"]
 
 [tool.setuptools.package-data]
 terrakiln = ["stylepacks/*/pack.json", "stylepacks/*/props/*.glb", "stylepacks/*/textures/*.jpg", "stylepacks/*/sky.hdr",
-             "landmarks/*/*.json", "landmarks/*/*.glb"]
+             "stylepacks/*/textures/*.png", "stylepacks/*/skies/*.hdr", "stylepacks/regions.json",
+             "landmarks/*/*.json", "landmarks/*/*.glb", "viewer/*", "kits/**/*"]

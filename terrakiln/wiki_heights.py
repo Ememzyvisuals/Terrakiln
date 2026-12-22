@@ -21,15 +21,24 @@ HEIGHT_KEYS = ["architectural", "roof", "height", "高度", "建筑高度", "높
 FLOOR_KEYS = ["floor_count", "floors", "楼层数", "樓層數", "地上层数", "층수", "階数", "عدد الطوابق", "этажность"]
 
 
-def _get(url: str, tries: int = 4):
-    """Wikipedia throttles busy addresses with a plain-text page: wait it out and try again."""
+_GAVE_UP = {"flag": False}
+
+
+def _get(url: str, tries: int = 3):
+    """Wikipedia throttles busy addresses: wait a little and try again, but never hold a build up for
+    minutes. Once it keeps refusing, the rest of this build's lookups are skipped (heights then come
+    from the height maps, as for any building Wikipedia does not know)."""
+    if _GAVE_UP["flag"]:
+        return None
     for k in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode("utf-8"))
         except Exception:
-            time.sleep(30 * (k + 1))
+            if k < tries - 1:
+                time.sleep(4 * (k + 1))
+    _GAVE_UP["flag"] = True
     return None
 
 

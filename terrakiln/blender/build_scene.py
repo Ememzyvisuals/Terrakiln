@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 # material name -> (texture set in the pack or None, roughness, metallic, flat colour if no texture)
 MATERIALS = {
@@ -711,6 +711,154 @@ def export_chunks(built, out: Path, jpeg_quality=80, shared=True):
     return index
 
 
+
+# ---------------------------------------------------------------- engine kits
+# Godot, Unity and Unreal read plain glTF best: one mesh per file, textures inside, no meshopt and
+# no GPU-instancing extension (Godot and Unreal drop instanced props without a word). So a kit
+# export writes each chunk's ground, roads and buildings as one GLB per level of detail, each prop
+# model once, and a placement list the engine turns into instances (MultiMesh, GPU instancing,
+# HISM). axes.glb is a probe: its corners sit 1, 2 and 3 m along glTF X, Y and Z, so an engine
+# reads back how its own importer turned and scaled them and places every prop the same way.
+
+_BL2GL = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=np.float64)   # Blender Z-up to glTF Y-up
+
+
+def _gltf_export(path: Path, objs):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.hide_set(False)
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
+                              export_apply=False, export_gpu_instances=False,
+                              export_vertex_color="MATERIAL", export_image_format="AUTO",
+                              export_image_quality=85, export_cameras=False, export_lights=False,
+                              export_yup=True, export_attributes=False, export_extras=True)
+
+
+def _quat_xyzw(R):
+    """Unit quaternion (x, y, z, w) of a 3x3 rotation matrix."""
+    t = R[0, 0] + R[1, 1] + R[2, 2]
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        q = ((R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, 0.25 * s)
+    elif R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        s = math.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2]) * 2
+        q = (0.25 * s, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s, (R[2, 1] - R[1, 2]) / s)
+    elif R[1, 1] > R[2, 2]:
+        s = math.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2]) * 2
+        q = ((R[0, 1] + R[1, 0]) / s, 0.25 * s, (R[1, 2] + R[2, 1]) / s, (R[0, 2] - R[2, 0]) / s)
+    else:
+        s = math.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1]) * 2
+        q = ((R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, 0.25 * s, (R[1, 0] - R[0, 1]) / s)
+    n = math.sqrt(sum(c * c for c in q)) or 1.0
+    return [round(c / n, 6) for c in q]
+
+
+def _baked_paint_mesh(me, paint):
+    """A copy of a building model whose materials carry its paint as a plain base colour factor
+    (texture x colour), which every glTF importer reads."""
+    cp = me.copy()
+    r, g, b, a = (list(paint) + [1.0])[:4]
+    f = [1 - a + a * min(1.0, r * 1.2), 1 - a + a * min(1.0, g * 1.2), 1 - a + a * min(1.0, b * 1.2)]
+    for i, mt in enumerate(cp.materials):
+        if mt is None or not mt.use_nodes:
+            continue
+        m2 = mt.copy()
+        nt = m2.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        tex = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image), None)
+        if bsdf is None:
+            continue
+        sock = bsdf.inputs["Base Color"]
+        for l in list(sock.links):
+            nt.links.remove(l)
+        if tex is not None:
+            mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MULTIPLY"
+            mix.inputs[0].default_value = 1.0
+            mix.inputs[7].default_value = (*f, 1.0)
+            nt.links.new(tex.outputs["Color"], mix.inputs[6])
+            nt.links.new(mix.outputs[2], sock)
+        else:
+            c = sock.default_value
+            sock.default_value = (c[0] * f[0], c[1] * f[1], c[2] * f[2], 1.0)
+        cp.materials[i] = m2
+    return cp
+
+
+def export_kit(built, out: Path):
+    kd = out / "kit"
+    if kd.exists():
+        import shutil
+        shutil.rmtree(kd)
+    (kd / "meshes").mkdir(parents=True)
+    (kd / "props").mkdir()
+    sc = bpy.context.scene
+    tmp = bpy.data.collections.new("kit_tmp")
+    sc.collection.children.link(tmp)
+    # the probe
+    me = bpy.data.meshes.new("axes")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 0, 2), (0, -3, 0)], [], [(0, 1, 2), (0, 2, 3), (0, 3, 1)])
+    ob = bpy.data.objects.new("axes", me)
+    tmp.objects.link(ob)
+    _gltf_export(kd / "axes.glb", [ob])
+    bpy.data.objects.remove(ob, do_unlink=True)
+    models, model_of = [], {}
+    chunks, done_obs = [], []
+    far_ids = {}
+    for ch, root, parts in built.get(1, []):   # which props a far chunk keeps
+        far_ids[ch["id"]] = {o.name.split(".")[0].split("_", 2)[-1] for o in parts if o.get("tk_prop")}
+    lod1 = {ch["id"]: parts for ch, root, parts in built.get(1, [])}
+    for ch, root, parts in built.get(0, []):
+        entry = {"id": ch["id"], "bounds": ch["bounds"], "props": []}
+        for lod, ps in ((0, parts), (1, lod1.get(ch["id"], []))):
+            mesh_obs = [o for o in ps if o.type == "MESH" and o.name.endswith("_mesh")]
+            if not mesh_obs:
+                continue
+            o = mesh_obs[0]
+            mw = o.matrix_world.copy()
+            o.matrix_world = Matrix.Identity(4)   # chunk vertices already sit in area metres
+            f = kd / "meshes" / f"{ch['id']}_lod{lod}.glb"
+            _gltf_export(f, [o])
+            o.matrix_world = mw
+            entry[f"lod{lod}"] = f"meshes/{f.name}"
+            entry[f"tris_lod{lod}"] = sum(len(p.vertices) - 2 for p in o.data.polygons)
+        for o in parts:
+            if not o.get("tk_prop") or o.type != "MESH" or o.data is None:
+                continue
+            paint = tuple(round(c, 3) for c in o.color) if o.data.get("tk_painted") else None
+            key = (o.data.name, paint)
+            if key not in model_of:
+                src = _baked_paint_mesh(o.data, paint) if paint else o.data
+                name = o.data.name if not paint else f"{o.data.name}__{'%02x%02x%02x' % tuple(int(c * 255) for c in paint[:3])}"
+                name = "".join(ch_ if ch_.isalnum() or ch_ in "_-" else "_" for ch_ in name)
+                po = bpy.data.objects.new(name, src)
+                tmp.objects.link(po)
+                _gltf_export(kd / "props" / f"{name}.glb", [po])
+                po.hide_set(True)
+                done_obs.append(po)
+                model_of[key] = len(models)
+                models.append({"file": f"props/{name}.glb", "kind": o.get("tk_kind", "")})
+            M = np.array(o.matrix_world, dtype=np.float64)
+            loc, rot, scl = o.matrix_world.decompose()
+            R = np.array(rot.to_matrix(), dtype=np.float64)
+            pg = _BL2GL @ M[:3, 3]
+            Rg = _BL2GL @ R @ _BL2GL.T
+            pl = {"m": model_of[key], "p": [round(float(v), 3) for v in pg], "q": _quat_xyzw(Rg),
+                  "s": [round(scl[0], 4), round(scl[2], 4), round(scl[1], 4)],
+                  "far": o.name.split("_", 2)[-1] in far_ids.get(ch["id"], set())}
+            if o.get("tk_path"):   # moving traffic: its lane ahead, in glTF metres
+                fl = list(o["tk_path"])
+                pl["path"] = [[round(fl[i], 2), round(fl[i + 2], 2), round(-fl[i + 1], 2)] for i in range(0, len(fl) - 2, 3)]
+            entry["props"].append(pl)
+        chunks.append(entry)
+    bpy.data.batch_remove(done_obs)
+    bpy.data.collections.remove(tmp)
+    (kd / "area_meshes.json").write_text(json.dumps({"models": models, "chunks": chunks}))
+    log(f"kit export: {len(chunks)} chunks, {len(models)} prop models, "
+        f"{sum(len(c['props']) for c in chunks)} placements")
+    return str(kd)
+
+
 # ---------------------------------------------------------------- render
 def export_markers(markers_path: Path, out: Path):
     """markers.glb: one empty per spawn point (named by its id, extras hold its fields) and one line
@@ -750,8 +898,7 @@ def export_markers(markers_path: Path, out: Path):
     path = out / "markers.glb"
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True, export_extras=True,
                               export_cameras=False, export_lights=False, export_yup=True)
-    for o in objs:
-        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.batch_remove(objs)   # one by one is minutes in a big district
     log(f"exported markers.glb ({len(objs)} markers and lanes)")
     return str(path)
 
@@ -1335,6 +1482,8 @@ def main(argv=None):
     ap.add_argument("--flythrough", help="flythrough.json: {fps, seconds, keys: [{loc, look_at, lens}]}")
     ap.add_argument("--fly-samples", type=int, default=10)
     ap.add_argument("--light", help="lighting as JSON: sky_path, sun_energy, sun_color, sky_strength, haze")
+    ap.add_argument("--kit", action="store_true", help="also write the engine kit export (kit/: plain GLBs and placements)")
+    ap.add_argument("--kit-only", action="store_true", help="only the engine kit export: no web chunks, renders or .blend")
     a = ap.parse_args(argv)
     global PHOTOS, NIGHT, TEX_SCALE
     PHOTOS = Path(a.photos)
@@ -1347,7 +1496,10 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     reset()
-    man, built = build(chunks, pack, out, lods=(0,) if a.no_export else (0, 1), instancing=a.no_export)
+    if a.kit_only:
+        a.kit, a.no_render, a.blend = True, True, False
+    man, built = build(chunks, pack, out, lods=(0,) if a.no_export and not a.kit else (0, 1),
+                       instancing=a.no_export and not a.kit)
     log(f"scene built in {time.time() - t0:.1f} s, {len(bpy.data.objects)} objects")
     result = {"chunks": [], "previews": []}
     if not a.no_render:
@@ -1367,9 +1519,13 @@ def main(argv=None):
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "district.blend"), compress=True)
         log("saved district.blend")
-    if not a.no_export:
-        t = time.time()
+    if a.kit:
         game_materials(built)
+        result["kit"] = export_kit(built, out)
+    if not a.no_export and not a.kit_only:
+        t = time.time()
+        if not a.kit:
+            game_materials(built)
         result["chunks"] = export_chunks(built, out)
         if a.markers and Path(a.markers).exists():
             result["markers"] = export_markers(Path(a.markers), out)

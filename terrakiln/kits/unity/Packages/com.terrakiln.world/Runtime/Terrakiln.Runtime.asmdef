@@ -1,0 +1,6 @@
+{
+  "name": "Terrakiln.Runtime",
+  "rootNamespace": "Terrakiln",
+  "references": ["glTFast"],
+  "autoReferenced": true
+}
