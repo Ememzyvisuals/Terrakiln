@@ -18,6 +18,8 @@ extends Node3D
 ## Trees, poles, vehicles and other big props show inside this distance.
 @export var far_prop_radius := 1400.0
 @export var collisions := true
+## Cars, buses and trains drive the place (traffic.json), following terrakiln/traffic_sim.py.
+@export var traffic := true
 ## Put the camera over the middle of the place when the scene starts.
 @export var start_over_area := true
 
@@ -62,6 +64,13 @@ func _ready() -> void:
 			ch["far"] = _spawn(area_dir.path_join(c["lod1"]), root)
 		_add_props(ch)
 		_chunks.append(ch)
+	if traffic and meta.has("traffic"):
+		var doc = _read_json(area_dir.path_join(meta["traffic"]))
+		if doc != null:
+			var t := preload("traffic.gd").new()
+			t.name = "Traffic"
+			add_child(t)
+			t.setup(self, doc)
 	if start_over_area and _cam and not _chunks.is_empty():
 		var mid := Vector3.ZERO
 		for ch in _chunks:
@@ -158,6 +167,8 @@ func _add_props(ch: Dictionary) -> void:
 	var groups := {}
 	var centre: Vector3 = ch["centre"]
 	for pl in ch["data"]["props"]:
+		if pl.get("moving", false):
+			continue   # cars, buses and trains the traffic player drives
 		var key := "%d|%s" % [pl["m"], "f" if pl.get("far", false) else "n"]
 		if not groups.has(key):
 			groups[key] = []

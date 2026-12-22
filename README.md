@@ -23,12 +23,14 @@ Give it a place name or a map box. Terrakiln reads open map and elevation data, 
 Most city generators make a believable city. Terrakiln makes **your** city: the real street plan, the real footprints and heights, the real landmarks, and the look of the place, so Lagos does not feel like Los Angeles and Shanghai does not feel like Manchester.
 
 - **Any place on Earth.** Footprints, roads, rail, bridges, water and land use from Overture Maps and OpenStreetMap; terrain from Copernicus GLO-30; building heights from Google Open Buildings 2.5D and JRC GHS-BUILT-H. No API keys, no accounts.
-- **Every place looks like itself.** 19 regional style packs (Lagos, Shanghai and East Asia, New York, Dubai and the Gulf, Japan, South Asia, Latin America, the Mediterranean, the Sahel and more) pick the walls, roofs, windows, signs, shops, cars and street life. The right pack is chosen from where the place is.
+- **Every place looks like itself.** 22 style packs (Lagos, Accra, Nairobi, Johannesburg, Cairo, Shanghai and East Asia, New York, Dubai and the Gulf, Japan, South Asia, Latin America, the Mediterranean, the Sahel and more) pick the walls, roofs, windows, signs, shops, cars and street life. The right pack is chosen from where the place is.
 - **Real 3D, never painted on.** Shop goods are real 3D stock on real shelves, signs fit what each shop sells, burglar bars and louvres are real geometry, landmarks get their true shapes. Scanned PBR materials from Poly Haven, refined props from open model libraries.
-- **A living world.** Cars and buses drive in their lanes (left or right by country), divided roads run one way per side, metro trains ride the viaducts, boats work the rivers, people walk the pavements and trade at their stalls.
+- **A living world.** Cars and buses drive in their lanes (left or right by country), divided roads run one way per side, metro trains ride the viaducts and the lines at grade, boats work the rivers, people walk the pavements and trade at their stalls. In a game the traffic moves: every build writes the road network with its junctions, and the engine kits drive it.
+- **Bridges, flyovers and railways.** Decks on piers with cap beams, lane lines and lamps; tracks with rails, sleepers and ballast; level crossings where a road meets the line.
+- **Real roof shapes.** Hipped, gabled, half-hipped, gambrel, mansard, barrel, shed, pyramid, cone, dome and onion roofs, read from the map's roof tags, with tiles and slate where the map says so.
 - **Any land, not just cities.** Open land keeps its real shape from elevation data: the dunes of the Sahara, hills and valleys, coasts with beaches and open sea.
 - **Day, sunset and night.** Photographed skies with the sun aimed from the sky itself, and night scenes with lit windows, street lights and glowing signs that differ by place.
-- **Built for games.** 200 m chunks with two levels of detail, instanced props, meshopt compression, a shared origin, a `.blend` of the whole district, and a drone fly-through renderer for trailers.
+- **Built for games.** 200 m chunks with two levels of detail, instanced props, meshopt compression, a shared origin, a `.blend` of the whole district, a drone fly-through renderer for trailers, and ready Godot, Unity and Unreal projects with the place already in them.
 - **Agent-native.** An MCP server lets Claude, Cursor or any MCP client fetch, build, look at the renders, match buildings to street photos and fix what looks wrong.
 
 ## Gallery
@@ -96,6 +98,7 @@ A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everythi
 | `terrakiln find <slug> --lat .. --lon ..` | real buildings near a point, to match a photo |
 | `terrakiln recipe <slug> <building> recipe.json` | make one building match a street photo |
 | `terrakiln landmark list` | the landmark templates Terrakiln knows |
+| `terrakiln kit <slug> godot` | a ready Godot, Unity or Unreal project (`unity`, `unreal`, `all`) with the place and its traffic |
 | `terrakiln serve` | run the MCP server |
 
 ## How it works
@@ -119,7 +122,9 @@ A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everythi
 | `terrakiln/fetch.py` | Overture, OSM extras, elevation (joins tiles across edges), heights, imagery |
 | `terrakiln/layout.py` | the whole plan of the place in metres, written to `layout.json` |
 | `terrakiln/geometry.py` | buildings, streets, ground and terrain as per-chunk buffers |
-| `terrakiln/traffic.py` | lanes, cars, buses, trains on viaducts, boats on water |
+| `terrakiln/traffic.py` | lanes, cars, buses, trains on viaducts and at grade, boats on water |
+| `terrakiln/network.py`, `traffic_sim.py` | the drivable road network (`traffic.json`) and the traffic rules every engine follows |
+| `terrakiln/kits.py`, `kits/` | the Godot, Unity and Unreal starter projects |
 | `terrakiln/landmarks.py`, `landmark_shapes.py` | templates and shape kits for famous buildings |
 | `terrakiln/stylepack.py`, `regions.py` | style packs and which one a place gets |
 | `terrakiln/blender/build_scene.py` | Blender side: scene, materials, lighting, renders, export |
@@ -135,9 +140,13 @@ A style pack is a folder with a `pack.json` (colours, materials, window and roof
 | Pack | Covers |
 |---|---|
 | `lagos` | Lagos Island and the mainland: louvres with burglar bars, danfos, kekes, market stalls |
+| `accra` | Greater Accra: bright painted compounds, long-span roofs, trotros, taxis with yellow corners |
 | `sahel` | northern Nigeria to Sudan: mud plaster, compound walls, sandy streets |
 | `east_africa` | Kenya to Zimbabwe: painted block houses, corrugated roofs |
+| `nairobi` | Nairobi: stone and block, matatus, jacaranda and acacia, left-hand traffic |
+| `johannesburg` | Johannesburg and Pretoria: brick houses, high walls with electric fence or palisade, minibus taxis |
 | `north_africa` | Morocco to Egypt: whitewash and ochre, roof terraces, desert |
+| `cairo` | Cairo and Giza: red brick and sand plaster blocks, rebar for the next floor, dishes on every roof, tuk-tuks |
 | `gulf` | Dubai and the Gulf: stucco villas, boundary walls, date palms |
 | `east_asia` | China, Korea, Taiwan, Hong Kong: tiled towers and estates, AC units on every wall |
 | `japan` | narrow lanes, tile roofs, left-hand traffic |
@@ -191,20 +200,22 @@ A typical session: *"Build the Bund in Shanghai at night. Make the Jin Mao Tower
 
 ## Using the output in a game
 
-- **three.js:** `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)`. Load `lod1` everywhere and swap in `lod0` near the player. `build/viewer/` does exactly this.
-- **Unity:** glTFast reads meshopt and GPU instancing.
-- **Godot:** build with `--no-compress` if your version cannot read meshopt.
-- **Unreal:** import the glTF chunks, or open `district.blend` and export FBX.
+- **Godot, Unity, Unreal:** `terrakiln kit <slug> godot` (or `unity`, `unreal`, `all`) makes a project you open and press Play: streaming chunks, instanced props, collisions, a free camera and moving traffic. See [docs/engines.md](docs/engines.md).
+- **three.js:** `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)`. Load `lod1` everywhere and swap in `lod0` near the player. `build/viewer/` does exactly this. `viewer/traffic.js` drives the traffic.
+- **Your own engine:** the kit files are plain glTF plus two JSON files, `area.json` (chunks and prop placements) and `traffic.json` (the road network). See [docs/traffic.md](docs/traffic.md).
 
-All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together. Traffic lanes and markers come out as named collections a game can read.
+All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together. Traffic lanes and markers also come out as named collections a game can read.
 
 ## Roadmap
 
 - [x] Any place on Earth, regional style packs, landmarks
 - [x] Real 3D shops and signs, traffic, metro trains, boats, people
 - [x] Night lighting per place, photographed skies, 3D dunes and open land
-- [ ] More cities with their own packs and landmark sets (help wanted)
-- [ ] Animated traffic and pedestrians exported for game engines
+- [x] Godot, Unity and Unreal starter kits, moving traffic in every engine
+- [x] Accra, Nairobi, Johannesburg and Cairo packs, roof shapes from the map, bridges and railways
+- [ ] A web app: pick a place in the browser and download it
+- [ ] More cities with their own packs and landmark sets (help wanted, see [docs/adding-a-city.md](docs/adding-a-city.md))
+- [ ] Moving pedestrians exported for game engines
 - [ ] Larger areas streamed tile by tile
 
 ## Contributing

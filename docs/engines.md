@@ -45,7 +45,7 @@ The place sits in `Assets/StreamingAssets/Terrakiln/<slug>/` and loads at run ti
 3. In the editor menu bar: Terrakiln > Import place. A progress bar shows each prop model and chunk.
 4. Press Play.
 
-Assets go to `/Game/Terrakiln/<slug>/`, actors to the `Terrakiln/<slug>` folder in the Outliner. The far chunk becomes LOD 1 of each chunk mesh, so Unreal switches them by itself. Traffic is baked into a looping Level Sequence (two minutes by default), so it plays in any project without code. Terrakiln > Rebuild traffic makes it again.
+Assets go to `/Game/Terrakiln/<slug>/`, actors to the `Terrakiln/<slug>` folder in the Outliner. The far chunk becomes LOD 1 of each chunk mesh, so Unreal switches them by itself. Traffic is baked into a looping Level Sequence (one minute by default, `SECONDS` in `terrakiln_traffic.py`), so it plays in any project without code. Terrakiln > Rebuild traffic makes it again.
 
 ## Using your own project
 

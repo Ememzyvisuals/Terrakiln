@@ -77,17 +77,23 @@ def boats(water_polys, sea, terrain, rules, rng) -> list:
     return out
 
 
-def trains(elevated, terrain, frame, rules, rng) -> list:
-    """A metro train on each elevated rail line long enough for one: 4 to 6 cars on the deck."""
+RAIL_TOP_DECK = 0.33    # slab track on a viaduct deck: rail top above the deck top
+RAIL_TOP_GROUND = 0.66  # ballast, sleeper and rail on the ground
+
+
+def trains(elevated, terrain, frame, rules, rng, ground=()) -> list:
+    """A train on each rail line long enough for one: 4 to 6 cars on a viaduct deck, or on the
+    ground track of a line that runs at grade."""
     spec = rules.get("trains") or {}
     if spec.get("off"):
         return []
     f = spec.get("file", "metro_car.glb")
     out = []
     inner = frame.buffer(-5)
-    for e in elevated:
-        if e.get("kind") != "rail":
-            continue
+    # every track (layout's rail_lines), each train either all on the ground or all up on one deck
+    # level; without rail_lines (older layouts), the viaducts
+    lines = list(ground) or [e for e in elevated if e.get("kind") == "rail"]
+    for e in lines:
         c = np.asarray(e["coords"], dtype=np.float64)
         if len(c) < 2:
             continue
@@ -102,7 +108,8 @@ def trains(elevated, terrain, frame, rules, rng) -> list:
             d0 = rng.uniform(10, line.length - span - 10)
             ds = [d0 + (k + 0.5) * (CAR_LEN + CAR_GAP) for k in range(n)]
             zs = np.interp(ds, s, z)
-            if zs.min() < 4.0 or np.ptp(zs) > 1.5:
+            up = zs.max() > 0.3
+            if up and (zs.min() < 4.0 or np.ptp(zs) > 1.5):
                 continue   # keep the whole train up on one deck level, off ramps and flyover climbs
             pts = [line.interpolate(d) for d in ds]
             if not all(inner.contains(p) for p in pts):
@@ -111,7 +118,7 @@ def trains(elevated, terrain, frame, rules, rng) -> list:
                 a, b = line.interpolate(d - 2), line.interpolate(d + 2)
                 h = math.atan2(b.y - a.y, b.x - a.x)
                 zg = float(terrain.z(np.array([p.x]), np.array([p.y]))[0])
-                out.append({"file": f, "x": round(p.x, 2), "y": round(p.y, 2), "z": round(zg + zz + 0.25, 2),
+                out.append({"file": f, "x": round(p.x, 2), "y": round(p.y, 2), "z": round(zg + (zz + RAIL_TOP_DECK if up else RAIL_TOP_GROUND), 2),
                             "heading": round(h, 3), "scale": 1.0})
             break
     return out
@@ -124,7 +131,10 @@ LANE_DENSITY = {"motorway": 2.6, "trunk": 2.6, "primary": 2.4, "secondary": 1.9,
 LANES_EACH_WAY = {"motorway": 3, "trunk": 2, "primary": 2, "secondary": 1, "tertiary": 1}
 # length in metres of each vehicle model, for the gaps between them
 VEHICLE_LEN = {"bus_city.glb": 12.0, "bus_japan.glb": 10.5, "bus_crafter.glb": 6.8, "danfo.glb": 5.4,
-               "danfo_crafter.glb": 6.8, "keke.glb": 2.7, "cargo_keke.glb": 3.0, "taxi_nyc.glb": 5.1}
+               "danfo_crafter.glb": 6.8, "keke.glb": 2.7, "cargo_keke.glb": 3.0, "taxi_nyc.glb": 5.1,
+               "trotro_crafter.glb": 6.8, "matatu_crafter.glb": 6.8, "trotro_cream.glb": 4.7, "trotro_blue.glb": 4.7,
+               "trotro_green.glb": 4.7, "matatu_hiace.glb": 4.7, "minibus_taxi.glb": 4.7, "minibus_taxi_cream.glb": 4.7,
+               "taxi_cairo.glb": 4.1, "service_taxi.glb": 4.8, "tuktuk.glb": 2.7, "okada.glb": 2.0, "motorbike.glb": 2.1}
 BUS_ROADS = ("trunk", "primary", "secondary")
 
 
@@ -137,8 +147,15 @@ def deck_top(e, terrain):
     if len(z) > 3:
         zp = np.pad(z, (k, k), mode="edge")
         z = np.convolve(zp, np.ones(k) / k, mode="same")[k:-k]
-    zg = terrain.z(c[:, 0], c[:, 1])
+    zg = ground_z(terrain)(c[:, 0], c[:, 1])
     return c, zg + np.maximum(z, 0)
+
+
+def ground_z(terrain):
+    """Ground height function from either terrain object: the layout's (.z(x, y)) or the geometry
+    step's TerrainField (called directly)."""
+    f = getattr(terrain, "z", None)
+    return f if callable(f) else terrain
 
 
 PATH_STEP, PATH_STEPS = 4.0, 18    # 68 m of lane ahead of each vehicle

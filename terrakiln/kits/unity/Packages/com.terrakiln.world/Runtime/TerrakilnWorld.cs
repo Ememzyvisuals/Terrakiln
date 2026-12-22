@@ -27,6 +27,7 @@ namespace Terrakiln
         public float[] q;
         public float[] s;
         public bool far;
+        public bool moving;
     }
 
     [Serializable]
@@ -142,6 +143,7 @@ namespace Terrakiln
                 }
                 foreach (var pl in c.props)
                 {
+                    if (pl.moving) continue;   // cars, buses and trains TerrakilnTraffic drives
                     if (pl.m < 0 || pl.m >= Templates.Length || Templates[pl.m] == null) continue;
                     var go = Instantiate(Templates[pl.m], root);
                     Place(go.transform, pl);

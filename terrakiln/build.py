@@ -316,6 +316,12 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
         lp.write_text(json.dumps(layout))
     log(f"  markers: {marker_counts(layout['markers'])}")
     (out / "markers.json").write_text(json.dumps(layout["markers"]))
+    from .network import write_traffic
+    from .geometry import TerrainField as _TFn
+    tpath = write_traffic(layout, _TFn(layout), out)
+    if tpath:
+        t_ = json.loads(tpath.read_text())
+        log(f"  traffic network: {len(t_['lanes'])} lanes, {len(t_['vehicles'])} vehicles, {len(t_['trains'])} trains")
     photos_dir = out / "photos"
     photo_tex = _photo_textures(layout, photos_dir, log)
     log("[2/4] geometry")

@@ -15,8 +15,9 @@ area.json, the one file every kit reads:
     chunks       [{id, bounds (x0, y0, x1, y1 in map metres, east and north), centre (glTF metres),
                    lod0, lod1 (GLB files), tris_lod0, tris_lod1,
                    props: [{m (model index), p (position), q (rotation x, y, z, w), s (scale),
-                            far (still drawn from far away)}]}]
-    traffic      the road network and vehicles, when traffic.json exists (see traffic.py)
+                            far (still drawn from far away), moving (drawn by the traffic player)}]}]
+    traffic      "traffic.json": the lane network, the vehicles on it (with their model index m) and
+                 the trains (see network.py for the format and traffic_sim.py for the rules)
 All positions are glTF metres: X east, Y up, Z south, origin at the area centre.
 """
 from __future__ import annotations
@@ -70,13 +71,68 @@ def export_kit_files(slug: str, log=print) -> Path:
             "units": "metres, glTF axes (X east, Y up, Z south)", **meta}
     tj = out / "traffic.json"
     if tj.exists():
-        area["traffic"] = "traffic.json"
-        shutil.copy(tj, kd / "traffic.json")
+        traffic = link_traffic(area, json.loads(tj.read_text()), log)
+        if traffic["vehicles"] or traffic["trains"]:
+            area["traffic"] = "traffic.json"
+            (kd / "traffic.json").write_text(json.dumps(traffic))
     (kd / "area.json").write_text(json.dumps(area))
     (kd / "area_meshes.json").unlink()
     n = sum(len(c["props"]) for c in area["chunks"])
     log(f"  kit files: {len(area['chunks'])} chunks, {len(area['models'])} prop models, {n} props")
     return kd
+
+
+def link_traffic(area: dict, traffic: dict, log=print) -> dict:
+    """Tie traffic.json's vehicles and trains to the kit's prop models, and mark the placed cars,
+    buses and train cars they replace as moving (players draw those from traffic.json instead).
+    Each vehicle gets "m", the model index of the car standing where it starts (so its colour is
+    kept); each train gets "m" for its cars. Cars in traffic that no lane took are left out
+    (marked moving and not driven), so nothing stands still in a lane the moving traffic uses."""
+    from .traffic_sim import Lane
+    lanes = {d["id"]: Lane(d) for d in traffic["lanes"]}
+    models = area["models"]
+    placed = [(pl, c) for c in area["chunks"] for pl in c["props"] if models[pl["m"]]["kind"] == "traffic"]
+    vehicles = []
+    for v in traffic["vehicles"]:
+        ln = lanes.get(v["lane"])
+        if ln is None:
+            continue
+        (x, y, z), _ = ln.at(v["s"])
+        best, bd = None, 2.0
+        for pl, c in placed:
+            if pl.get("moving"):
+                continue
+            d = ((pl["p"][0] - x) ** 2 + (pl["p"][2] - z) ** 2) ** 0.5
+            if d < bd:
+                best, bd = pl, d
+        if best is None:
+            # the same model placed anywhere else (a parked one of that kind will do)
+            same = [k for k, md in enumerate(models) if Path(md["file"]).stem.startswith(v["model"])]
+            m = next((k for k in same if models[k]["kind"] == "traffic"), same[0] if same else None)
+            if m is None:
+                continue
+        else:
+            best["moving"] = True
+            m = best["m"]
+        vehicles.append(dict(v, m=m))
+    trains = []
+    tmodels = [k for k, md in enumerate(models) if md["kind"] == "train"]
+    for t in traffic["trains"]:
+        m = next((k for k in tmodels if Path(models[k]["file"]).stem.startswith(t["cars"][0])),
+                 tmodels[0] if tmodels else None)
+        if m is not None:
+            trains.append(dict(t, m=m))
+    # every car and bus standing in a lane is drawn by the player now, matched or not, so nothing
+    # stands still in a lane the moving traffic drives through
+    for pl, c in placed:
+        pl["moving"] = True
+    if trains:
+        for c in area["chunks"]:
+            for pl in c["props"]:
+                if models[pl["m"]]["kind"] == "train":
+                    pl["moving"] = True
+    log(f"  traffic: {len(traffic['lanes'])} lanes, {len(vehicles)} moving vehicles, {len(trains)} trains")
+    return dict(traffic, vehicles=vehicles, trains=trains)
 
 
 def make_kit(slug: str, engine: str, out: str | Path | None = None, reuse: bool = False, log=print) -> Path:
@@ -98,6 +154,8 @@ def make_kit(slug: str, engine: str, out: str | Path | None = None, reuse: bool 
         if data.exists():
             shutil.rmtree(data)
         shutil.copytree(kd, data)
+        if e == "unreal":   # the traffic rules, shared with every other player
+            shutil.copy(Path(__file__).parent / "traffic_sim.py", dest / "Content" / "Python" / "terrakiln_traffic_sim.py")
         idx = dest / DATA_DIR[e] / "areas.json"
         areas = json.loads(idx.read_text()) if idx.exists() else {"areas": []}
         areas["areas"] = [slug] + [a for a in areas["areas"] if a != slug]   # the newest place opens first

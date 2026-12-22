@@ -134,6 +134,8 @@ def run(only_traffic=False):
             a.set_folder_path(f"Terrakiln/{slug}/chunks")
             groups = {}
             for pl in ch["props"]:
+                if pl.get("moving"):
+                    continue   # cars, buses and trains: the traffic sequence drives them
                 groups.setdefault((pl["m"], bool(pl.get("far"))), []).append(_transform(m, pl))
             if not groups:
                 continue

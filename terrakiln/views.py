@@ -10,7 +10,9 @@ from shapely.strtree import STRtree
 
 
 def _terrain(layout):
-    g = layout["terrain_grid"]
+    g = layout.get("terrain_grid")
+    if not g:   # flat place (open water, no elevation tiles)
+        return lambda x, y: 0.0
     z = np.asarray(g["z"], dtype=float)
     x0, y0, st = g["x0"], g["y0"], g["step"]
 
@@ -22,6 +24,73 @@ def _terrain(layout):
         return float(z[i, j] * (1 - tx) * (1 - ty) + z[i, j + 1] * tx * (1 - ty)
                      + z[i + 1, j] * (1 - tx) * ty + z[i + 1, j + 1] * tx * ty)
     return at
+
+
+def _structures(layout, zat) -> list[dict]:
+    """Bridges, flyovers and railways: "bridge" looks at the longest raised deck from the side,
+    "deck" stands on it looking along the road, "rail" stands beside a track at grade."""
+    x0, y0, x1, y1 = layout["frame"]
+    inner = Polygon([(x0 + 25, y0 + 25), (x1 - 25, y0 + 25), (x1 - 25, y1 - 25), (x0 + 25, y1 - 25)])
+    out = []
+    decks = []
+    for e in layout.get("elevated", []):
+        c = np.asarray(e["coords"], float)
+        z = np.asarray(e["z"], float)
+        up = z > 4.0
+        if up.sum() < 2:
+            continue
+        line = LineString(c).intersection(inner)
+        if line.is_empty or line.length < 60:
+            continue
+        decks.append((line.length, e, c, z))
+    if decks:
+        _, e, c, z = max(decks, key=lambda d: d[0])
+        line = LineString(c)
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        # the highest point of the deck inside the place, well away from its edges
+        ok = np.array([inner.buffer(-40).contains(Point(q)) for q in c])
+        if not ok.any():
+            ok = np.array([inner.contains(Point(q)) for q in c])
+        k = int(np.argmax(np.where(ok, z, -1e9)))
+        d = s[k]
+        a, b = line.interpolate(max(0, d - 5)), line.interpolate(min(line.length, d + 5))
+        tx, ty = b.x - a.x, b.y - a.y
+        tl = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / tl, ty / tl
+        p = line.interpolate(d)
+        zg = zat(p.x, p.y)
+        zt = zg + float(z[k])
+        nx, ny = -ty, tx
+        out.append({"name": "bridge", "loc": [p.x + nx * 70 - tx * 40, p.y + ny * 70 - ty * 40, zt + 18],
+                    "look_at": [p.x + tx * 15, p.y + ty * 15, zt - 3], "lens": 24})
+        side = 1.0 if e.get("kind") == "rail" else -1.0
+        q = line.interpolate(max(0, d - 40))
+        out.append({"name": "deck", "loc": [q.x + nx * side * 2.0, q.y + ny * side * 2.0, zat(q.x, q.y) + float(np.interp(max(0, d - 40), s, z)) + 2.0],
+                    "look_at": [p.x + tx * 60, p.y + ty * 60, zt + 1.5], "lens": 22})
+    ground = []
+    for rl in layout.get("rail_lines", []):   # the stretches of track at grade
+        c = np.asarray(rl["coords"], float)
+        z = np.asarray(rl.get("z") or np.zeros(len(c)), float)
+        run = []
+        for q, zz in list(zip(c, z)) + [(None, 9.0)]:
+            if zz <= 0.3:
+                run.append(q)
+                continue
+            if len(run) >= 2:
+                line = LineString(run).intersection(inner)
+                if not line.is_empty and line.geom_type == "LineString" and line.length > 80:
+                    ground.append(line)
+            run = []
+    if ground:
+        line = max(ground, key=lambda g: g.length)
+        d = line.length / 2
+        p = line.interpolate(d)
+        a, b = line.interpolate(d - 5), line.interpolate(d + 5)
+        tx, ty = (b.x - a.x) / 10, (b.y - a.y) / 10
+        zg = zat(p.x, p.y)
+        out.append({"name": "rail", "loc": [p.x - ty * 6 - tx * 30, p.y + tx * 6 - ty * 30, zg + 2.2],
+                    "look_at": [p.x + tx * 40, p.y + ty * 40, zg + 1.0], "lens": 24})
+    return out
 
 
 def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
@@ -64,8 +133,20 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
         if r["class"] not in ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street"):
             continue
         ln = LineString(r["coords"])
-        if ln.length < 70:
+        # stay well inside the build (past its edge there is only the flat horizon photo), and look
+        # inwards, towards the middle of the place
+        from shapely.geometry import box as _box
+        inner = _box(*layout["frame"]).buffer(-45)
+        piece = ln.intersection(inner)
+        if piece.is_empty:
             continue
+        piece = max(getattr(piece, "geoms", [piece]), key=lambda g: g.length)
+        if piece.geom_type != "LineString" or piece.length < 70:
+            continue
+        ctr = Point((layout["frame"][0] + layout["frame"][2]) / 2, (layout["frame"][1] + layout["frame"][3]) / 2)
+        if Point(piece.coords[0]).distance(ctr) < Point(piece.coords[-1]).distance(ctr):
+            piece = LineString(list(piece.coords)[::-1])
+        ln = piece
         busy = len(tree.query(ln.buffer(14))) if stalls else 0
         lines.append((busy, ln, r))
     lines.sort(key=lambda t: -t[0])
@@ -571,6 +652,7 @@ def pick_views(layout: dict, n_street: int = 3) -> list[dict]:
     if best_h is not None:
         zg = zat(best_h.x, best_h.y)
         views.append({"name": "rooftops", "loc": [best_h.x - 22, best_h.y - 26, zg + 24], "look_at": [best_h.x, best_h.y, zg + 3], "lens": 26})
+    views += _structures(layout, zat)
     views += _block_close(layout, zat)
     views += _style_close(layout, zat)
     # the way into each landmark's grounds: stand on the road outside the gate, look up the drive

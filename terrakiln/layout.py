@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, Point, Polygon, box, mapping
+from shapely.geometry import LineString, MultiLineString, Point, Polygon, box, mapping
 from shapely.ops import unary_union
 
 from .fetch import Area, area_dir, load_layer
@@ -165,8 +165,12 @@ def _densify(line: LineString, step: float = 6.0) -> LineString:
 
 
 ROOF_SHAPES = {"flat": "flat_parapet", "gabled": "gable_zinc", "hipped": "hipped_zinc",
-               "pyramidal": "hipped_zinc", "half_hipped": "hipped_zinc", "skillion": "shed_zinc",
-               "lean_to": "shed_zinc", "saltbox": "gable_zinc", "gambrel": "gable_zinc", "mansard": "hipped_zinc"}
+               "pyramidal": "pyramid", "half_hipped": "half_hipped", "skillion": "shed_zinc",
+               "lean_to": "shed_zinc", "saltbox": "gable_zinc", "gambrel": "gambrel", "mansard": "mansard",
+               "dome": "dome", "onion": "onion", "round": "round", "cone": "cone", "conical": "cone",
+               "side_hipped": "hipped_zinc", "side_half_hipped": "half_hipped", "crosspitched": "hipped_zinc"}
+ROOF_MATERIALS = {"roof_tiles": "tile", "tile": "tile", "tiles": "tile", "clay": "tile", "slate": "slate",
+                  "metal": "metal", "metal_sheet": "metal", "copper": "metal", "concrete": "concrete"}
 CSS_COLOURS = {"white": "#f1efe9", "grey": "#9b9b97", "gray": "#9b9b97", "red": "#a8432f", "brown": "#7a5a3f",
                "yellow": "#e3c25a", "beige": "#ddd0b0", "blue": "#4f74a8", "green": "#5e8a55", "black": "#2a2a2a",
                "orange": "#d98a3e", "pink": "#d9a3a8", "cream": "#ece2c6", "maroon": "#6e2630", "silver": "#c0c0c0"}
@@ -192,6 +196,22 @@ def _mapped_style(r) -> dict:
     rc = _colour(r.get("roof_color"))
     if rc:
         out["roof_color"] = rc
+    rm = ROOF_MATERIALS.get(str(r.get("roof_material") or "").lower())
+    if rm:
+        out["roof_material"] = rm
+    try:
+        rh = float(r.get("roof_height")) if r.get("roof_height") is not None else None
+    except (TypeError, ValueError):
+        rh = None
+    if rh and 0.3 < rh < 40:
+        out["roof_height"] = rh
+    if r.get("roof_direction") is not None:
+        try:   # compass degrees (0 north, clockwise) to an angle in the map's metres (0 east, anticlockwise)
+            out["roof_dir"] = round(math.radians(90.0 - float(r["roof_direction"])), 4)
+        except (TypeError, ValueError):
+            pass
+    if str(r.get("roof_orientation") or "").lower() == "across":
+        out["roof_across"] = True
     fc = _colour(r.get("facade_color"))
     if fc:
         out["wall_color"] = fc
@@ -220,7 +240,7 @@ def _parts(rows, proj, outline) -> list:
             if p.is_empty or p.geom_type != "Polygon":
                 continue
             rs = str(r.get("roof_shape") or "").lower()
-            roof = "dome" if rs in ("dome", "round", "onion") else ROOF_SHAPES.get(rs)
+            roof = "dome" if rs in ("dome", "onion") else ROOF_SHAPES.get(rs)
             mh = r.get("min_height")
             h = r.get("height")
             out.append({"footprint": np.round(np.asarray(p.exterior.coords)[:-1], 3).tolist(),
@@ -359,7 +379,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         sat_green = green_ground(folder / "raw", proj, frame.difference(water), log=log)
 
     # ---- roads and rail
-    ground_roads, elevated, road_lines = [], [], []
+    ground_roads, elevated, road_lines, rail_lines = [], [], [], []
     for r in load_layer(folder, "segments"):
         g = proj.geom(r["geometry"])
         if g.geom_type != "LineString" or g.length < 1:
@@ -370,10 +390,17 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         g = _densify(g)
         prof = _level_profile(g, r.get("level_rules"))
         if sub == "rail":
+            lr = r.get("level_rules") or []
+            if lr and all((x.get("value") or 0) < 0 for x in lr) and not any(x.get("between") for x in lr):
+                continue   # underground the whole way
             if prof is not None and prof.max() > 0:
                 elevated.append({"kind": "rail", "class": cls, "width": RAIL_WIDTH.get(cls, 7.0),
                                  "coords": np.asarray(g.coords).tolist(), "z": prof.tolist(),
                                  "name": (r.get("names") or {}).get("primary")})
+            # every track, on the ground or up on its viaduct: rails, sleepers and ballast
+            rail_lines.append({"class": cls, "name": (r.get("names") or {}).get("primary"),
+                               "coords": np.round(np.asarray(g.coords), 3).tolist(),
+                               "z": (prof if prof is not None else np.zeros(len(g.coords))).round(2).tolist()})
             continue
         if prof is not None and prof.max() > 0:
             # split: elevated part becomes a deck, ground part stays a road polygon
@@ -382,18 +409,30 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
             elevated.append({"kind": "road", "class": cls, "width": ROAD_WIDTH.get(cls, 7),
                              "coords": coords.tolist(), "z": prof.tolist(),
                              "name": (r.get("names") or {}).get("primary")})
-            groundpart = [coords[i] for i in range(len(coords)) if not up[i]]
-            if len(groundpart) >= 2:
-                g = LineString(groundpart)
-            else:
+            # the ground runs either side of the deck, each its own road line (never a straight
+            # line under the deck joining the two ramp feet)
+            runs, cur = [], []
+            for i in range(len(coords)):
+                if not up[i]:
+                    cur.append(coords[i])
+                else:
+                    if len(cur) >= 2:
+                        runs.append(cur)
+                    cur = []
+            if len(cur) >= 2:
+                runs.append(cur)
+            runs = [LineString(r_) for r_ in runs if LineString(r_).length > 1.0]
+            if not runs:
                 continue
+            g = runs[0] if len(runs) == 1 else MultiLineString(runs)
         level = (r.get("level_rules") or [{}])[0].get("value", 0) if r.get("level_rules") else 0
         if level < 0:  # tunnels and underground service roads
             continue
         width = ROAD_WIDTH.get(cls, 6.0)
-        road_lines.append({"class": cls, "line": g, "width": width,
-                           "name": (r.get("names") or {}).get("primary")})
-        ground_roads.append((cls, g.buffer(width / 2, cap_style="round", join_style="round", quad_segs=4)))
+        for g1 in (g.geoms if g.geom_type == "MultiLineString" else [g]):
+            road_lines.append({"class": cls, "line": g1, "width": width,
+                               "name": (r.get("names") or {}).get("primary")})
+            ground_roads.append((cls, g1.buffer(width / 2, cap_style="round", join_style="round", quad_segs=4)))
 
     roads_union = unary_union([p for c, p in ground_roads if c not in WALK_ONLY]).intersection(frame)
     walks_union = unary_union([p for c, p in ground_roads if c in WALK_ONLY]).intersection(frame)
@@ -625,7 +664,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
     _rules = pack.cfg.get("street_rules") or {}
     _trng = np.random.default_rng(4242)
     _b = _boats(_polys(water), sea, terrain, _rules, _trng)
-    _t = _trains(elevated, terrain, frame, _rules, _trng)
+    _t = _trains(elevated, terrain, frame, _rules, _trng, ground=rail_lines)
     def _have(f):
         try:
             return pack.prop_path(f).exists()
@@ -734,6 +773,15 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
                         "holes": [np.round(np.asarray(h.coords)[:-1], 3).tolist() for h in p.interiors]})
         return out
 
+    # the railway is fenced off in real life: nothing stands on the track bed
+    _track = [LineString(rl["coords"]).buffer(2.4) for rl in rail_lines
+              if len(rl["coords"]) > 1 and min(rl["z"]) < 0.3]
+    if _track:
+        _tb = unary_union(_track)
+        for k_ in list(props):
+            if k_ in ("train", "boat", "traffic"):
+                continue
+            props[k_] = [q for q in props[k_] if not _tb.contains(Point(q["x"], q["y"]))]
     layout = {
         "slug": slug, "bbox": list(area.bbox), "epsg": proj.epsg,
         "origin_lonlat": [proj.lon0, proj.lat0],
@@ -747,6 +795,7 @@ def build_layout(slug: str, pack_name: str = "lagos", log=print) -> dict:
         "road_lines": [{"class": r["class"], "width": r["width"], "name": r["name"],
                         "coords": np.round(np.asarray(r["line"].coords), 3).tolist()} for r in car_lines],
         "elevated": elevated,
+        "rail_lines": rail_lines,
         "fences": fences,
         "props": props,
         "wires": pole_wires(props.get("pole", [])),

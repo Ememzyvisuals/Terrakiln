@@ -49,8 +49,10 @@ def build_markers(layout: dict, terr, seed: int = 11) -> dict:
     def free(pt, r):
         return ptree is None or not any(taken[i].distance(pt) < r for i in ptree.query(pt.buffer(r)))
 
-    # traffic lanes: right-hand traffic, one or more lanes each way by road width. Points run in the
-    # direction of travel, so a car follows them in order.
+    # traffic lanes: one or more lanes each way by road width, on the right or (where the pack drives
+    # on the left) the left. Points run in the direction of travel, so a car follows them in order.
+    keep_left = ((layout.get("street_rules") or {}).get("traffic") or {}).get("side") == "left"
+    ks = 1 if keep_left else -1
     for k, rl in enumerate(layout.get("road_lines", [])):
         if rl["class"] in ("footway", "path", "pedestrian"):
             continue
@@ -61,7 +63,7 @@ def build_markers(layout: dict, terr, seed: int = 11) -> dict:
         for side in (1, -1):
             for j in range(per_side):
                 d = (j + 0.5) * min(LANE_W, rl["width"] / 2 / per_side)
-                o = _offset(line, -d * side)  # shapely: positive = left; forward lanes sit on the right
+                o = _offset(line, ks * d * side)  # shapely: positive = left
                 if o is None:
                     continue
                 pts = list(o.coords) if side == 1 else list(o.coords)[::-1]
@@ -161,7 +163,7 @@ def build_markers(layout: dict, terr, seed: int = 11) -> dict:
             p = ln.interpolate(t)
             a = np.asarray(ln.interpolate(t - 1).coords[0]); b = np.asarray(ln.interpolate(t + 1).coords[0])
             d = (b - a) / (np.hypot(*(b - a)) or 1)
-            nrm = np.array([d[1], -d[0]])  # right side, where right-hand traffic stops
+            nrm = np.array([d[1], -d[0]]) * (-ks)  # the kerb side, where buses stop
             q = np.asarray(p.coords[0]) + nrm * (rl["width"] / 2 + 1.1)
             nb += 1
             out["bus_stop"].append({"id": f"bus_stop_{nb}", "road": rl.get("name"), "x": round(float(q[0]), 2),

@@ -36,6 +36,9 @@ MATERIALS = {
     "louvre": ("shutter", 0.35, 0.3, None),
     "zinc_galv": ("zinc_galv", 0.5, 0.7, None),
     "zinc_rust": ("zinc_rust", 0.75, 0.3, None),
+    "roof_tiles": ("roof_tiles", 0.8, 0.0, None),
+    "roof_slate": ("roof_slate", 0.7, 0.0, None),
+    "ballast": ("ballast", 0.95, 0.0, None),
     "iron": (None, 0.6, 0.5, (0.04, 0.04, 0.045)),
     "glass": (None, 0.08, 0.0, None),
     "shopglass": (None, 0.04, 0.0, (0.62, 0.68, 0.70)),
@@ -54,7 +57,7 @@ MATERIALS = {
     "grime_streak": ("grime_streak", 0.95, 0.0, None),
     "grime_splash": ("grime_splash", 0.95, 0.0, None),
 }
-TEX_FALLBACK = {"paving": "concrete", "roofdeck": "concrete", "wall2": "plaster", "wall3": "plaster", "wall4": "plaster"}
+TEX_FALLBACK = {"ballast": "concrete", "roof_tiles": "zinc_rust", "roof_slate": "zinc_galv", "paving": "concrete", "roofdeck": "concrete", "wall2": "plaster", "wall3": "plaster", "wall4": "plaster"}
 # artwork with lettering keeps more pixels in the game export so it stays readable
 TEX_KEEP = {"signs_color.jpg": 2048, "ads_color.jpg": 2048, "water_ripples": 1024}
 PHOTOS = Path(".")  # set from --photos
