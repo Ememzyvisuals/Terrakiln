@@ -2,8 +2,9 @@
 
 What it does:
   1. imports axes.glb and works out how Unreal's glTF importer turns glTF axes (see terrakiln_math)
-  2. imports each chunk's lod0 and lod1 GLB, sets lod1 as the far LOD of lod0, and uses the mesh
-     itself for collision, so a character or a car can stand on the roads and hit the walls
+  2. imports each chunk's four levels of detail (lod0 full, lod1 simple, lod2 plain, lod3 blocks),
+     sets lod1 to lod3 as the far LODs of lod0, and uses the mesh itself for collision, so a
+     character or a car can stand on the roads and hit the walls
   3. imports each prop model once and places every prop as an instance (one Hierarchical
      Instanced Static Mesh per model per chunk), so tens of thousands of props stay cheap
   4. builds the moving traffic (see terrakiln_traffic) when the place has traffic.json
@@ -121,10 +122,24 @@ def run(only_traffic=False):
             if not near:
                 continue
             sm = near[0]
-            if ch.get("lod1"):
-                far = _import(os.path.join(area_dir, ch["lod1"]), f"{dest}/chunks/{ch['id']}_lod1")
-                if far:
-                    sms.set_lod_from_static_mesh(sm, 1, far[0], 0, True)
+            n_lods = 1
+            for k in (1, 2, 3):
+                if not ch.get(f"lod{k}"):
+                    break
+                far = _import(os.path.join(area_dir, ch[f"lod{k}"]), f"{dest}/chunks/{ch['id']}_lod{k}")
+                if not far:
+                    break
+                sms.set_lod_from_static_mesh(sm, k, far[0], 0, True)
+                n_lods += 1
+            if n_lods > 1:
+                # a chunk is 200 m across: full detail while it fills much of the screen, blocks
+                # only far off (screen size = the chunk's share of the screen height)
+                sizes = [1.0, 0.45, 0.18, 0.07][:n_lods]
+                try:
+                    sm.set_editor_property("auto_compute_lod_screen_size", False)
+                    sms.set_lod_screen_sizes(sm, sizes)
+                except Exception as ex:   # noqa: BLE001  (an engine without this call keeps auto sizes)
+                    _log(f"LOD screen sizes left automatic ({ex})")
             body = sm.get_editor_property("body_setup")
             if body:
                 body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)

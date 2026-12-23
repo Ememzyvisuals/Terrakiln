@@ -32,7 +32,9 @@ Most city generators make a believable city. Terrakiln makes **your** city: the 
 - **Real roof shapes.** Hipped, gabled, half-hipped, gambrel, mansard, barrel, shed, pyramid, cone, dome and onion roofs, read from the map's roof tags, with tiles and slate where the map says so.
 - **Any land, not just cities.** Open land keeps its real shape from elevation data: the dunes of the Sahara, hills and valleys, coasts with beaches and open sea.
 - **Day, sunset and night.** Photographed skies with the sun aimed from the sky itself, and night scenes with lit windows, street lights and glowing signs that differ by place.
-- **Built for games.** 200 m chunks with two levels of detail, instanced props, meshopt compression, a shared origin, a `.blend` of the whole district, a drone fly-through renderer for trailers, and ready Godot, Unity and Unreal projects with the place already in them.
+- **Built for games.** 200 m chunks with four levels of detail that fade into each other, instanced props, meshopt compression, a shared origin, a `.blend` of the whole district, a drone fly-through renderer for trailers, and ready Godot, Unity and Unreal projects with the place already in them.
+- **Shared window parts.** Every distinct window frame, set of burglar bars and louvre is built once and placed as a copy, the way one AC unit model stands on a thousand walls. A Lagos street block drops from 3.1 million to 1.4 million triangles with the same look.
+- **Windows drawn by the shader far off.** Past 250 m a wall becomes one panel per storey, and its windows come from a picture of Terrakiln's own close-up windows. In the viewer and in Godot each window picks its own frame and curtain, shows a room in depth behind the glass, and lights up at night in a share of rooms per building. Close up, every window is still real geometry.
 - **Agent-native.** An MCP server lets Claude, Cursor or any MCP client fetch, build, look at the renders, match buildings to street photos and fix what looks wrong.
 
 ## Gallery
@@ -81,7 +83,10 @@ A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everythi
 | Path | What it is |
 |---|---|
 | `build/chunks/c<x>_<y>_lod0.glb` | full detail chunk, 200 x 200 m |
-| `build/chunks/c<x>_<y>_lod1.glb` | far chunk: simple blocks and fewer props |
+| `build/chunks/c<x>_<y>_lod1.glb` | from about 250 m: simple walls with window panels, fewer props |
+| `build/chunks/c<x>_<y>_lod2.glb` | from about 600 m: plain buildings and roads, trees and landmarks only |
+| `build/chunks/c<x>_<y>_lod3.glb` | from about 1.3 km: buildings as blocks, ground in big cells |
+| `build/chunks/parts/`, `window_parts.json` | the shared window parts, and where every copy stands |
 | `build/chunks.json` | chunk bounds, files and sizes, map origin and projection |
 | `build/district.blend` | the whole district in Blender, ready to edit |
 | `build/previews/*.png` | overview, aerial, street and landmark renders |
@@ -117,7 +122,7 @@ A district of about 1 km by 1 km builds in 5 to 10 minutes on a laptop. Everythi
         |         terrain and dunes, elevated decks, cut into 200 m chunks
    4. BLENDER     meshes, scanned materials, instanced props, sky and sun, previews,
         |         .blend, fly-through
-   5. EXPORT      glTF chunks with two levels of detail, meshopt compressed, three.js viewer
+   5. EXPORT      glTF chunks with four levels of detail, meshopt compressed, three.js viewer
 ```
 
 | Module | Job |
@@ -204,7 +209,7 @@ A typical session: *"Build the Bund in Shanghai at night. Make the Jin Mao Tower
 ## Using the output in a game
 
 - **Godot, Unity, Unreal:** `terrakiln kit <slug> godot` (or `unity`, `unreal`, `all`) makes a project you open and press Play: streaming chunks, instanced props, collisions, a free camera and moving traffic. See [docs/engines.md](docs/engines.md).
-- **three.js:** `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)`. Load `lod1` everywhere and swap in `lod0` near the player. `build/viewer/` does exactly this. `viewer/traffic.js` drives the traffic.
+- **three.js:** `GLTFLoader` with `setMeshoptDecoder(MeshoptDecoder)`. Pick a level by distance and cross-fade between them, draw the shared window parts as `InstancedMesh`, and give `facade_*` materials the window shader. `build/viewer/` does all of this. `viewer/traffic.js` drives the traffic.
 - **Your own engine:** the kit files are plain glTF plus two JSON files, `area.json` (chunks and prop placements) and `traffic.json` (the road network). See [docs/traffic.md](docs/traffic.md).
 
 All chunks share one origin (the centre of the area, metres, X east, Y up in glTF), so they line up when loaded together. Traffic lanes and markers also come out as named collections a game can read.

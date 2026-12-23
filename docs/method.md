@@ -53,7 +53,7 @@ the water. Boats with wakes where the water is used.
 
 ## 6. Out to a game engine
 
-Chunks export as glTF with two levels of detail, lights and spawn points as markers, and
+Chunks export as glTF with four levels of detail, lights and spawn points as markers, and
 materials that carry their night state. The same files go into Godot, Unity or Unreal, where
 the engine can add its own scattering and traffic on top.
 
@@ -88,6 +88,10 @@ These are the bars each part of a build is judged against. A render is not shown
 - **VoxCity (open source research tool).** Lists the free worldwide layers a city model can draw on: building heights from OSM, Overture, Google 2.5D (Global South) and UT-GLOBUS (1,200 cities); land cover from OSM then ESA WorldCover; tree heights from Meta's 1 m canopy map; ground height from FABDEM and, on coasts, DeltaDTM.
   - What we take: add ESA WorldCover as the land-cover fallback and FABDEM or DeltaDTM for ground height, so any country gets the same quality as Lagos.
 - **Istanbul metro 3D, Riyadh Isometric, Edinburgh Old Town.** I could not find their source code. What they show: rail lines and stations as part of a city, a cut-out diorama view of a district, and a finished hand-made street scene as the quality bar.
+- **GRIDLOCK '02 (open source, one C++ file, Midtown Manhattan).** Every street, building, sign and sound is made by code at start-up. Far walls are one quad each and the shader draws a whole wall of windows on it: each window has its own hash that picks lights on or off, blinds or curtains, an air conditioner, and a box room seen in depth behind the glass. Tiles are built on worker threads with a full look near and a light look far, and the two cross-fade instead of popping.
+  - What we take: far walls as window panels with per-window variety and interior mapping (`facade_*` materials, the viewer and `facade.gdshader`), and levels of detail that fade into each other.
+- **Malé, Maldives in Unreal Engine 5.9 (Daniel Vogel).** About 11,000 buildings and 880,000 instanced objects from about 1,450 shapes in 3,670 shape and material variants, all made at load time and 24 MB on disk. The lesson is reuse: a few hundred shapes, recoloured, cover a whole city.
+  - What we take: shared window parts. Every distinct frame, set of bars or louvre is built once and placed as a copy.
 - **New York's own open 3D city model (CityGML, every building).** Some cities publish real 3D buildings. Where a city does, use it before any rule-made shape, and check it against satellite imagery first, as isometric.nyc learned.
 
 ## 10. Nigerian buildings by type and region

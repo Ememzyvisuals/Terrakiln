@@ -13,7 +13,7 @@ area.json, the one file every kit reads:
                  guesses an importer's axis rules.
     models       [{file, kind}]: prop models, one GLB each
     chunks       [{id, bounds (x0, y0, x1, y1 in map metres, east and north), centre (glTF metres),
-                   lod0, lod1 (GLB files), tris_lod0, tris_lod1,
+                   lod0 .. lod3 (GLB files: full detail, then plainer for the distance), tris_lod0 .. tris_lod3,
                    props: [{m (model index), p (position), q (rotation x, y, z, w), s (scale),
                             far (still drawn from far away), moving (drawn by the traffic player)}]}]
     traffic      "traffic.json": the lane network, the vehicles on it (with their model index m) and

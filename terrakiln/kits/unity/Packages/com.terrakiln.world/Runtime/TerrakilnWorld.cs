@@ -1,8 +1,12 @@
 // Streams a Terrakiln place into the scene.
 //
-// Far chunks (lod1) stand everywhere from the start. Full-detail chunks (lod0) load as the viewer
-// comes near and unload behind it. Props are loaded once per model and copied, with GPU
-// instancing on their materials. Full-detail chunks get mesh colliders.
+// Every chunk comes in four levels of detail: lod0 full, lod1 simple, lod2 plain, lod3 blocks.
+// lod1 to lod3 stand everywhere from the start under one LODGroup that cross-fades between them
+// by screen size. Full-detail chunks (lod0) load as the viewer comes near, join the LODGroup as
+// its first level and unload behind it. Props are loaded once per model and copied, with GPU
+// instancing on their materials; the shared window parts (kind win_part), which come in tens of
+// thousands, are drawn straight from matrices with Graphics.RenderMeshInstanced. Full-detail
+// chunks get mesh colliders.
 //
 // Every position in area.json is in glTF metres. axes.glb has corners 1, 2 and 3 m along glTF X, Y
 // and Z: the world reads back where glTFast put them and turns every placement the same way, so
@@ -38,6 +42,8 @@ namespace Terrakiln
         public float[] centre;
         public string lod0;
         public string lod1;
+        public string lod2;
+        public string lod3;
         public Placement[] props;
     }
 
@@ -63,6 +69,8 @@ namespace Terrakiln
         public float farPropRadius = 1400f;
         public bool collisions = true;
         public bool startOverArea = true;
+        [Tooltip("Screen height (share of the screen) below which each level gives way to the next: lod0, lod1, lod2, lod3.")]
+        public float[] lodScreenHeights = { 0.45f, 0.18f, 0.07f, 0.004f };
 
         public Area Meta { get; private set; }
         public string AreaUrl { get; private set; }
@@ -79,10 +87,22 @@ namespace Terrakiln
             public Transform root;
             public Vector3 centre;
             public GameObject far, near;
+            public LODGroup lods;
+            public readonly List<Renderer[]> farLevels = new List<Renderer[]>();
+            public readonly List<Batch> windows = new List<Batch>();
+            public bool windowsOn;
             public GltfImport nearImport;
             public bool loading;
             public readonly List<GameObject> nearProps = new List<GameObject>();
             public readonly List<GameObject> farProps = new List<GameObject>();
+        }
+
+        class Batch
+        {
+            public Mesh mesh;
+            public Material[] mats;
+            public readonly List<Matrix4x4> list = new List<Matrix4x4>();
+            public Matrix4x4[] m;
         }
 
         readonly List<ChunkState> _chunks = new List<ChunkState>();
@@ -131,24 +151,50 @@ namespace Terrakiln
                 var root = new GameObject(c.id).transform;
                 root.SetParent(transform, false);
                 var st = new ChunkState { data = c, root = root, centre = ToUnity(c.centre) };
-                if (!string.IsNullOrEmpty(c.lod1))
+                st.far = new GameObject("far");
+                st.far.transform.SetParent(root, false);
+                foreach (var file in new[] { c.lod1, c.lod2, c.lod3 })
                 {
+                    if (string.IsNullOrEmpty(file)) break;
                     var g = new GltfImport();
-                    if (await g.Load(Url(c.lod1)))
-                    {
-                        st.far = new GameObject("lod1");
-                        st.far.transform.SetParent(root, false);
-                        await g.InstantiateMainSceneAsync(st.far.transform);
-                    }
+                    if (!await g.Load(Url(file))) break;
+                    var lv = new GameObject(System.IO.Path.GetFileNameWithoutExtension(file));
+                    lv.transform.SetParent(st.far.transform, false);
+                    await g.InstantiateMainSceneAsync(lv.transform);
+                    st.farLevels.Add(lv.GetComponentsInChildren<Renderer>());
                 }
+                st.lods = st.far.AddComponent<LODGroup>();
+                st.lods.fadeMode = LODFadeMode.CrossFade;
+                st.lods.animateCrossFading = true;
+                SetLods(st, null);
+                var batches = new Dictionary<int, Batch>();
                 foreach (var pl in c.props)
                 {
                     if (pl.moving) continue;   // cars, buses and trains TerrakilnTraffic drives
                     if (pl.m < 0 || pl.m >= Templates.Length || Templates[pl.m] == null) continue;
+                    if (Meta.models[pl.m].kind == "win_part")
+                    {
+                        if (!batches.TryGetValue(pl.m, out var b))
+                        {
+                            var mf = Templates[pl.m].GetComponentInChildren<MeshFilter>(true);
+                            var mr = mf ? mf.GetComponent<MeshRenderer>() : null;
+                            if (mf == null || mr == null) continue;
+                            b = batches[pl.m] = new Batch { mesh = mf.sharedMesh, mats = mr.sharedMaterials };
+                            b.list.Add(Templates[pl.m].transform.worldToLocalMatrix * mf.transform.localToWorldMatrix);
+                        }
+                        b.list.Add(PlaceMatrix(pl) * b.list[0]);
+                        continue;
+                    }
                     var go = Instantiate(Templates[pl.m], root);
                     Place(go.transform, pl);
                     go.SetActive(false);
                     (pl.far ? st.farProps : st.nearProps).Add(go);
+                }
+                foreach (var b in batches.Values)
+                {
+                    b.m = b.list.GetRange(1, b.list.Count - 1).ToArray();
+                    b.list.Clear();
+                    st.windows.Add(b);
                 }
                 _chunks.Add(st);
             }
@@ -182,8 +228,9 @@ namespace Terrakiln
                     ch.nearImport?.Dispose();
                     ch.near = null;
                     ch.nearImport = null;
-                    if (ch.far) ch.far.SetActive(true);
+                    SetLods(ch, null);
                 }
+                ch.windowsOn = d < propRadius;
                 foreach (var g in ch.nearProps) g.SetActive(d < propRadius);
                 foreach (var g in ch.farProps) g.SetActive(d < farPropRadius);
             }
@@ -196,17 +243,56 @@ namespace Terrakiln
             if (await g.Load(Url(ch.data.lod0)))
             {
                 var go = new GameObject("lod0");
-                go.transform.SetParent(ch.root, false);
+                go.transform.SetParent(ch.far != null ? ch.far.transform : ch.root, false);   // under the LODGroup
                 await g.InstantiateMainSceneAsync(go.transform);
                 ch.near = go;
                 ch.nearImport = g;
                 if (collisions)
                     foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
                         mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
-                if (ch.far) ch.far.SetActive(false);
+                SetLods(ch, go.GetComponentsInChildren<Renderer>());
             }
             ch.loading = false;
         }
+
+        /// <summary>The chunk's LODGroup: lod0 first when it is loaded, then lod1 to lod3.</summary>
+        void SetLods(ChunkState ch, Renderer[] near)
+        {
+            if (ch.lods == null) return;
+            var levels = new List<Renderer[]>();
+            if (near != null) levels.Add(near);
+            levels.AddRange(ch.farLevels);
+            var lods = new LOD[levels.Count];
+            int first = near != null ? 0 : 1;   // without lod0, lod1 takes the nearest screen sizes too
+            for (int i = 0; i < levels.Count; i++)
+            {
+                int k = Mathf.Min(first + i, lodScreenHeights.Length - 1);
+                lods[i] = new LOD(i == levels.Count - 1 ? lodScreenHeights[lodScreenHeights.Length - 1] : lodScreenHeights[k], levels[i]);
+                lods[i].fadeTransitionWidth = 0.25f;
+            }
+            ch.lods.SetLODs(lods);
+            ch.lods.RecalculateBounds();
+        }
+
+        void LateUpdate()
+        {
+            // the shared window parts of every near chunk, drawn as GPU instances
+            foreach (var ch in _chunks)
+            {
+                if (!ch.windowsOn) continue;
+                foreach (var b in ch.windows)
+                    for (int s = 0; s < b.mesh.subMeshCount && s < b.mats.Length; s++)
+                    {
+                        if (b.mats[s] == null) continue;
+                        var rp = new RenderParams(b.mats[s]) { shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On, receiveShadows = true };
+                        for (int i = 0; i < b.m.Length; i += 1023)
+                            Graphics.RenderMeshInstanced(rp, b.mesh, s, b.m, Mathf.Min(1023, b.m.Length - i), i);
+                    }
+            }
+        }
+
+        Matrix4x4 PlaceMatrix(Placement pl) =>
+            Matrix4x4.TRS(ToUnity(pl.p), ToUnity(new Quaternion(pl.q[0], pl.q[1], pl.q[2], pl.q[3])), ScaleOf(pl));
 
         /// <summary>A glTF-metres point from area.json or traffic.json in Unity space.</summary>
         public Vector3 ToUnity(float[] v) => Axes.MultiplyPoint3x4(new Vector3(v[0], v[1], v[2]));
@@ -222,12 +308,16 @@ namespace Terrakiln
         {
             t.position = ToUnity(pl.p);
             t.rotation = ToUnity(new Quaternion(pl.q[0], pl.q[1], pl.q[2], pl.q[3]));
+            t.localScale = ScaleOf(pl);
+        }
+
+        Vector3 ScaleOf(Placement pl)
+        {
             var s = pl.s != null && pl.s.Length == 3 ? new Vector3(pl.s[0], pl.s[1], pl.s[2]) : Vector3.one;
-            var abs = new Vector3(
+            return new Vector3(
                 Mathf.Abs(_rot.m00) * s.x + Mathf.Abs(_rot.m01) * s.y + Mathf.Abs(_rot.m02) * s.z,
                 Mathf.Abs(_rot.m10) * s.x + Mathf.Abs(_rot.m11) * s.y + Mathf.Abs(_rot.m12) * s.z,
                 Mathf.Abs(_rot.m20) * s.x + Mathf.Abs(_rot.m21) * s.y + Mathf.Abs(_rot.m22) * s.z);
-            t.localScale = abs;
         }
 
         async Task MeasureAxes()

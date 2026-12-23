@@ -67,10 +67,15 @@ LIT = {"warm": (1.0, 0.48, 0.18), "cool": (0.80, 0.92, 1.0),
 # props dropped from the far-away LOD
 LOD1_SKIP = {"grass_clump", "clutter", "water_tank", "parasol", "stall",
              "shutter_door", "iron_gate", "ac_unit", "generator", "chair",
-             "goods", "litter", "bush", "plant_pot", "okada"}
+             "goods", "litter", "bush", "plant_pot", "okada", "win_part"}
 # the far copy of a chunk is seen from hundreds of metres: only big things that change the
 # skyline stay (the rest would cost draw calls and texture memory for a few pixels)
 LOD1_KEEP = {"building_model", "landmark", "billboard", "tree", "palm", "custom"}
+# farther still: from 600 m the trees that green a park or a street stay, from 1.3 km only
+# buildings and landmarks (a scanned tree is 100,000 points)
+LOD_KEEP = {1: LOD1_KEEP, 2: {"building_model", "landmark", "tree", "palm", "custom"},
+            3: {"building_model", "landmark", "custom"}}
+LODS = (0, 1, 2, 3)
 
 
 def log(*a):
@@ -257,7 +262,73 @@ def curtain_material(name: str):
     return m
 
 
+GLOBAL_TEX = Path(__file__).resolve().parents[1] / "stylepacks" / "global" / "textures"
+
+
+def facade_material(name: str, pack: Path):
+    """A far wall's windows (geometry._facade_far): a picture of 4 x 4 of Terrakiln's own close-up
+    windows (tools/make_facade_atlas.py) tiled across the panel and tinted by the wall paint in
+    the vertex colour. At night the same windows lit from inside, a share of them per building:
+    each window's place in the atlas (floor of 4 uv) and the building's number (vertex alpha) pick
+    which rooms are lit."""
+    fam = name[len("facade_"):]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nd, lk = nt.nodes, nt.links
+    bsdf = nd["Principled BSDF"]
+    vcol = nd.new("ShaderNodeVertexColor")
+    vcol.layer_name = "Col"
+
+    def pic(kind, ext):
+        for d in (pack / "textures", GLOBAL_TEX):
+            p = d / f"facade_{fam}_{kind}.{ext}"
+            if p.exists():
+                return _tex(nt, p)
+        return None
+    t = pic("color", "png")
+    if t is None:
+        lk.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
+        return m
+    mix = nd.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    lk.new(t.outputs["Color"], mix.inputs["A"])
+    lk.new(vcol.outputs["Color"], mix.inputs["B"])
+    lk.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.78
+    if NIGHT:
+        nt_ = pic("night", "jpg")
+        if nt_ is not None:
+            uv = nd.new("ShaderNodeUVMap")
+            vm = nd.new("ShaderNodeVectorMath"); vm.operation = "SCALE"; vm.inputs["Scale"].default_value = 4.0
+            lk.new(uv.outputs["UV"], vm.inputs[0])
+            fl = nd.new("ShaderNodeVectorMath"); fl.operation = "FLOOR"
+            lk.new(vm.outputs[0], fl.inputs[0])
+            sep = nd.new("ShaderNodeSeparateXYZ"); lk.new(fl.outputs[0], sep.inputs[0])
+            cmb = nd.new("ShaderNodeCombineXYZ")
+            lk.new(sep.outputs["X"], cmb.inputs["X"]); lk.new(sep.outputs["Y"], cmb.inputs["Y"])
+            k = nd.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 97.0
+            lk.new(vcol.outputs["Alpha"], k.inputs[0]); lk.new(k.outputs[0], cmb.inputs["Z"])
+            wn = nd.new("ShaderNodeTexWhiteNoise"); wn.noise_dimensions = "3D"
+            lk.new(cmb.outputs[0], wn.inputs["Vector"])
+            # each building lights its own share of rooms: the alpha to 1/20 (geometry._facade_far)
+            s20 = nd.new("ShaderNodeMath"); s20.operation = "MULTIPLY"; s20.inputs[1].default_value = 20.0
+            lk.new(vcol.outputs["Alpha"], s20.inputs[0])
+            fl20 = nd.new("ShaderNodeMath"); fl20.operation = "FLOOR"; lk.new(s20.outputs[0], fl20.inputs[0])
+            share = nd.new("ShaderNodeMath"); share.operation = "DIVIDE"; share.inputs[1].default_value = 20.0
+            lk.new(fl20.outputs[0], share.inputs[0])
+            on = nd.new("ShaderNodeMath"); on.operation = "LESS_THAN"
+            lk.new(wn.outputs["Value"], on.inputs[0]); lk.new(share.outputs[0], on.inputs[1])
+            lk.new(nt_.outputs["Color"], bsdf.inputs["Emission Color"])
+            st = nd.new("ShaderNodeMath"); st.operation = "MULTIPLY"; st.inputs[1].default_value = 1.6
+            lk.new(on.outputs[0], st.inputs[0])
+            lk.new(st.outputs[0], bsdf.inputs["Emission Strength"])
+    return m
+
+
 def make_material(name: str, pack: Path, tex_size: int | None):
+    if name.startswith("facade_"):
+        return facade_material(name, pack)
     if name.startswith("curtain_"):
         return curtain_material(name)
     if name == "shop_tube":
@@ -460,9 +531,19 @@ def mesh_from_npz(path: Path, name: str, pack: Path):
 _protos: dict[str, bpy.types.Mesh] = {}
 
 
+CHUNKS = Path(".")  # set by build(): the folder of chunk buffers and shared parts
+
+
 def prop_mesh(file: str, pack: Path):
     if file in _protos:
         return _protos[file]
+    if file.endswith(".npz"):   # a shared building part made with the chunks (parts/win_*.npz)
+        ob = mesh_from_npz(CHUNKS / file, Path(file).stem, pack) if (CHUNKS / file).exists() else None
+        me = ob.data if ob else None
+        if ob:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        _protos[file] = me
+        return me
     p = Path(file) if Path(file).is_absolute() else pack / "props" / file  # a full path: your own model
     if not p.exists():
         _protos[file] = None
@@ -497,7 +578,11 @@ def prop_mesh(file: str, pack: Path):
 # Props that come in tens of thousands (grass tufts on lawns, wall AC boxes on towers). For previews
 # and films each chunk draws them as one point cloud with geometry-node instances, so a big city
 # centre fits in memory: a separate object for each of 150,000 tufts does not.
-CLOUD_KINDS = {"grass_clump", "ac_unit"}
+CLOUD_KINDS = {"grass_clump", "ac_unit", "win_part"}
+# the shared window parts come in tens of thousands in every build, so they are always a cloud;
+# the web and engine exports write their placements as lists instead of one object each
+ALWAYS_CLOUD = {"win_part"}
+CLOUD_PROPS: dict = {}   # cloud object name -> the placements it draws
 _proto_obs = {}
 
 
@@ -580,14 +665,18 @@ def paint_materials(me):
 
 
 # ---------------------------------------------------------------- scene
-def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1), instancing=False):
+def build(chunks_dir: Path, pack: Path, out: Path, lods=LODS, instancing=False):
+    global CHUNKS
+    CHUNKS = chunks_dir
     man = json.loads((chunks_dir / "manifest.json").read_text())
     sc = bpy.context.scene
-    built = {0: [], 1: []}
+    built = {lod: [] for lod in lods}
     for lod in lods:
         col = bpy.data.collections.new(f"LOD{lod}")
         sc.collection.children.link(col)
         for ch in man["chunks"]:
+            if f"lod{lod}" not in ch["files"]:
+                continue   # buffers from before four levels of detail
             f = chunks_dir / ch["files"][f"lod{lod}"]
             root = bpy.data.objects.new(f"{ch['id']}_lod{lod}", None)
             col.objects.link(root)
@@ -598,12 +687,12 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1), instancing=False
             clouds = {}
             for i, p in enumerate(ch.get("props", [])):
                 kind = p.get("kind", "")
-                if lod == 1 and (kind in LOD1_SKIP or kind not in LOD1_KEEP):
+                if lod >= 1 and (kind in LOD1_SKIP or kind not in LOD_KEEP[min(lod, 3)]):
                     continue
                 me = prop_mesh(p["file"], pack)
                 if me is None:
                     continue
-                if instancing and kind in CLOUD_KINDS and not p.get("paint"):
+                if (kind in ALWAYS_CLOUD or instancing and kind in CLOUD_KINDS) and not p.get("paint"):
                     clouds.setdefault(p["file"], []).append(p)   # drawn as one instanced cloud below
                     continue
                 if p.get("paint") and not me.get("tk_painted"):
@@ -623,8 +712,10 @@ def build(chunks_dir: Path, pack: Path, out: Path, lods=(0, 1), instancing=False
             for file, ps in clouds.items():
                 co = prop_cloud(f"{ch['id']}_{ps[0].get('kind', '')}_cloud_{Path(file).stem}", file, ps, pack, col)
                 co.parent = root; parts.append(co)
+                co["tk_cloud"] = file
+                CLOUD_PROPS[co.name] = ps
             built[lod].append((ch, root, parts))
-        if lod == 1:
+        if lod >= 1:
             col.hide_render = True
     return man, built
 
@@ -654,13 +745,14 @@ def game_materials(built, tex_px=512):
             for l in list(bsdf.inputs[inp].links):
                 nt.links.remove(l)
     lod1_cache = {}
-    for ch, root, parts in built.get(1, []):
+    far = [it for lod in sorted(built) if lod >= 1 for it in built[lod]]
+    for ch, root, parts in far:
         for o in parts:
             if o.type != "MESH" or not o.name.endswith("_mesh"):
                 continue
             for i, m in enumerate(o.data.materials):
-                if m is None or m.name == "bars":
-                    continue
+                if m is None or m.name == "bars" or m.name.startswith("facade_"):
+                    continue   # far walls keep their window picture: it is what they are
                 if m.name not in lod1_cache:
                     flat = m.copy(); flat.name = m.name + "_far"
                     nt = flat.node_tree
@@ -678,7 +770,7 @@ def game_materials(built, tex_px=512):
                     lod1_cache[m.name] = flat
                 o.data.materials[i] = lod1_cache[m.name]
     # windows on far buildings are already dark bands, so bars go
-    for ch, root, parts in built.get(1, []):
+    for ch, root, parts in far:
         for o in parts:
             if o.type == "MESH" and o.name.endswith("_mesh"):
                 for i, m in enumerate(o.data.materials):
@@ -696,6 +788,8 @@ def export_chunks(built, out: Path, jpeg_quality=80, shared=True):
         for ch, root, parts in items:
             bpy.ops.object.select_all(action="DESELECT")
             for o in parts:
+                if o.get("tk_cloud"):
+                    continue   # written as placements below (window_parts.json)
                 o.hide_set(False)
                 o.select_set(True)
             ext = "gltf" if shared else "glb"
@@ -711,7 +805,36 @@ def export_chunks(built, out: Path, jpeg_quality=80, shared=True):
                                           path.with_suffix(".bin").exists() else 0)
             index.append({"id": ch["id"], "lod": lod, "file": f"chunks/{path.name}", "bounds": ch["bounds"],
                           "bytes": size})
+    export_window_parts(built, out)
     return index
+
+
+def export_window_parts(built, out: Path):
+    """The shared window parts for the web: each part once as chunks/parts/<name>.glb and, per
+    chunk, where its copies stand (chunks/window_parts.json, glTF metres: x east, y up, z south,
+    and the turn about y), for one instanced mesh per part per chunk in the viewer."""
+    pd = out / "chunks" / "parts"
+    pd.mkdir(parents=True, exist_ok=True)
+    models, chunks = {}, {}
+    for ch, root, parts in built.get(0, []):
+        got = {}
+        for o in parts:
+            file = o.get("tk_cloud")
+            if not file or file not in _protos or _protos[file] is None:
+                continue
+            name = Path(file).stem
+            if name not in models:
+                po = bpy.data.objects.new(name, _protos[file])
+                bpy.context.scene.collection.objects.link(po)
+                _gltf_export(pd / f"{name}.glb", [po])
+                bpy.data.objects.remove(po, do_unlink=True)
+                models[name] = f"chunks/parts/{name}.glb"
+            got[name] = [[round(p["x"], 3), round(p.get("z", 0.0), 3), round(-p["y"], 3), round(p.get("heading", 0.0), 4)]
+                         for p in CLOUD_PROPS.get(o.name, [])]
+        if got:
+            chunks[ch["id"]] = got
+    (out / "chunks" / "window_parts.json").write_text(json.dumps({"models": models, "chunks": chunks}))
+    log(f"window parts: {len(models)} models, {sum(len(v) for c in chunks.values() for v in c.values())} copies")
 
 
 
@@ -810,10 +933,10 @@ def export_kit(built, out: Path):
     far_ids = {}
     for ch, root, parts in built.get(1, []):   # which props a far chunk keeps
         far_ids[ch["id"]] = {o.name.split(".")[0].split("_", 2)[-1] for o in parts if o.get("tk_prop")}
-    lod1 = {ch["id"]: parts for ch, root, parts in built.get(1, [])}
+    far_parts = {lod: {ch["id"]: parts for ch, root, parts in built.get(lod, [])} for lod in built if lod >= 1}
     for ch, root, parts in built.get(0, []):
         entry = {"id": ch["id"], "bounds": ch["bounds"], "props": []}
-        for lod, ps in ((0, parts), (1, lod1.get(ch["id"], []))):
+        for lod, ps in [(0, parts)] + [(lod, far_parts[lod].get(ch["id"], [])) for lod in sorted(far_parts)]:
             mesh_obs = [o for o in ps if o.type == "MESH" and o.name.endswith("_mesh")]
             if not mesh_obs:
                 continue
@@ -826,6 +949,28 @@ def export_kit(built, out: Path):
             entry[f"lod{lod}"] = f"meshes/{f.name}"
             entry[f"tris_lod{lod}"] = sum(len(p.vertices) - 2 for p in o.data.polygons)
         for o in parts:
+            file = o.get("tk_cloud")
+            if file and _protos.get(file) is not None:
+                # a cloud of shared parts: its model once, every copy a placement
+                key = (_protos[file].name, None)
+                if key not in model_of:
+                    name = "".join(ch_ if ch_.isalnum() or ch_ in "_-" else "_" for ch_ in Path(file).stem)
+                    po = bpy.data.objects.new(name, _protos[file])
+                    tmp.objects.link(po)
+                    _gltf_export(kd / "props" / f"{name}.glb", [po])
+                    po.hide_set(True)
+                    done_obs.append(po)
+                    model_of[key] = len(models)
+                    models.append({"file": f"props/{name}.glb", "kind": CLOUD_PROPS[o.name][0].get("kind", "")
+                                   if CLOUD_PROPS.get(o.name) else ""})
+                for p in CLOUD_PROPS.get(o.name, []):
+                    hd = float(p.get("heading", 0.0))
+                    Rz = np.array([[math.cos(hd), -math.sin(hd), 0], [math.sin(hd), math.cos(hd), 0], [0, 0, 1]])
+                    pg = _BL2GL @ np.array([p["x"], p["y"], p.get("z", 0.0)])
+                    entry["props"].append({"m": model_of[key], "p": [round(float(v), 3) for v in pg],
+                                           "q": _quat_xyzw(_BL2GL @ Rz @ _BL2GL.T), "s": [1.0, 1.0, 1.0],
+                                           "far": False})
+                continue
             if not o.get("tk_prop") or o.type != "MESH" or o.data is None:
                 continue
             paint = tuple(round(c, 3) for c in o.color) if o.data.get("tk_painted") else None
@@ -1534,7 +1679,7 @@ def main(argv=None):
     reset()
     if a.kit_only:
         a.kit, a.no_render, a.blend = True, True, False
-    man, built = build(chunks, pack, out, lods=(0,) if a.no_export and not a.kit else (0, 1),
+    man, built = build(chunks, pack, out, lods=(0,) if a.no_export and not a.kit else LODS,
                        instancing=a.no_export and not a.kit)
     log(f"scene built in {time.time() - t0:.1f} s, {len(bpy.data.objects)} objects")
     result = {"chunks": [], "previews": []}

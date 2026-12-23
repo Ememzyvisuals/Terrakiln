@@ -493,6 +493,8 @@ def build_area(slug: str, pack: str | None = None, out: str | Path | None = None
         "buildings": len(layout["buildings"]),
         "triangles_lod0": sum(c["tris_lod0"] for c in manifest["chunks"]),
         "triangles_lod1": sum(c["tris_lod1"] for c in manifest["chunks"]),
+        "triangles_lod2": sum(c.get("tris_lod2", 0) for c in manifest["chunks"]),
+        "triangles_lod3": sum(c.get("tris_lod3", 0) for c in manifest["chunks"]),
         "chunks": len(manifest["chunks"]),
         "glb_mb": round(sum(c["bytes"] for c in result["chunks"]) / 1e6, 1),
         "blend": str(out / "district.blend") if blend else None,

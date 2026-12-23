@@ -51,6 +51,14 @@ REAL_WALLS = ["#efe2c8", "#ead8b8", "#e4cfac", "#f0d9bd", "#e8c9a6", "#e6d5b2", 
 REAL_TRIMS = ["#f4f0e7", "#efe7d6", "#c4a47c", "#b28f6b", "#e9e1cf"]
 FLATS_ROOFS = ["#6e4a36", "#7a5038", "#5f4636", "#8a5a3c", "#6b5244", "rusty"]
 
+# Shared building parts. Close up, every window carries the same few pieces: an aluminium frame,
+# burglar bars, glass louvre blades. Each distinct piece (its size to the centimetre, its colours)
+# is built once as a part and every window that uses it places a copy, the way one model of an
+# AC unit stands on a thousand walls. Over a district that is a few hundred parts for tens of
+# thousands of windows, and engines draw each part as one instanced mesh.
+PARTS: dict[str, "Buf"] = {}
+LODS = 4  # levels of detail written per chunk: 0 full, 1 simple, 2 plain, 3 blocks
+
 
 def real_palette(s, wall, trim, band, flats):
     """Muted wall colours for ordinary buildings, picked from the building's own seed so a street
@@ -622,6 +630,9 @@ class BuildingMaker:
             main_front = int(np.argmax(lens))
 
         simple = self.detail >= 1
+        if self.detail >= 3 and not self.hero:
+            self._block(b, idx, buf, ext, base, z0, gh, fh, floors, top, s, wall, band, fronts, main_front)
+            return
         # office and hotel towers in modern business districts (Lujiazui, Dubai Marina, Midtown) are
         # sheets of glass on a grid of mullions, not punched windows in plaster (pack rule curtain_wall)
         cw = self.rules.get("curtain_wall") or {}
@@ -694,19 +705,8 @@ class BuildingMaker:
                 u_run += L
                 continue
             if simple:
-                strip_between(buf, "plaster", a, c, z0, base + 1.0, nrm, 0, band, u0=u_run)
-                strip_between(buf, "plaster", a, c, base + 1.0, top, nrm, 0, wall, u0=u_run)
-                if not party and L > 2.5 and floors >= 1:
-                    # dark window band per floor so distance views still read as windows
-                    for f in range(floors):
-                        fz = base + (0 if f == 0 else gh + (f - 1) * fh)
-                        h = gh if f == 0 else fh
-                        if f == 0 and s["ground_floor"] == "shops" and is_front:
-                            strip_between(buf, "shutter", a + u * 0.3, c - u * 0.3, fz + 0.05, fz + 2.7, nrm, 0.01,
-                                          rgb(s["shutter_color"]), uvscale=2.0)
-                        elif f > 0 or s["ground_floor"] != "plain":
-                            strip_between(buf, "glass", a + u * 0.6, c - u * 0.6, fz + 0.95, fz + 2.25, nrm, 0.01,
-                                          GLASS_TINT)
+                self._facade_far(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, top, s, wall, band,
+                                 is_front, party, i, main_front, u_run)
                 u_run += L
                 continue
             if photo_here:
@@ -826,10 +826,104 @@ class BuildingMaker:
                 u = d / L
                 nrm = np.array([u[1], -u[0]])
                 strip_between(buf, cm, a, c, top - 1.1, top - 0.5, nrm, 0.06, rgb("#d9dcdf"))
-        if not b.get("landmark") and not b.get("is_part"):
+        if not b.get("landmark") and not b.get("is_part") and self.detail <= 1:
             self._variety(buf, b, ext, poly, base, gh, top, wall, trim, roof, simple, self.tank_spots[n_tanks0:])
         if not simple and not self.hero and main_front is not None and not b.get("landmark") and not b.get("is_part"):
             self._region_front(buf, b, ext, main_front, base, gh, fh, floors, s)
+
+    def _block(self, b, idx, buf, ext, base, z0, gh, fh, floors, top, s, wall, band, fronts, main_front):
+        """The farthest look (LOD3): the footprint simplified to its main corners, walls of window
+        panels, a flat top in the roof's colour. A whole city at this level costs a few triangles a
+        building, so the skyline can reach the horizon."""
+        from shapely.geometry.polygon import orient
+        poly = Polygon(ext)
+        simple = poly.simplify(1.0, preserve_topology=True)
+        if simple.is_empty or simple.geom_type != "Polygon" or simple.area < 0.5 * poly.area:
+            simple = poly
+        simple = orient(simple, 1.0)
+        pts = np.asarray(simple.exterior.coords[:-1], dtype=np.float64)
+        n = len(pts)
+        main_dir = None
+        if main_front is not None:
+            d = ext[(main_front + 1) % len(ext)] - ext[main_front]
+            main_dir = d / (np.hypot(*d) + 1e-9)
+        u_run = 0.0
+        for i in range(n):
+            a, c = pts[i], pts[(i + 1) % n]
+            d = c - a
+            L = float(np.hypot(*d))
+            if L < 1e-3:
+                continue
+            u = d / L
+            nrm = np.array([u[1], -u[0]])
+            # this simplified edge is a front where it lies along one of the footprint's fronts
+            front = any(fronts[k] and float(np.dot(u, (ext[(k + 1) % len(ext)] - ext[k]) /
+                                                     (np.hypot(*(ext[(k + 1) % len(ext)] - ext[k])) + 1e-9))) > 0.97
+                        for k in range(len(ext)))
+            party = (not front) and self.party_wall(a, c, nrm, idx)
+            is_main = main_dir is not None and float(np.dot(u, main_dir)) > 0.97
+            self._facade_far(buf, a, c, u, nrm, L, z0, base, gh, fh, floors, top, s, wall, band,
+                             front, party, i if not is_main else -1, -1 if not is_main else i, u_run)
+            u_run += L
+        if s.get("roof") in ("flat_parapet", "flat") and not self.flats:
+            # a flat roof: the same concrete deck and tint the near look gives it
+            cap_polygon(buf, "concrete", simple, flat(top), self.roof_tint, uvscale=4.0)
+            return
+        sat = s.get("sat_roof")
+        rc = str(s.get("roof_color") or "")
+        roof_col = rgb(sat) if sat else (rgb(rc) if rc.startswith("#") else
+                                         (rgb("#8a5a3c") if rc == "rusty" else rgb("#9aa0a4")))
+        cap_polygon(buf, "concrete", simple, flat(top), roof_col)
+
+    # ----------------------------------------------------- far walls
+    def _facade_far(self, buf, a, c, u, nrm, L, z0, base, gh, fh, floors, top, s, wall, band,
+                    is_front, party, i, main_front, u_run):
+        """A wall seen from afar (LOD1 and beyond): one flat panel per storey band whose material
+        draws the windows (facade_*). u counts window bays and v counts floors, both divided by 4
+        so a 4 x 4 window atlas tiles across the wall; a shader can take each window's own place in
+        the atlas from floor(4 uv) and so give every window its own frame, curtain, light and room.
+        The vertex colour is the wall paint, and its alpha the building's share of lit rooms (to
+        1/20) with a number of its own below that, so a shader lights the same share of windows at
+        night as the near walls do, each building in its own pattern. The window count per floor is the one the near
+        wall builds, so nothing jumps when the near and far walls swap."""
+        style = s.get("window_style") or "glass"
+        if is_front and i == main_front and s.get("windows_per_floor"):
+            nb = int(s["windows_per_floor"])
+        else:
+            nb = max(1, int(round(L / 3.1)))
+            if not is_front:
+                nb = max(1, int(round(L / 4.5))) if L >= 3.0 else 0
+        seed = int(s.get("seed", 1))
+        if party or L < 1.6 or style == "none" or nb == 0:
+            strip_between(buf, "plaster", a, c, z0, base + 1.0, nrm, 0, band, u0=u_run)
+            strip_between(buf, "plaster", a, c, base + 1.0, top, nrm, 0, wall, u0=u_run)
+            return
+        fam = "louvre" if style.startswith("louvre") else "glass"
+        mat = f"facade_{fam}{'_bars' if style.endswith('_bars') else ''}"
+        # alpha: the building's share of lit rooms at night, to 1/20 (the same share its near walls
+        # light), plus a small number of its own in the last 1/20 so its windows differ
+        share = min(0.95, round(float(getattr(self, "lit_frac", 0.25)) * 20) / 20)
+        col = np.array([*wall[:3], share + ((seed * 0.6180339887) % 1.0) * 0.049], dtype=np.float32)
+        u0 = ((seed * 13 + i * 7) % 61) / 4.0   # where this wall starts in the atlas
+        v0 = (seed % 4) / 4.0
+
+        def panel(za, zb, va, vb, m=mat, cc=col):
+            buf.add(m, [(*a, za), (*c, za), (*c, zb), (*a, zb)],
+                    [[u0, va], [u0 + nb / 4.0, va], [u0 + nb / 4.0, vb], [u0, vb]], cc, [[0, 1, 2], [0, 2, 3]])
+            # the panel faces outward: a, c run along the wall counter-clockwise seen from outside
+
+        strip_between(buf, "plaster", a, c, z0, base, nrm, 0, band, u0=u_run)
+        gf = s.get("ground_floor")
+        if self.detail <= 1 and gf == "shops" and is_front:
+            strip_between(buf, "plaster", a, c, base, base + gh, nrm, 0, band, u0=u_run)
+            strip_between(buf, "shutter", a + u * 0.3, c - u * 0.3, base + 0.05, base + min(2.7, gh - 0.3), nrm, 0.01,
+                          rgb(s["shutter_color"]), uvscale=2.0)
+        elif gf in ("plain", "garage") or (gf == "shops" and is_front):
+            strip_between(buf, "plaster", a, c, base, base + gh, nrm, 0, band, u0=u_run)
+        else:
+            panel(base, base + gh, v0 - 0.25, v0)
+        if floors > 1:
+            panel(base + gh, top, v0, v0 + (floors - 1) / 4.0)
 
     # ----------------------------------------------------- regional fronts
     def _region_front(self, buf, b, ext, i, base, gh, fh, floors, s):
@@ -1150,11 +1244,12 @@ class BuildingMaker:
                     wm = f"glass_lit_{'warm' if self.lrng.random() < self.lit_warm else 'cool'}"
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint["glass"], trim)
                 if not self.detail:
-                    self._frame(buf, a, u, nrm, x0, x1, h0, h1)
+                    self._curtain(buf, a, u, nrm, x0, x1, h0, h1)
                     self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
                 self._sill(buf, a, u, nrm, x0 - 0.12, x1 + 0.12, h0, trim)
-                if r.random() < 0.9:
-                    self._bars_card(buf, a, u, nrm, x0, x1, h0, h1)
+                bars = r.random() < 0.9
+                if not self.detail:
+                    self._unit(a, u, nrm, x0, x1, h0, h1, frame=True, bars=bars)
                 if r.random() < 0.55:
                     side = 1 if r.random() < 0.5 else -1
                     xa = x1 + 0.5 if side > 0 else x0 - 0.5
@@ -1167,11 +1262,10 @@ class BuildingMaker:
                 if not self.detail:
                     # close up: real blades, tilted to shed rain, with the dark room showing between
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.16, "paint", INTERIOR, trim)
-                    self._louvre_blades(buf, a, u, nrm, x0, x1, h0, h1, timber)
                 else:
                     self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.14, "louvre", timber, trim, back_uv=uvb)
                 if not self.detail:
-                    self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=True)
+                    self._unit(a, u, nrm, x0, x1, h0, h1, frame=True, blades=(timber, "paint"))
                     self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
                 self._sill(buf, a, u, nrm, x0 - 0.08, x1 + 0.08, h0, trim)
             else:  # a door: "D" onto a balcony, "S" the steel street door
@@ -1179,7 +1273,7 @@ class BuildingMaker:
                 if not self.detail:
                     self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
                     if kind == "S":
-                        self._bars(buf, a, u, nrm, x0 + 0.04, x1 - 0.04, h0 + 0.05, h1 - 0.05)
+                        self._unit(a, u, nrm, x0 + 0.04, x1 - 0.04, h0 + 0.05, h1 - 0.05, bars=True)
 
     def _flats_balcony(self, buf, a, u, nrm, x0, x1, fz, slab_col, r):
         heading = math.atan2(u[1], u[0])
@@ -1366,16 +1460,18 @@ class BuildingMaker:
             wm = mat
             if self.lrng.random() < self.lit_frac:
                 wm = f"{mat}_lit_{'warm' if self.lrng.random() < self.lit_warm else 'cool'}"
+            unit = {}
             if mat == "louvre" and not self.detail:
                 # real glass blades, tilted open, with the room (lit or dark) showing between them
                 back = wm.replace("louvre_lit", "glass_lit") if "_lit_" in wm else "paint"
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, back,
                               WHITE if "_lit_" in wm else INTERIOR, trim)
-                self._louvre_blades(buf, a, u, nrm, x0, x1, h0, h1, self.win_tint["louvre"], mat="glass")
+                unit["blades"] = (self.win_tint["louvre"], "glass")
             else:
                 self._opening(buf, a, u, nrm, x0, x1, h0, h1, 0.22, wm, self.win_tint[mat], trim, back_uv=back_uv)
             if not self.detail:
-                self._frame(buf, a, u, nrm, x0, x1, h0, h1, louvre=(mat == "louvre"))
+                self._curtain(buf, a, u, nrm, x0, x1, h0, h1, louvre=(mat == "louvre"))
+                unit["frame"] = True
                 self._surround(buf, a, u, nrm, x0, x1, h0, h1, trim)
                 if self.drng.random() < 0.65:
                     ln = float(self.drng.uniform(0.35, 1.1))
@@ -1383,10 +1479,12 @@ class BuildingMaker:
                                 h0 - 0.1, out=0.014, tile=2.5)
             self._sill(buf, a, u, nrm, x0 - 0.12, x1 + 0.12, h0, trim)
             if style.endswith("_bars"):
-                if self.hero:
+                if not self.detail:
+                    unit["bars"] = True
+                elif self.hero:
                     self._bars(buf, a, u, nrm, x0, x1, h0, h1)
-                else:
-                    self._bars_card(buf, a, u, nrm, x0, x1, h0, h1)
+            if not self.detail:
+                self._unit(a, u, nrm, x0, x1, h0, h1, **unit)
             if floor_idx >= 1 and self.krng.random() < 0.3:
                 side = 1 if self.krng.random() < 0.5 else -1
                 xa = x1 + 0.45 if side > 0 else x0 - 0.45
@@ -1398,8 +1496,23 @@ class BuildingMaker:
     def _frame(self, buf, a, u, nrm, x0, x1, h0, h1, louvre=False):
         """Aluminium window frame: outer frame, sliding panes or louvre blades split by mullions,
         a transom near the top, and sometimes a curtain behind the glass."""
+        self._curtain(buf, a, u, nrm, x0, x1, h0, h1, louvre)
+        self._frame_bars(buf, a, u, nrm, x0, x1, h0, h1, self.frame_col)
+
+    def _curtain(self, buf, a, u, nrm, x0, x1, h0, h1, louvre=False):
+        """Sometimes a curtain drawn to one side, just in front of the glass (each window its own)."""
+        w = x1 - x0
+        if not louvre and self.frng.random() < 0.35 and self.curtains:
+            cw = w * (0.35 + 0.3 * self.frng.random())
+            ca, cb = (x0, x0 + cw) if self.frng.random() < 0.5 else (x1 - cw, x1)
+            pa, pb = a + u * ca - nrm * 0.20, a + u * cb - nrm * 0.20
+            cc = rgb(CURTAIN_TINTS[int(self.frng.integers(len(CURTAIN_TINTS)))])
+            buf.quad("paint", (*pa, h0), (*pb, h0), (*pb, h1), (*pa, h1), [[0, 0], [1, 0], [1, 1], [0, 1]], cc)
+
+    @staticmethod
+    def _frame_bars(buf, a, u, nrm, x0, x1, h0, h1, col):
+        """The aluminium frame itself: outer frame, mullions between sliding panes, a transom."""
         d, t = 0.16, 0.05  # set back into the 0.22 m opening, frame width
-        col = self.frame_col
 
         def bar(xa, xb, za, zb, dd=d):
             pa, pb = a + u * xa - nrm * dd, a + u * xb - nrm * dd
@@ -1409,13 +1522,6 @@ class BuildingMaker:
             buf.quad("frame", (*pa, zb), (*pb, zb), (*qb, zb), (*qa, zb), [[0, 0], [1, 0], [1, 1], [0, 1]], _shade(col, 0.8))
 
         w, h = x1 - x0, h1 - h0
-        if not louvre and self.frng.random() < 0.35 and self.curtains:
-            # curtain drawn to one side, just in front of the glass
-            cw = w * (0.35 + 0.3 * self.frng.random())
-            ca, cb = (x0, x0 + cw) if self.frng.random() < 0.5 else (x1 - cw, x1)
-            pa, pb = a + u * ca - nrm * 0.20, a + u * cb - nrm * 0.20
-            cc = rgb(CURTAIN_TINTS[int(self.frng.integers(len(CURTAIN_TINTS)))])
-            buf.quad("paint", (*pa, h0), (*pb, h0), (*pb, h1), (*pa, h1), [[0, 0], [1, 0], [1, 1], [0, 1]], cc)
         bar(x0, x1, h0, h0 + t)
         bar(x0, x1, h1 - t, h1)
         bar(x0, x0 + t, h0, h1)
@@ -1427,6 +1533,33 @@ class BuildingMaker:
         if h > 1.1:
             zt = h1 - h * 0.24
             bar(x0, x1, zt - t * 0.4, zt + t * 0.4)
+
+    def _unit(self, a, u, nrm, x0, x1, h0, h1, frame=False, bars=False, blades=None):
+        """Place one shared window part (frame, bars, louvre blades) in this opening. The part is
+        built once per distinct size and colour (PARTS) and placed here as a copy: +X of the part
+        faces out along nrm, +Y runs along the wall, its origin is the middle of the sill line."""
+        if not (frame or bars or blades):
+            return
+        w, h = round(float(x1 - x0), 2), round(float(h1 - h0), 2)
+        fc = tuple(round(float(c), 3) for c in self.frame_col[:3]) if frame else None
+        bl = (tuple(round(float(c), 3) for c in blades[0][:3]), blades[1]) if blades else None
+        key = repr((w, h, frame, fc, bars, bl))
+        import hashlib
+        name = "win_" + hashlib.md5(key.encode()).hexdigest()[:10]
+        if name not in PARTS:
+            pb = Buf()
+            A, U, N = np.array([0.0, -w / 2]), np.array([0.0, 1.0]), np.array([1.0, 0.0])
+            if bl:
+                self._louvre_blades(pb, A, U, N, 0.0, w, 0.0, h, blades[0], mat=blades[1])
+            if frame:
+                self._frame_bars(pb, A, U, N, 0.0, w, 0.0, h, self.frame_col)
+            if bars:
+                self._bars(pb, A, U, N, 0.0, w, 0.0, h)
+            PARTS[name] = pb
+        p = a + u * ((x0 + x1) / 2)
+        self.kit_spots.append({"kind": "win_part", "file": f"parts/{name}.npz", "x": round(float(p[0]), 3),
+                               "y": round(float(p[1]), 3), "z": round(float(h0), 3),
+                               "heading": round(math.atan2(nrm[1], nrm[0]), 5)})
 
     def _sill(self, buf, a, u, nrm, x0, x1, z, col):
         """Cast concrete sill: a 9 cm slab standing 13 cm proud, with ends and a shaded underside."""
@@ -2264,7 +2397,7 @@ def _scatter_trees(layout, lawn, bldg, paved, cbox, zf, extra, per_m2=1 / 170.0,
                       "heading": round(float(rng.uniform(0, 6.283)), 3), "scale": round(float(rng.uniform(0.85, 1.25)), 2)})
 
 
-def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
+def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf, detail: int = 0):
     """Ground, water, roads, sidewalks with open drains, potholes, compound fences, lane marks.
     Returns extra props (gates in the fences) for the chunk.
     The style pack's street_rules switch the regional parts on and off (open drains, potholes,
@@ -2288,7 +2421,9 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
 
     # Surfaces are cut into 10 m cells so every piece follows the terrain closely: one big
     # triangulated road would cut through bumps and let the ground show through it.
-    def cells(q, step=10.0):
+    def cells(q, step=None):
+        # ground follows the terrain in cells; far copies use bigger cells (fewer triangles)
+        step = step or (10.0, 10.0, 25.0, 40.0)[min(detail, 3)]
         minx, miny, maxx, maxy = q.bounds
         xs = np.arange(np.floor(minx / step) * step, maxx, step)
         ys = np.arange(np.floor(miny / step) * step, maxy, step)
@@ -2356,7 +2491,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
         for gpart in getattr(g_, "geoms", [g_]):
             if gpart.geom_type != "Polygon" or gpart.area < 0.05:
                 continue
-            for piece in cells(gpart, step=cell_step):
+            for piece in cells(gpart, step=cell_step * (1, 1, 2.5, 4)[min(detail, 3)]):
                 cap_polygon(buf, mat, piece, drape(off), WHITE, uvscale=us)
     # real scanned grass clumps and weeds (Poly Haven models) stand in the grass and dot the bare
     # earth, so verges read as grass and not as a painted floor
@@ -2484,7 +2619,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
             buf.c["ground"] = list(np.split(cols.astype(np.float32), np.cumsum(sizes)[:-1]))
     surface("roads", "asphalt", 0.02, WHITE, 6.0)
     # sand blown and washed onto the road edges, thickest by the kerb
-    if not roads_u.is_empty and rules.get("road_dust", True):
+    far = detail >= 2   # seen from 600 m and more: no sand drifts, kerb faces, drain walls or potholes
+    if not roads_u.is_empty and rules.get("road_dust", True) and not far:
         rc = roads_u.intersection(cbox)
         for w_, off in ((0.7, 0.03),):
             edge = rc.difference(roads_u.buffer(-w_))
@@ -2507,7 +2643,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     # worn, stained concrete, a little different slab to slab, with sand in places
                     cap_polygon(buf, "paving", piece, drape(0.16), side_tones[int(drng.integers(len(side_tones)))],
                                 uvscale=3.0)
-                    if rules.get("sidewalk_dust", True):
+                    if rules.get("sidewalk_dust", True) and not far:
                         cap_polygon(buf, "dust", piece, drape(0.168), WHITE, uvscale=6.0)
         for dq in getattr(drain, "geoms", [drain]):
             if dq.geom_type != "Polygon" or dq.area < 0.05:
@@ -2515,6 +2651,8 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
             for piece in cells(dq):
                 cap_polygon(buf, "water", piece, drape(-0.24), WHITE, uvscale=20.0)
                 cap_polygon(buf, "concrete", piece, drape(-0.32), rgb("#4a463e"), uvscale=3.0)
+            if far:
+                continue
             for ring in [dq.exterior] + list(dq.interiors):
                 c = np.asarray(ring.coords)
                 for i in range(len(c) - 1):
@@ -2549,7 +2687,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                     box_oriented(buf, "concrete", (pnt[0], pnt[1], z + 0.06), (0.9, wid + 0.2, 0.1), heading,
                                  rgb("#8f897e"), uvscale=1.0)
                 t += float(drng.uniform(3.5, 9.0))
-    for q in each("sidewalks"):
+    for q in (each("sidewalks") if not far else []):
         q = shapely.geometry.polygon.orient(q, 1.0)
         # many Lagos kerbs are painted in black and white blocks, the paint worn and dusty
         striped = drng.random() < 0.55 and rules.get("kerb_paint", True)
@@ -2579,7 +2717,7 @@ def streets_for_chunk(layout, cbox: Polygon, terr, buf: Buf):
                              [[t0 * L / 3, 0], [t1 * L / 3, 0], [t1 * L / 3, 0.07], [t0 * L / 3, 0.07]], col)
     # potholes on the smaller streets: ragged patches of wet laterite, some holding water
     prng = _rng_for(cbox, 41)
-    for r in (layout["road_lines"] if rules.get("potholes", True) else []):
+    for r in (layout["road_lines"] if rules.get("potholes", True) and not far else []):
         if r["class"] not in ("residential", "unclassified", "tertiary", "service"):
             continue
         line = LineString(r["coords"])
@@ -3463,7 +3601,8 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
     ny = int(math.ceil((frame[3] - frame[1]) / size))
     fps = [Polygon(b["footprint"]) for b in layout["buildings"]]
     tree = shapely.STRtree(fps)
-    makers = [BuildingMaker(layout, tree, fps, detail=0), BuildingMaker(layout, tree, fps, detail=1)]
+    # four looks of every chunk: full detail, then plainer and plainer copies for the distance
+    makers = [BuildingMaker(layout, tree, fps, detail=d) for d in range(LODS)]
     camp = campus_of(layout)
     for mk in makers:
         mk.facades = facades or []
@@ -3478,6 +3617,7 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
         for p in items:
             props_by_chunk[chunk_of(p["x"], p["y"], frame, size)].append({**p, "kind": kind})
     manifest = {"slug": layout["slug"], "chunk_size": size, "frame": frame, "chunks": []}
+    PARTS.clear()
     photo_textures = photo_textures or {}
     for cx in range(nx):
         for cy in range(ny):
@@ -3498,19 +3638,15 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
                     if b.get("landmark"):
                         add_signs(layout, b, buf, terr)
                 buf.tag = 0
-                street_props = streets_for_chunk(layout, cbox, terr, buf)
+                street_props = streets_for_chunk(layout, cbox, terr, buf, detail=lod)
                 deck_lamps = elevated_for_chunk(layout, cbox, terr, buf, detail=lod)
                 rails_for_chunk(layout, cbox, terr, buf, detail=lod)
                 barriers_for_chunk(layout, cbox, terr, buf, detail=lod)
                 street_props = list(street_props or []) + (deck_lamps or [])
-                wires_for_chunk(layout, cbox, buf)
-                arr = buf.arrays()
+                if lod <= 1:
+                    wires_for_chunk(layout, cbox, buf)
                 path = out_dir / f"{entry['id']}_lod{lod}.npz"
-                flat_arr = {}
-                for m, d in arr.items():
-                    for k, v in d.items():
-                        flat_arr[f"{m}|{k}"] = v
-                np.savez_compressed(path, **flat_arr)
+                save_buf(buf, path)
                 entry["files"][f"lod{lod}"] = path.name
                 entry[f"tris_lod{lod}"] = buf.tri_count()
                 if lod == 0:
@@ -3522,8 +3658,25 @@ def build_chunks(layout: dict, out_dir: Path, photo_textures: dict | None = None
             entry["buildings"] = len(by_chunk.get((cx, cy), []))
             manifest["chunks"].append(entry)
             log(f"  chunk {entry['id']}: {entry['buildings']} buildings, "
-                f"{entry['tris_lod0']:,} tris (lod1 {entry['tris_lod1']:,}), {len(props)} props")
+                f"{entry['tris_lod0']:,} tris (lod1 {entry['tris_lod1']:,}, lod2 {entry['tris_lod2']:,}, "
+                f"lod3 {entry['tris_lod3']:,}), {len(props)} props")
+    # the shared window parts every chunk placed copies of
+    (out_dir / "parts").mkdir(exist_ok=True)
+    for name, pb in PARTS.items():
+        save_buf(pb, out_dir / "parts" / f"{name}.npz")
+    n_win = sum(1 for e in manifest["chunks"] for p in e["props"] if p.get("kind") == "win_part")
+    manifest["parts"] = len(PARTS)
+    log(f"  shared window parts: {len(PARTS)} parts, {n_win:,} copies placed")
     return manifest
+
+
+def save_buf(buf: "Buf", path: Path) -> None:
+    """One mesh buffer as .npz: per material, vertices, uvs, colours, triangles, building tags."""
+    flat_arr = {}
+    for m, d in buf.arrays().items():
+        for k, v in d.items():
+            flat_arr[f"{m}|{k}"] = v
+    np.savez_compressed(path, **flat_arr)
 
 
 def far_sea_mesh(layout, path):

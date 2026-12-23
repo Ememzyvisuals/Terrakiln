@@ -1,8 +1,11 @@
 extends Node3D
 ## Streams a Terrakiln place into the scene.
 ##
-## Far chunks (lod1) stand everywhere from the start. Full-detail chunks (lod0) load in the
-## background as the camera comes near and unload behind it. Every prop is a GPU instance: one
+## Every chunk comes in four levels of detail: lod0 full, lod1 simple, lod2 plain, lod3 blocks.
+## lod1 to lod3 stand everywhere from the start and take over from each other by distance with a
+## dithered fade (visibility ranges). Full-detail chunks (lod0) load in the background as the
+## camera comes near, fade in over lod1 and unload behind it. Far walls draw their windows with
+## facade.gdshader: each window its own picture from the atlas and a room in depth behind it. Every prop is a GPU instance: one
 ## MultiMesh per model per chunk, so a district with 40,000 props stays smooth. Full-detail chunks
 ## get trimesh collisions, so a player or a car can stand on the roads and hit the walls.
 
@@ -13,6 +16,15 @@ extends Node3D
 @export var sun_path: NodePath
 ## Full-detail chunks load inside this distance (metres) and unload past 1.25 times it.
 @export var near_radius := 380.0
+## Where lod1 gives way to lod2, and lod2 to lod3 (metres). lod0 gives way to lod1 at 0.7 times
+## near_radius, so a loaded chunk has faded in before it is needed.
+@export var far_ranges := PackedFloat32Array([600.0, 1300.0])
+## Night: the far walls light a share of their windows.
+@export var night := false:
+	set(v):
+		night = v
+		for sm in _facade_mats.values():
+			sm.set_shader_parameter("night", 1.0 if v else 0.0)
 ## Small props (stall goods, bins, grass) show inside this distance.
 @export var prop_radius := 320.0
 ## Trees, poles, vehicles and other big props show inside this distance.
@@ -33,6 +45,8 @@ var _chunks := []
 var _meshes := []
 var _cam: Node3D
 var _tick := 0.0
+var _facade_mats := {}   # one window shader per atlas picture, shared by every far wall that uses it
+const FADE_MARGIN := 40.0
 
 
 func _ready() -> void:
@@ -60,8 +74,20 @@ func _ready() -> void:
 		add_child(root)
 		var ch := {"data": c, "root": root, "centre": to_engine(c["centre"]), "near": null,
 				"far": null, "loading": ""}
-		if c.has("lod1"):
-			ch["far"] = _spawn(area_dir.path_join(c["lod1"]), root)
+		var ends := [far_ranges[0], far_ranges[1], 0.0]
+		var begin := 0.0
+		for k in [1, 2, 3]:
+			if not c.has("lod%d" % k):
+				break
+			var n := _spawn(area_dir.path_join(c["lod%d" % k]), root)
+			if n == null:
+				continue
+			_facades(n)
+			var last: bool = k == 3 or not c.has("lod%d" % (k + 1))
+			_set_range(n, begin, 0.0 if last else ends[k - 1])
+			begin = ends[k - 1]
+			if k == 1:
+				ch["far"] = n
 		_add_props(ch)
 		_chunks.append(ch)
 	if traffic and meta.has("traffic"):
@@ -99,7 +125,7 @@ func _process(delta: float) -> void:
 			ch["near"].queue_free()
 			ch["near"] = null
 			if ch["far"]:
-				ch["far"].visible = true
+				_set_range(ch["far"], 0.0, -1.0)   # lod1 again from the camera out
 		if ch["loading"] != "":
 			var st := ResourceLoader.load_threaded_get_status(ch["loading"])
 			if st == ResourceLoader.THREAD_LOAD_LOADED:
@@ -111,8 +137,10 @@ func _process(delta: float) -> void:
 					ch["near"] = n
 					if collisions:
 						_collide(n)
+					# full detail near, fading into lod1 at 0.7 near_radius
+					_set_range(n, 0.0, near_radius * 0.7)
 					if ch["far"]:
-						ch["far"].visible = false
+						_set_range(ch["far"], near_radius * 0.7, -1.0)
 			elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 				push_warning("Terrakiln: could not load " + ch["loading"])
 				ch["loading"] = ""
@@ -194,6 +222,41 @@ func _add_props(ch: Dictionary) -> void:
 		mi.visibility_range_end_margin = 30.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		ch["root"].add_child(mi)
+
+
+## Visibility range of every mesh under n (metres from the camera to the mesh's box centre);
+## end 0 is no end, end -1 keeps the end it has. The margins fade one level into the next.
+func _set_range(n: Node, begin: float, end: float) -> void:
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		g.visibility_range_begin = begin
+		g.visibility_range_begin_margin = FADE_MARGIN if begin > 0.0 else 0.0
+		if end >= 0.0:
+			g.visibility_range_end = end
+			g.visibility_range_end_margin = FADE_MARGIN if end > 0.0 else 0.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for c in n.get_children():
+		_set_range(c, begin, end)
+
+
+## Far walls (materials named facade_*) get the window shader, with their own atlas picture.
+func _facades(n: Node) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i)
+			if m == null or not m.resource_name.begins_with("facade_") or not m is BaseMaterial3D:
+				continue
+			var tex: Texture2D = (m as BaseMaterial3D).albedo_texture
+			if not _facade_mats.has(tex):
+				var sm := ShaderMaterial.new()
+				sm.shader = preload("facade.gdshader")
+				sm.set_shader_parameter("atlas", tex)
+				sm.set_shader_parameter("night", 1.0 if night else 0.0)
+				_facade_mats[tex] = sm
+			mi.set_surface_override_material(i, _facade_mats[tex])
+	for c in n.get_children():
+		_facades(c)
 
 
 func _spawn(path: String, parent: Node) -> Node3D:

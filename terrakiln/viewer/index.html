@@ -26,17 +26,23 @@
   <div id="info"></div>
   <label><input type="checkbox" id="night"> night</label>
   <label><input type="checkbox" id="markers"> spawn points and lanes</label>
-  <label><input type="checkbox" id="lod1"> far level everywhere (test)</label>
+  <label>detail <select id="level"><option value="-1">by distance</option><option value="0">0 full</option>
+    <option value="1">1 simple</option><option value="2">2 plain</option><option value="3">3 blocks</option></select></label>
 </div>
 <script type="module">
 // Serve the build folder (python3 -m http.server inside it) and open viewer/index.html.
-// Each chunk is a THREE.LOD: full detail near the camera, the light copy beyond SWITCH metres.
+// Each chunk comes in four levels of detail: 0 full, 1 simple, 2 plain, 3 blocks. The level
+// changes with the distance, and the two levels cross-fade (dithered) instead of popping.
+// Far walls (facade_* materials) draw their windows in the shader: each window takes its own
+// picture from a 4 x 4 atlas of Terrakiln's close-up windows, and behind the glass there is a
+// room in depth (interior mapping), lit at night in a share of windows per building.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const SWITCH = 220;
+const RANGES = [250, 600, 1300];     // metres where level 0 gives way to 1, 1 to 2, 2 to 3
+const FADE = 0.6;                     // seconds a cross-fade takes
 const base = new URL('../', location.href);
 THREE.Cache.enabled = true;                     // shared textures download once
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -56,27 +62,149 @@ const sun = new THREE.DirectionalLight('#fff3df', 2.6);
 sun.position.set(300, 600, 200);
 scene.add(hemi, sun);
 
+// ---- far walls: windows and rooms drawn by the shader
+const uNight = { value: 0 };
+const FACADE_GLSL = /* glsl */`
+float tkHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec3 tkRoom(vec2 f, vec3 rayDir, float id, float lit, out float depth) {
+  // a box room 1 bay wide, 1 floor high and 4 m deep behind this window; rayDir in (bays, floors, metres)
+  vec3 p0 = vec3(f, 0.0), d = rayDir;
+  float tx = d.x > 0.0 ? (1.0 - f.x) / d.x : -f.x / min(d.x, -1e-4);
+  float ty = d.y > 0.0 ? (1.0 - f.y) / d.y : -f.y / min(d.y, -1e-4);
+  float tz = 4.0 / max(d.z, 1e-4);
+  float t = min(tz, min(tx, ty));
+  vec3 h = p0 + d * t;
+  depth = h.z / 4.0;
+  vec3 paint = mix(vec3(0.82, 0.78, 0.70), vec3(0.70, 0.78, 0.80), tkHash(vec2(id, 3.1)));
+  paint = mix(paint, vec3(0.86, 0.70, 0.60), step(0.75, tkHash(vec2(id, 7.7))));
+  vec3 c;
+  if (t == tz) {                                   // back wall, with a cupboard or sofa and a picture
+    c = paint;
+    float fur = step(0.35, tkHash(vec2(id, 1.3)));
+    float fx0 = 0.15 + 0.3 * tkHash(vec2(id, 2.2));
+    if (fur > 0.5 && h.x > fx0 && h.x < fx0 + 0.45 && h.y < 0.32) c = mix(vec3(0.20, 0.14, 0.10), vec3(0.35, 0.28, 0.40), tkHash(vec2(id, 4.4)));
+    if (h.x > 0.62 && h.x < 0.8 && h.y > 0.5 && h.y < 0.68) c = vec3(0.25, 0.22, 0.18);
+  } else if (t == ty) {
+    c = d.y < 0.0 ? mix(vec3(0.36, 0.25, 0.16), vec3(0.55, 0.52, 0.48), tkHash(vec2(id, 5.5))) : vec3(0.92);
+  } else {
+    c = paint * 0.85;
+  }
+  vec3 light = mix(vec3(1.0, 0.74, 0.45), vec3(0.86, 0.93, 1.0), step(0.45, tkHash(vec2(id, 9.9))));
+  float fall = mix(1.0, 0.55, depth);
+  return c * fall * mix(vec3(0.32), light * 1.25, lit);
+}
+`;
+function facadeShader(m) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uNight = uNight;
+    sh.fragmentShader = 'uniform float uNight;\n' + FACADE_GLSL + sh.fragmentShader
+      .replace('#include <map_fragment>', /* glsl */`
+        // glTF puts v = 0 at the top: turn it back so v counts floors upward, as built
+        vec2 tkCuv = vec2(vMapUv.x, 1.0 - vMapUv.y) * 4.0;
+        vec2 tkCell = floor(tkCuv), tkF = fract(tkCuv);
+        #ifdef USE_COLOR_ALPHA
+          float tkB = vColor.a;
+        #else
+          float tkB = 0.0;
+        #endif
+        float tkId = tkHash(tkCell + vec2(tkB * 97.0, tkB * 31.0));
+        float tkA = floor(tkId * 16.0);
+        vec2 tkAuv = (vec2(mod(tkA, 4.0), floor(tkA / 4.0)) + tkF) / 4.0;
+        tkAuv.y = 1.0 - tkAuv.y;
+        vec4 tkTex = textureGrad(map, tkAuv, dFdx(vMapUv), dFdy(vMapUv));
+        // the wall paint (vertex colour) tints the wall and frames, not the glass
+        diffuseColor.rgb *= tkTex.rgb;
+        // behind the glass: a room in depth, seen along the view ray
+        vec3 tkP = -vViewPosition, tkN = normalize(vNormal);
+        vec3 tkDp1 = dFdx(tkP), tkDp2 = dFdy(tkP);
+        vec2 tkDu1 = dFdx(tkCuv), tkDu2 = dFdy(tkCuv);
+        vec3 tkQ2 = cross(tkDp2, tkN), tkQ1 = cross(tkN, tkDp1);
+        float tkDet = dot(tkDp1, tkQ2);
+        vec3 tkGu = (tkQ2 * tkDu1.x + tkQ1 * tkDu2.x) / tkDet, tkGv = (tkQ2 * tkDu1.y + tkQ1 * tkDu2.y) / tkDet;
+        vec3 tkV = normalize(tkP);
+        float tkLit = uNight * step(tkHash(tkCell + vec2(tkB * 53.0, 11.0)), floor(tkB * 20.0) / 20.0);
+        float tkDepth;
+        vec3 tkRoomC = tkRoom(tkF, vec3(dot(tkGu, tkV), dot(tkGv, tkV), dot(-tkN, tkV)), tkId, tkLit, tkDepth);
+        float tkGlass = 1.0 - tkTex.a;
+        vec3 tkPane = mix(tkTex.rgb, tkRoomC, mix(0.45, 0.9, tkLit));
+        diffuseColor.rgb = mix(diffuseColor.rgb, tkPane, tkGlass);
+        vec3 tkGlow = tkRoomC * tkLit * tkGlass * 1.6;
+      `)
+      .replace('#include <color_fragment>', '#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )\n diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, tkTex.a);\n#endif')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += tkGlow;');
+  };
+  m.customProgramCacheKey = () => 'tk_facade';
+  m.needsUpdate = true;
+}
+
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const res = await (await fetch(new URL('build_result.json', base))).json();
 const byId = {};
 for (const c of res.chunks) (byId[c.id] ??= {})[c.lod] = c;
 const ids = Object.keys(byId);
 let done = 0, t0 = performance.now();
-const lods = [];
+const chunks = [];
 const box = new THREE.Box3();
 await Promise.all(ids.map(async id => {
-  const lod = new THREE.LOD();
-  for (const l of [0, 1]) {
-    const g = await loader.loadAsync(new URL(byId[id][l].file, base).href);
-    lod.addLevel(g.scene, l ? SWITCH : 0);
+  const levels = [];
+  for (const l of [0, 1, 2, 3]) {
+    if (!byId[id][l]) continue;               // a build from before four levels of detail
+    const g = (await loader.loadAsync(new URL(byId[id][l].file, base).href)).scene;
+    // each level its own materials, so it can fade on its own (dithered by alpha hash)
+    g.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = [].concat(o.material).map(m => {
+        const c = m.clone();
+        c.alphaHash = true;
+        if (/^facade_/.test(m.name)) facadeShader(c);
+        return c;
+      });
+      if (o.material.length === 1) o.material = o.material[0];
+    });
+    g.visible = false;
+    g.userData.level = l;
+    scene.add(g);
+    levels.push(g);
   }
-  lod.userData.id = id;
-  scene.add(lod); lods.push(lod);
-  box.expandByObject(lod.levels[0].object);
+  const bb = new THREE.Box3().setFromObject(levels[levels.length - 1]);
+  const ch = { id, levels, centre: bb.getCenter(new THREE.Vector3()), cur: null, prev: null, t: 1 };
+  chunks.push(ch);
+  box.union(bb);
   done++;
   document.querySelector('#bar div').style.width = `${100 * done / ids.length}%`;
   document.getElementById('load').textContent = `chunks ${done}/${ids.length}`;
 }));
+// shared window parts (frames, bars, louvre blades): one model each, drawn as instances on the
+// chunk's full-detail level, so tens of thousands of windows cost a handful of draw calls
+try {
+  const wp = await (await fetch(new URL('chunks/window_parts.json', base))).json();
+  const protos = {};
+  await Promise.all(Object.entries(wp.models).map(async ([name, file]) => {
+    const meshes = [];
+    const sc = (await loader.loadAsync(new URL(file, base).href)).scene;
+    sc.updateMatrixWorld(true);
+    sc.traverse(o => { if (o.isMesh) meshes.push(o); });
+    protos[name] = meshes;
+  }));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  for (const ch of chunks) {
+    const lv0 = ch.levels.find(g => g.userData.level === 0);
+    const got = wp.chunks[ch.id];
+    if (!lv0 || !got) continue;
+    for (const [name, list] of Object.entries(got)) {
+      for (const src of protos[name] ?? []) {
+        const mats = [].concat(src.material).map(m => { const c = m.clone(); c.alphaHash = true; return c; });
+        const im = new THREE.InstancedMesh(src.geometry, mats.length === 1 ? mats[0] : mats, list.length);
+        list.forEach(([x, y, z, h], i) => {
+          q.setFromAxisAngle(up, h);
+          im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), q, one).multiply(src.matrixWorld));
+        });
+        im.computeBoundingSphere();
+        lv0.add(im);
+      }
+    }
+  }
+} catch (e) { console.info('no shared window parts in this build', e); }
 const secs = ((performance.now() - t0) / 1000).toFixed(1);
 document.getElementById('load').textContent = `${ids.length} chunks loaded in ${secs} s`;
 const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
@@ -84,11 +212,38 @@ controls.target.copy(c);
 cam.position.set(c.x + size.x * 0.35, c.y + Math.max(size.x, size.z) * 0.35, c.z + size.z * 0.35);
 controls.update();
 
+function setOpacity(g, a) {
+  g.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) m.opacity = a; });
+}
+let forced = -1;
+function levelFor(ch) {
+  if (forced >= 0) return ch.levels.find(g => g.userData.level === forced) ?? ch.levels[ch.levels.length - 1];
+  const d = cam.position.distanceTo(ch.centre);
+  const want = d < RANGES[0] ? 0 : d < RANGES[1] ? 1 : d < RANGES[2] ? 2 : 3;
+  return ch.levels.find(g => g.userData.level >= want) ?? ch.levels[ch.levels.length - 1];
+}
+function updateLevels(dt) {
+  for (const ch of chunks) {
+    const want = levelFor(ch);
+    if (want !== ch.cur && ch.t >= 1) {        // start a cross-fade from the current level
+      ch.prev = ch.cur; ch.cur = want; ch.t = ch.prev ? 0 : 1;
+      want.visible = true;
+    }
+    if (ch.t < 1) {
+      ch.t = Math.min(1, ch.t + dt / FADE);
+      setOpacity(ch.cur, ch.t);
+      if (ch.prev) setOpacity(ch.prev, 1 - ch.t);
+      if (ch.t >= 1 && ch.prev) { ch.prev.visible = false; setOpacity(ch.prev, 1); ch.prev = null; }
+    }
+  }
+}
+
 // night: lit windows and signs glow (their materials carry an emissive colour in Blender's
 // night build; here the window and sign materials are found by name and made to glow)
 const glowNames = /glass_lit|louvre_lit|signs|billboard/;
 document.getElementById('night').onchange = e => {
   const n = e.target.checked;
+  uNight.value = n ? 1 : 0;
   scene.background.copy(n ? dusk : day); scene.fog.color.copy(scene.background);
   hemi.intensity = n ? 0.12 : 1.4; sun.intensity = n ? 0.05 : 2.6;
   scene.traverse(o => {
@@ -107,18 +262,18 @@ document.getElementById('markers').onchange = async e => {
   if (!markers) { markers = (await loader.loadAsync(new URL('markers.glb', base).href)).scene; scene.add(markers); }
   markers.visible = e.target.checked;
 };
-document.getElementById('lod1').onchange = e => {
-  for (const l of lods) { l.autoUpdate = !e.target.checked; if (e.target.checked) { l.levels[0].object.visible = false; l.levels[1].object.visible = true; } }
-};
+document.getElementById('level').onchange = e => { forced = +e.target.value; };
 addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
-let frames = 0, last = performance.now();
+let frames = 0, last = performance.now(), prevT = performance.now();
 renderer.setAnimationLoop(() => {
+  const tNow = performance.now();
+  updateLevels((tNow - prevT) / 1000); prevT = tNow;
   controls.update();
   renderer.render(scene, cam);
   frames++;
   const now = performance.now();
   if (now - last > 1000) {
-    const near = lods.filter(l => l.getCurrentLevel() === 0).length;
+    const near = chunks.filter(ch => ch.cur && ch.cur.userData.level === 0).length;
     document.getElementById('fps').textContent = `${(frames * 1000 / (now - last)).toFixed(0)} fps`;
     document.getElementById('info').textContent = `draw calls ${renderer.info.render.calls}, ` +
       `triangles ${(renderer.info.render.triangles / 1e6).toFixed(2)} M, ${near} chunks near`;
