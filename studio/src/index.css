@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@import "@fontsource-variable/outfit";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@theme {
+  --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-display: "Bricolage Grotesque Variable", "Outfit Variable", sans-serif;
+  --font-title: "Ogaranya", "Bricolage Grotesque Variable", serif;
+  --font-num: "Space Grotesk Variable", "Outfit Variable", sans-serif;
+  --color-ink-950: #07080a;
+  --color-ink-900: #0c0d10;
+  --color-ink-850: #111216;
+  --color-ink-800: #16181d;
+  --color-ink-750: #1c1e24;
+  --color-ink-700: #25282f;
+  --color-ink-600: #32353d;
+  --color-ink-500: #4a4e58;
+  --color-ink-400: #737884;
+  --color-ink-300: #a0a5af;
+  --color-ink-200: #cdd0d6;
+  --color-ink-100: #eeeff2;
+  --color-kiln-200: #ffd2ad;
+  --color-kiln-300: #ffb27a;
+  --color-kiln-400: #ff9248;
+  --color-kiln-500: #f2742a;
+  --color-kiln-600: #d4561a;
+  --color-kiln-700: #a63f12;
+}
+
+@font-face { font-family: "Ogaranya"; src: url("/fonts/ogaranya.woff2") format("woff2"); font-display: swap; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-ink-950); color: var(--color-ink-100); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-size: 13px; overflow: hidden; }
+* { box-sizing: border-box; }
+::selection { background: var(--color-kiln-500); color: white; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; font-weight: 500; }
+.title { font-family: var(--font-title); font-weight: 400; letter-spacing: 0.01em; }
+.display { font-family: var(--font-display); letter-spacing: -0.02em; }
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-600) transparent; }
+.scroll-thin::-webkit-scrollbar { width: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: var(--color-ink-600); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+
+/* flat editor surfaces, like a pro 3D tool */
+.surface { background: #16161a; }
+.surface-2 { background: #1d1d22; }
+.hair { border-color: #26262c; }
+.panel { background: rgba(22, 22, 26, 0.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid #2a2a30; box-shadow: 0 18px 50px -20px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.35); }
+.pill { background: rgba(20, 20, 24, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 34px -14px rgba(0,0,0,.85); }
+.chip { background: rgba(20,20,24,0.8); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.07); }
+.field { background: #222227; border: 1px solid #2c2c33; }
+.kiln-grad { background: linear-gradient(135deg, #ffb27a 0%, #f2742a 45%, #c9461c 100%); }
+.kiln-btn { background: #f2742a; box-shadow: 0 1px 0 rgba(255,255,255,0.28) inset, 0 6px 18px -8px rgba(242,116,42,0.9); }
+.kiln-btn:hover { background: #ff8340; }
+.tile-active { background: rgba(242,116,42,0.14); box-shadow: 0 0 0 1px rgba(255,146,72,0.45) inset; }
+.row-active { background: #f2742a; color: white; }
+.card { background: #1d1d22; border: 1px solid #2a2a30; }
+.card-hover:hover { background: #24242a; border-color: #34343c; }
+.art { user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 14px 22px rgba(0,0,0,.45)); }
+.art-off { filter: grayscale(1) brightness(.55) drop-shadow(0 6px 10px rgba(0,0,0,.4)); opacity: .55; }
+.grid-bg { background-color: #101013; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 32px 32px; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; width: 100%; height: 16px; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, #ff9248 0%, #f2742a var(--p, 50%), rgba(255,255,255,0.08) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; margin-top: -5px; box-shadow: 0 0 0 3px rgba(242,116,42,.35), 0 2px 6px rgba(0,0,0,.6); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 6px; background: rgba(255,255,255,0.08); }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 6px; background: #f2742a; }
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+
+.maplibregl-ctrl-attrib { background: rgba(12,13,16,.7) !important; color: var(--color-ink-400) !important; font-size: 10px; border-radius: 8px 0 0 0; }
+.maplibregl-ctrl-attrib a { color: var(--color-ink-300) !important; }
+.maplibregl-ctrl-bottom-right { right: 8px !important; bottom: 70px !important; }
+.maplibregl-ctrl-bottom-left { left: 64px !important; bottom: 8px !important; }
+.maplibregl-ctrl-group { background: rgba(14,15,19,.8) !important; border: 1px solid rgba(255,255,255,.08); box-shadow: none !important; border-radius: 12px !important; overflow: hidden; }
+.maplibregl-ctrl-group button { filter: invert(0.88); width: 34px !important; height: 34px !important; }
+
+@keyframes sheen { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+.sheen { animation: sheen 1.6s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes pulse-dot { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+.pulse-dot { animation: pulse-dot 1.2s ease-in-out infinite; }
+@keyframes flicker { 0%,100% { transform: scale(1) rotate(-2deg); filter: brightness(1) } 50% { transform: scale(1.08) rotate(2deg); filter: brightness(1.25) } }
+.flicker { animation: flicker 0.9s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98) } to { opacity: 1; transform: none } }
+.rise { animation: rise .35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes glow { 0%,100% { box-shadow: 0 0 0 0 rgba(242,116,42,.0) } 50% { box-shadow: 0 0 34px 2px rgba(242,116,42,.45) } }
+.glow { animation: glow 1.8s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(-8px) rotate(3deg) } }
+.bob { animation: bob 2.4s ease-in-out infinite; }
+@keyframes pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
+.pop { animation: pop .45s cubic-bezier(.2,.8,.2,1) both; }
